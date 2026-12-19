@@ -151,9 +151,11 @@ WebKitGTK view. While the page is not one of
 Battle.net's own, such as that of a company one can sign in with, the window
 names its site at the top, since there is no address bar. openbnet does not
 read or store what you type there. All it adds to the page is a style that
-hides the scroll bars, and a small script that adds "Keep me logged in" below
-the password and tells openbnet whether it is ticked; once you are signed in, it reads
-the view's cookies. The view keeps nothing on disk.
+hides the scroll bars, and a small script that tells openbnet whether "Keep me
+logged in" is ticked: it binds to the page's own "Keep me logged in" when the
+page shows one, and only adds its own below the password when the page has
+none. Once you are signed in, it reads the view's cookies. The view keeps
+nothing on disk.
 
 Without "Keep me logged in", openbnet asks you to sign in again the next time
 it starts.

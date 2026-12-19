@@ -79,7 +79,7 @@ pub(crate) fn is_content_id(id: &str) -> bool {
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-fn page_url(content_id: &str) -> String {
+pub(crate) fn page_url(content_id: &str) -> String {
     format!(
         "{TEMPLATE}/layout?cxpProductId={content_id}\
          &sections%5B%5D=carousel%2Cbanner%2CFeatured%2Cvideo-links\

@@ -3160,6 +3160,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "ureq",
  "wayland-client",
  "wayland-protocols",
  "winit",

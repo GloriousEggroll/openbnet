@@ -52,38 +52,86 @@ const STYLE: &str = "
 html.bnet-next, html.bnet-next body { background: transparent !important; }
 ";
 
-/// Puts "Keep me logged in" below the button of the page that asks for the
-/// password, where the official client has it, and reports its state. The box
-/// has no name, so the page does not send it: it is about openbnet only.
+/// Reports the state of "Keep me logged in" to the launcher.
+///
+/// The page of the official login now shows its own "Keep me logged in", so
+/// openbnet binds to that one and reports its state: this leaves the page as
+/// the official client sees it and avoids a second box. Only when the page
+/// offers none of its own does openbnet add one below the button, where the
+/// official client has it; that injected box has no name, so the page does
+/// not send it, and it is about openbnet only.
 const SCRIPT: &str = r#"
 window.addEventListener("load", () => {
-  const password = document.querySelector("input[type=password]");
-  const submit = document.getElementById("submit");
-  if (!password || !password.offsetParent || !submit) return;
-  const key = "openbnet-remember";
-  // In a tree of its own, where the styles of the page do not apply: they
-  // hide check boxes.
-  const host = document.createElement("div");
-  host.style.cssText = "display:block;margin:20px 0 0";
-  const root = host.attachShadow({ mode: "open" });
-  root.innerHTML = `<style>
-    label { display: flex; align-items: center; gap: 10px; cursor: pointer;
-      font: 500 14px "Noto Sans", sans-serif; color: #e6e8ee; text-align: left; }
-    input { appearance: none; box-sizing: border-box; flex: none; width: 20px; height: 20px;
-      margin: 0; border: 1px solid #8b8f9b; border-radius: 3px; cursor: pointer;
-      background: center / 14px no-repeat; }
-    input:checked { background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M2 7.5l3.5 3.5L12 3.5" fill="none" stroke="%234fa3ff" stroke-width="2"/></svg>'); }
-    input:focus-visible { outline: 2px solid #4fa3ff; outline-offset: 1px; }
-  </style><label><input type="checkbox">Keep me logged in</label>`;
-  const box = root.querySelector("input");
-  box.checked = sessionStorage.getItem(key) !== "no";
-  submit.insertAdjacentElement("afterend", host);
-  const report = () => {
-    sessionStorage.setItem(key, box.checked ? "yes" : "no");
-    window.webkit.messageHandlers.remember.postMessage(box.checked);
+  const report = (checked) => {
+    window.webkit.messageHandlers.remember.postMessage(checked);
   };
-  box.addEventListener("change", report);
-  report();
+  let own = null;        // the host of the box openbnet injected, if any
+  let usingPage = false; // true once bound to the page's own box
+
+  const inject = (submit) => {
+    const key = "openbnet-remember";
+    // In a tree of its own, where the styles of the page do not apply: they
+    // hide check boxes.
+    own = document.createElement("div");
+    own.style.cssText = "display:block;margin:20px 0 0";
+    const root = own.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>
+      label { display: flex; align-items: center; gap: 10px; cursor: pointer;
+        font: 500 14px "Noto Sans", sans-serif; color: #e6e8ee; text-align: left; }
+      input { appearance: none; box-sizing: border-box; flex: none; width: 20px; height: 20px;
+        margin: 0; border: 1px solid #8b8f9b; border-radius: 3px; cursor: pointer;
+        background: center / 14px no-repeat; }
+      input:checked { background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M2 7.5l3.5 3.5L12 3.5" fill="none" stroke="%234fa3ff" stroke-width="2"/></svg>'); }
+      input:focus-visible { outline: 2px solid #4fa3ff; outline-offset: 1px; }
+    </style><label><input type="checkbox">Keep me logged in</label>`;
+    const box = root.querySelector("input");
+    box.checked = sessionStorage.getItem(key) !== "no";
+    submit.insertAdjacentElement("afterend", own);
+    box.addEventListener("change", () => {
+      sessionStorage.setItem(key, box.checked ? "yes" : "no");
+      report(box.checked);
+    });
+    return box;
+  };
+
+  // The page's own "Keep me logged in", if it has rendered one: any check box
+  // it shows on the sign-in form. Our injected box lives in a shadow tree, so
+  // it is not among these.
+  const native = () =>
+    [...document.querySelectorAll("input[type=checkbox]")].find(
+      (el) => el.offsetParent !== null
+    );
+
+  const bindPage = (box) => {
+    usingPage = true;
+    if (own) { own.remove(); own = null; }
+    report(box.checked);
+    box.addEventListener("change", () => report(box.checked));
+  };
+
+  // Succeeds for good once bound to the page's own box. Until then it injects
+  // ours once and keeps looking, dropping ours if the page adds its own, so
+  // there are never two.
+  const setup = () => {
+    if (usingPage) return true;
+    const password = document.querySelector("input[type=password]");
+    const submit = document.getElementById("submit");
+    if (!password || !password.offsetParent || !submit) return false;
+    const page = native();
+    if (page) {
+      bindPage(page);
+      return true;
+    }
+    if (!own) report(inject(submit).checked);
+    return false; // using ours for now; keep watching for the page's own box
+  };
+
+  if (!setup()) {
+    const observer = new MutationObserver(() => {
+      if (setup()) observer.disconnect();
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+  }
 });
 "#;
 
