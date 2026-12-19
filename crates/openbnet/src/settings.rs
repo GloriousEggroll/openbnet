@@ -78,6 +78,16 @@ pub struct Settings {
     pub cleared_news: BTreeSet<String>,
     /// Games being installed and updated.
     pub downloads: Vec<Saved>,
+    /// Settings › Downloads.
+    pub downloading: DownloadSettings,
+    /// The build that was downloaded ahead of its release, or that the user
+    /// did not want, by product code.
+    pub downloaded_ahead: BTreeMap<String, String>,
+    /// The version of an automatic update that the user called off.
+    pub skipped_updates: BTreeMap<String, String>,
+    /// Where games are that the user took off the list without deleting
+    /// them: they are not put back by themselves.
+    pub left_out: BTreeMap<String, PathBuf>,
     /// What was downloaded of the games in `openbnet_core::classic`, by
     /// product code.
     pub installers: BTreeMap<String, Installer>,
@@ -140,6 +150,174 @@ pub struct ClientSettings {
 impl ClientSettings {
     pub fn language(&self) -> &str {
         self.language.as_deref().unwrap_or("enUS")
+    }
+}
+
+/// Settings › Downloads, as in the official client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DownloadSettings {
+    /// "Default install directory"; `None` is openbnet's own choice.
+    pub folder: Option<PathBuf>,
+    /// "Scan for Battle.net games in the background every time …".
+    pub scan: bool,
+    /// "Automatically create a desktop icon for games during installation",
+    /// and one in the application menu.
+    pub icons: bool,
+    pub menu_icons: bool,
+    /// "Pause updates when I launch a game".
+    pub pause_in_game: bool,
+    /// "Notify me when games automatically begin updating".
+    pub notify: bool,
+    pub updates: AutoUpdates,
+    /// For [`AutoUpdates::PerGame`], by product code.
+    pub games: BTreeMap<String, OwnUpdates>,
+    /// "Latest Updates" and "Pre-release Content", in KB/s.
+    pub limit: RateLimit,
+    pub ahead_limit: RateLimit,
+    /// "Only auto-update games between these hours".
+    pub hours: Hours,
+}
+
+impl Default for DownloadSettings {
+    fn default() -> DownloadSettings {
+        DownloadSettings {
+            folder: None,
+            scan: true,
+            icons: true,
+            menu_icons: true,
+            pause_in_game: true,
+            notify: true,
+            updates: AutoUpdates::default(),
+            games: BTreeMap::new(),
+            limit: RateLimit::default(),
+            ahead_limit: RateLimit::default(),
+            hours: Hours::default(),
+        }
+    }
+}
+
+impl DownloadSettings {
+    /// What happens by itself to `product`, if it was played `recently`.
+    pub fn wanted(&self, product: &str, recently: bool) -> OwnUpdates {
+        let own = self.own(product);
+        let counts = recently || self.updates == AutoUpdates::PerGame;
+        OwnUpdates { update: own.update && counts, ahead: own.ahead && counts }
+    }
+
+    /// What is chosen for `product`, by itself or with all others.
+    pub fn own(&self, product: &str) -> OwnUpdates {
+        match self.updates {
+            AutoUpdates::Never => OwnUpdates { update: false, ahead: false },
+            AutoUpdates::Latest => OwnUpdates { update: true, ahead: false },
+            AutoUpdates::Ahead => OwnUpdates { update: true, ahead: true },
+            AutoUpdates::PerGame => self.games.get(product).copied().unwrap_or_default(),
+        }
+    }
+
+    /// Chooses for `product` alone. The others among `all` stay as they are.
+    pub fn choose(&mut self, product: &str, own: OwnUpdates, all: impl Iterator<Item = String>) {
+        if self.updates != AutoUpdates::PerGame {
+            self.games = all.map(|one| (one.clone(), self.own(&one))).collect();
+            self.updates = AutoUpdates::PerGame;
+        }
+        self.games.insert(product.to_owned(), own);
+    }
+}
+
+/// "Automatic updates".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AutoUpdates {
+    Never,
+    Latest,
+    /// With what is offered ahead of its release.
+    #[default]
+    Ahead,
+    PerGame,
+}
+
+impl AutoUpdates {
+    pub const ALL: [AutoUpdates; 4] =
+        [AutoUpdates::Never, AutoUpdates::Latest, AutoUpdates::Ahead, AutoUpdates::PerGame];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AutoUpdates::Never => t!("Never automatically apply updates"),
+            AutoUpdates::Latest => t!("Apply latest updates for recently played games"),
+            AutoUpdates::Ahead => {
+                t!("Apply latest updates and download pre-release content for recently played games")
+            }
+            AutoUpdates::PerGame => t!("Game specific settings"),
+        }
+    }
+}
+
+/// What one game does by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnUpdates {
+    pub update: bool,
+    /// Downloads what is offered ahead of its release.
+    pub ahead: bool,
+}
+
+impl Default for OwnUpdates {
+    fn default() -> OwnUpdates {
+        OwnUpdates { update: true, ahead: true }
+    }
+}
+
+/// A limit in KB/s. The number stays while it is off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RateLimit {
+    pub on: bool,
+    pub rate: Option<u32>,
+}
+
+impl RateLimit {
+    /// Bytes a second.
+    pub fn bytes(self) -> Option<u64> {
+        let rate = self.rate.filter(|rate| self.on && *rate > 0)?;
+        Some(u64::from(rate) * 1000)
+    }
+}
+
+/// A time of day, in minutes since midnight, which may go past midnight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hours {
+    pub on: bool,
+    pub from: u16,
+    pub to: u16,
+}
+
+const DAY: u16 = 24 * 60;
+
+impl Default for Hours {
+    fn default() -> Hours {
+        Hours { on: false, from: 2 * 60, to: 5 * 60 }
+    }
+}
+
+impl Hours {
+    /// How long it is. The whole day rather than nothing.
+    pub fn length(self) -> u16 {
+        match (self.to % DAY + DAY - self.from % DAY) % DAY {
+            0 => DAY,
+            length => length,
+        }
+    }
+
+    /// Whether it is the time now, or there is no limit.
+    pub fn include(self, now: u16) -> bool {
+        !self.on || (now % DAY + DAY - self.from % DAY) % DAY < self.length()
+    }
+
+    /// Moves its begin or its end by `hours`, round the clock.
+    pub fn step(&mut self, end: bool, hours: i16) {
+        let side = if end { &mut self.to } else { &mut self.from };
+        *side = (*side as i16 % DAY as i16 + hours * 60).rem_euclid(DAY as i16) as u16;
     }
 }
 
@@ -389,6 +567,41 @@ mod tests {
                 format!("{mark}{} = {}", entry.label, entry.value.as_deref().unwrap_or("-"))
             })
             .collect()
+    }
+
+    #[test]
+    fn hours_may_go_past_midnight() {
+        let mut hours = Hours::default();
+        assert!(hours.include(720), "only when it is on");
+        hours.on = true;
+        assert_eq!((hours.length(), hours.include(119), hours.include(120)), (180, false, true));
+        assert!(hours.include(299) && !hours.include(300));
+        (0..3).for_each(|_| hours.step(false, -1));
+        assert_eq!((hours.from, hours.length()), (23 * 60, 6 * 60));
+        assert!(hours.include(23 * 60) && hours.include(0) && !hours.include(720));
+        hours.to = hours.from;
+        assert!(hours.include(720) && hours.length() == 24 * 60);
+    }
+
+    #[test]
+    fn a_choice_for_one_game_leaves_the_others_as_they_are() {
+        let mut settings = DownloadSettings { updates: AutoUpdates::Latest, ..Default::default() };
+        assert!(settings.wanted("fenris", true).update && !settings.wanted("fenris", true).ahead);
+        assert!(!settings.wanted("fenris", false).update, "not played lately");
+        let off = OwnUpdates { update: false, ahead: false };
+        let all = ["fenris", "wow"].map(str::to_owned);
+        settings.choose("fenris", off, all.into_iter());
+        assert_eq!(settings.updates, AutoUpdates::PerGame);
+        assert_eq!(settings.wanted("fenris", true), off);
+        assert_eq!(settings.wanted("wow", false), OwnUpdates { update: true, ahead: false });
+        assert_eq!(settings.wanted("hsb", false), OwnUpdates::default(), "installed later");
+    }
+
+    #[test]
+    fn a_limit_without_a_number_is_none() {
+        let limit = |on, rate| RateLimit { on, rate }.bytes();
+        assert_eq!(limit(true, Some(500)), Some(500_000));
+        assert_eq!((limit(false, Some(500)), limit(true, None), limit(true, Some(0))), (None, None, None));
     }
 
     #[test]

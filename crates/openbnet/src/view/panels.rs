@@ -189,7 +189,7 @@ fn downloads(app: &App) -> Element<'_, Message> {
         .height(20)
         .padding(0)
         .style(theme::window_button)
-        .on_press(Message::OpenSettings);
+        .on_press(Message::OpenDownloadSettings);
     let settings = tip(settings, Some(t!("Settings").to_owned()), tooltip::Position::Bottom);
     let cards = app.downloads.entries().iter().filter_map(|entry| {
         let (_, variant) = app.shelf.title_for_product(entry.product())?;

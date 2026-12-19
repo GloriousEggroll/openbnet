@@ -70,6 +70,9 @@ pub fn dialog(app: &App) -> Element<'_, Message> {
     if app.reset_asked {
         card = card.push(super::notify_settings::reset_dialog());
     }
+    if let Some(state) = app.scan_dialog {
+        card = card.push(super::download_settings::scan_dialog(app, state));
+    }
     if app.services_asked {
         card = card.push(super::app_settings::services_dialog());
     }
@@ -89,6 +92,7 @@ pub fn dialog(app: &App) -> Element<'_, Message> {
 fn symbol(page: SettingsPage) -> Icon {
     match page {
         SettingsPage::App => Icon::Gear,
+        SettingsPage::Downloads => Icon::Download,
         SettingsPage::GameSettings => Icon::Games,
         SettingsPage::FriendsChat => Icon::People,
         SettingsPage::VoiceChat => Icon::Microphone,
@@ -161,6 +165,7 @@ fn side(app: &App) -> Element<'_, Message> {
 fn page_of(app: &App) -> Element<'_, Message> {
     let page = match app.settings_page {
         SettingsPage::App => super::app_settings::page(app),
+        SettingsPage::Downloads => super::download_settings::page(app),
         SettingsPage::GameSettings => super::game_settings::page(app),
         SettingsPage::FriendsChat => friends_chat(app),
         SettingsPage::VoiceChat => super::voice_settings::page(app),
@@ -194,7 +199,10 @@ fn page_of(app: &App) -> Element<'_, Message> {
     // Official: `changesSavedIcon`, `check.svg`, and "Changes saved" at
     // the right of the buttons, for a while after a change.
     let saved = (app.saved_shown.is_some()
-        && matches!(app.settings_page, SettingsPage::App | SettingsPage::Notifications | SettingsPage::VoiceChat))
+        && matches!(
+            app.settings_page,
+            SettingsPage::App | SettingsPage::Downloads | SettingsPage::Notifications | SettingsPage::VoiceChat
+        ))
         .then(|| {
             row![icon(Icon::Check, 12, NOTICE_TEXT), text(t!("Changes saved")).size(12).color(NOTICE_TEXT)]
                 .spacing(6)
@@ -243,7 +251,7 @@ pub(super) fn explain<'a>(content: impl Into<Element<'a, Message>>, words: &str)
 }
 
 /// One of two choices under another, as a round mark.
-fn radio_of<'a>(label: &'a str, chosen: bool, message: Option<Message>) -> Element<'a, Message> {
+pub(super) fn radio_of<'a>(label: &'a str, chosen: bool, message: Option<Message>) -> Element<'a, Message> {
     let enabled = message.is_some();
     let color = if enabled { theme::TEXT } else { theme::TEXT_MUTED };
     let mark = if chosen {
@@ -516,7 +524,7 @@ fn contents(app: &App) -> Element<'_, Message> {
 }
 
 /// Scrolls what does not fit, with the bar in a margin of its own if given.
-fn scroll<'a>(content: impl Into<Element<'a, Message>>, margin: f32) -> Element<'a, Message> {
+pub(super) fn scroll<'a>(content: impl Into<Element<'a, Message>>, margin: f32) -> Element<'a, Message> {
     let mut bar = scrollable::Scrollbar::new().width(5).scroller_width(5);
     if margin > 0.0 {
         bar = bar.spacing(margin);

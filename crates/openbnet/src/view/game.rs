@@ -473,6 +473,7 @@ fn play(app: &App) -> Element<'_, Message> {
     }
     if let Some(entry) = entry {
         let label = match entry.kind() {
+            _ if entry.is_ahead() => t!("Cancel the download"),
             Kind::Install => t!("Cancel the installation"),
             Kind::Update => t!("Cancel the update"),
         };

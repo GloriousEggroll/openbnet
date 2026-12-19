@@ -152,6 +152,17 @@ impl<T: Transport> Ribbit<T> {
             })
     }
 
+    /// The build that players may download before it is released, if the
+    /// publisher offers one for this client's region. Most products do not
+    /// have that table at all, which is an error like any other.
+    pub fn background(&self, product: &str) -> Result<Option<VersionRecord>> {
+        let url = format!("{}/products/{}/bgdl", self.base, checked(product)?);
+        let table = self.table(&url)?;
+        let code = self.region.code();
+        let mine = table.rows().find(|row| row.get("Region") == Some(code));
+        mine.map(version_record).transpose()
+    }
+
     /// The CDN record for this client's region.
     pub fn cdn(&self, product: &str) -> Result<CdnRecord> {
         let code = self.region.code();

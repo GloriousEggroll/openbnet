@@ -77,6 +77,10 @@ pub struct Order {
     /// Tags of optional parts, and whether they are to be there. An existing
     /// installation keeps its own without this.
     pub packs: Option<BTreeMap<String, bool>>,
+    /// Only downloads what the publisher offers ahead of a release, for an
+    /// existing installation. The game stays as it is, and the update to
+    /// that build finds its files already there.
+    pub ahead: bool,
 }
 
 /// An install or update that is running in the background.
@@ -101,6 +105,8 @@ impl Job {
             counted.set(match outcome {
                 Ok(Ok(())) => State::Done,
                 Ok(Err(Error::Stopped)) => State::Paused,
+                // What was cut short is no failure.
+                Ok(Err(Error::Content(_))) if counted.is_stopped() => State::Paused,
                 Ok(Err(error)) => State::Failed(error.to_string()),
                 Err(_) => State::Failed("openbnet made a mistake while installing.".to_owned()),
             });

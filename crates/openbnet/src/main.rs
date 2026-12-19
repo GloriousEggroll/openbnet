@@ -11,7 +11,9 @@ mod autostart;
 mod avatars;
 mod backend;
 mod chat;
+mod clock;
 mod cues;
+mod desktop_icon;
 mod downloads;
 mod elastic;
 mod emoji;
@@ -26,6 +28,7 @@ mod hover;
 mod icon;
 mod installer;
 mod instance;
+mod limits;
 mod link;
 mod look;
 mod media;
@@ -38,6 +41,7 @@ mod popup;
 mod probe;
 mod reorder;
 mod rich_presence;
+mod scan;
 mod settings;
 mod setup;
 mod shelf;
@@ -64,8 +68,8 @@ fn main() -> iced::Result {
     // Before the single-instance check, so it runs even beside a running
     // client.
     probe::run_if_asked(&paths.data_dir, settings.client.online_services);
-    if !instance::claim(settings.client.several_instances) {
-        // The openbnet that runs shows its window instead.
+    if !instance::claim(settings.client.several_instances, instance::wanted().as_deref()) {
+        // The openbnet that runs shows its window or starts the game instead.
         return Ok(());
     }
     parent::watch();

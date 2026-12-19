@@ -160,7 +160,8 @@ fn contents<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
     let remove = action(t!("Remove Game…"), Message::AskRemove(product), app.may_remove(product));
     let actions = row![modify, remove].spacing(8);
 
-    column![languages, changing, place, proton_of(app, game), arguments(app, game), actions]
+    let updates = super::download_settings::own(app, product);
+    column![languages, changing, place, updates, proton_of(app, game), arguments(app, game), actions]
         .spacing(18)
         .into()
 }

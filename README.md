@@ -398,12 +398,14 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   from openbnet only. Your own games are sorted by it at first, all others in
   Blizzard's order ("Featured").
 - **Install** on a game's page asks for the folder and the language. The
-  folder is `~/Games/Battle.net/<game>` unless you change it. A folder
+  folder is `~/Games/Battle.net/<game>` unless you change it, there or for all
+  games in Settings → Downloads. A folder
   picked with "Change…" gets one for the game inside it. The **Download
   Manager** at the top right shows what is installed, updated and waiting.
   The arrow on a waiting game moves it up in the queue. At the top it starts at
   once, and the game that was loading waits and goes on after it.
-  Closing the client pauses everything; it goes on when you say so. An update
+  Closing the client pauses everything. Updates that openbnet started by itself
+  go on the next time, the others when you say so. An update
   that the official client has paused shows as paused here too, and either
   client can go on with what the other has begun. Close the one before you
   open the other. A game
@@ -414,6 +416,20 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   A click on a game asks the shop whether you have it now.
   After a visit to the shop, openbnet looks at your account again, and once
   more a minute or two later, so that what you bought shows.
+- **Settings → Downloads** has the choices of the official client's page:
+  - The default install folder, and **Scan for Games**, which looks for games in
+    your home folder, in Wine, Lutris, Bottles and Steam prefixes and on other
+    drives. It does so at each start too, unless you turn that off.
+  - Icons on the desktop and in the application menu for games you install. They
+    run `openbattlenet --play <product>`. The official client can make them for
+    all users, which needs an administrator here and is left out.
+  - Automatic updates: never, for games played in the last 30 days (from
+    openbnet), those with the content that Blizzard offers ahead of a release,
+    or a choice for each game. **This is on at first**, as in the official
+    client. Content ahead of its release is only downloaded. The game stays
+    playable, and the update on release day finds its files there.
+  - Whether downloads pause while you play, speed limits, and the hours in which
+    automatic updates may run.
 - **Modify Install** in the gear beside Play, and in Settings → Game Settings,
   changes an installed game's languages and optional parts, as the official
   client does. Which parts there are is the publisher's list: today the

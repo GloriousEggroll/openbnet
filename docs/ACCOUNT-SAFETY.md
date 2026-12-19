@@ -205,6 +205,38 @@ cannot be read from there, you are asked for it.
 - The game's program, `Diablo II.exe`, is Blizzard's and is not changed. It
   starts through umu and Proton like every other game.
 
+## Downloads
+
+**Downloading and updating games is not tied to your account.** OpenBattlenet
+asks Blizzard's public version service what the current build of a game is, and
+then gets the files from Blizzard's public download servers, partly through
+companies that deliver them for Blizzard, such as Akamai. Both answer anyone,
+without signing in, and everyone gets the same files.
+
+| What the download servers see | Sent? |
+| --- | --- |
+| Your BattleTag, account id, sign-in or any token | Never |
+| Your internet address | Yes, as with every website |
+| The name and version of the program (`openbattlenet`) | Yes |
+| Which game, region and files are asked for | Yes |
+
+- It works **the same with the services on or off**, and never uses Battle.net's
+  login server.
+- **Your internet address is the one you also sign in from.** Blizzard could
+  connect the two in theory. We do not know whether it does.
+- What is in your library is read from your account page. That is separate from
+  downloading.
+- The classic Diablo II games come from a server that asks for a cookie. It is
+  the one in Blizzard's own public downloader, not yours. Your CD key is not
+  sent with the download.
+- **Automatic updates** and content that is downloaded before its release work
+  the same way. Settings › Downloads says which games update by themselves and
+  when, how fast, and whether OpenBattlenet looks for games on your computer
+  when it starts. What it finds there is not sent to anyone.
+
+Blizzard has not authorized downloading its games with another program either;
+see [the honest part](#the-honest-part).
+
 ## How it talks to Battle.net
 
 **With the services off**, OpenBattlenet talks to Blizzard's websites and

@@ -2,6 +2,7 @@
 //! HTTP access, behind a trait so protocol code can be tested offline.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -95,10 +96,41 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// For all of a body that arrives, but only just.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
+/// Says how fast bodies may arrive.
+pub trait Pace: Send + Sync {
+    /// Before a file is asked for: waits for its turn.
+    fn begin(&self);
+    /// After it came, or did not.
+    fn end(&self);
+    /// `bytes` have come: waits for as long as that should have taken. False
+    /// when the rest is no longer wanted.
+    fn take(&self, bytes: usize) -> bool;
+}
+
+/// A file that is being fetched at a [`Pace`].
+struct Turn<'a>(&'a dyn Pace);
+
+impl<'a> Turn<'a> {
+    fn new(pace: &'a dyn Pace) -> Turn<'a> {
+        pace.begin();
+        Turn(pace)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.end();
+    }
+}
+
+/// Read at a time from a body that has a [`Pace`].
+const PIECE: usize = 16 << 10;
+
 /// Blocking HTTP(S) transport. Cheap to clone; clones share a connection pool.
 #[derive(Clone)]
 pub struct HttpTransport {
     agent: ureq::Agent,
+    pace: Option<Arc<dyn Pace>>,
 }
 
 impl HttpTransport {
@@ -113,7 +145,47 @@ impl HttpTransport {
             .user_agent(concat!("openbattlenet/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
-        Self { agent }
+        Self { agent, pace: None }
+    }
+
+    /// The same, with bodies that come as `pace` lets them.
+    pub fn paced(&self, pace: Arc<dyn Pace>) -> Self {
+        Self { agent: self.agent.clone(), pace: Some(pace) }
+    }
+
+    fn turn(&self) -> Option<Turn<'_>> {
+        self.pace.as_deref().map(Turn::new)
+    }
+
+    /// A request for a file. One that is slowed down may take any time.
+    fn ask(&self, url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+        let request = self.agent.get(url);
+        match self.pace {
+            Some(_) => request.config().timeout_recv_body(None).build(),
+            None => request,
+        }
+    }
+
+    /// All of a body that is at most `limit` long.
+    fn body(&self, body: &mut ureq::Body, limit: u64) -> std::result::Result<Vec<u8>, String> {
+        let body = body.with_config().limit(limit);
+        let Some(pace) = &self.pace else {
+            return body.read_to_vec().map_err(|error| error.to_string());
+        };
+        let (mut reader, mut all, mut piece) = (body.reader(), Vec::new(), vec![0; PIECE]);
+        loop {
+            match reader.read(&mut piece) {
+                Ok(0) => return Ok(all),
+                Ok(read) => {
+                    all.extend_from_slice(&piece[..read]);
+                    if !pace.take(read) {
+                        return Err("stopped".to_owned());
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
     }
 }
 
@@ -198,43 +270,36 @@ impl Transport for HttpTransport {
 
     fn get_with_cookie(&self, url: &str, cookie: &str, limit: u64) -> Result<Vec<u8>> {
         let failed = |message: String| Error::Http { url: url.to_owned(), message };
+        let _turn = self.turn();
         // A redirect could take the cookie elsewhere.
-        let request = self.agent.get(url).header("Cookie", cookie);
+        let request = self.ask(url).header("Cookie", cookie);
         let request = request.config().max_redirects(0).build();
         let mut response = request.call().map_err(|error| failed(error.to_string()))?;
         if response.status().as_u16() != 200 {
             return Err(failed(format!("HTTP {}", response.status())));
         }
-        let body = response.body_mut().with_config().limit(limit.saturating_add(1));
-        body.read_to_vec().map_err(|error| failed(error.to_string()))
+        self.body(response.body_mut(), limit.saturating_add(1)).map_err(failed)
     }
 
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        let failed = |error: ureq::Error| Error::Http {
-            url: url.to_owned(),
-            message: error.to_string(),
-        };
-        let mut response = self.agent.get(url).call().map_err(failed)?;
-        response
-            .body_mut()
-            .with_config()
-            .limit(limit)
-            .read_to_vec()
-            .map_err(failed)
+        let failed = |message: String| Error::Http { url: url.to_owned(), message };
+        let _turn = self.turn();
+        let mut response = self.ask(url).call().map_err(|error| failed(error.to_string()))?;
+        self.body(response.body_mut(), limit).map_err(failed)
     }
 
     fn get_range(&self, url: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
         let end = range_end(url, offset, len)?;
         let failed = |message: String| Error::Http { url: url.to_owned(), message };
         let range = format!("bytes={offset}-{}", end - 1);
-        let request = self.agent.get(url).header("Range", range);
+        let _turn = self.turn();
+        let request = self.ask(url).header("Range", range);
         let mut response = request.call().map_err(|error| failed(error.to_string()))?;
         // 200 would be all of the body, from its start.
         if response.status().as_u16() != 206 {
             return Err(failed(format!("no part was sent (HTTP {})", response.status())));
         }
-        let body = response.body_mut().with_config().limit(len.saturating_add(1));
-        let bytes = body.read_to_vec().map_err(|error| failed(error.to_string()))?;
+        let bytes = self.body(response.body_mut(), len.saturating_add(1)).map_err(failed)?;
         if bytes.len() as u64 != len {
             return Err(failed(format!("{} bytes were sent, not {len}", bytes.len())));
         }
@@ -325,6 +390,49 @@ mod tests {
         });
         let result = HttpTransport::new().get_range(&url, 2, 3);
         (result, served.join().unwrap())
+    }
+
+    /// Wants no more after so many bytes.
+    #[derive(Default)]
+    struct Enough(std::sync::Mutex<(usize, Vec<&'static str>)>);
+
+    impl Pace for Enough {
+        fn begin(&self) {
+            self.0.lock().unwrap().1.push("begin");
+        }
+
+        fn end(&self) {
+            self.0.lock().unwrap().1.push("end");
+        }
+
+        fn take(&self, bytes: usize) -> bool {
+            let mut state = self.0.lock().unwrap();
+            state.0 += bytes;
+            state.0 < 5
+        }
+    }
+
+    #[test]
+    fn a_pace_sees_every_byte_and_may_stop() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(3) {
+                let mut stream = stream.unwrap();
+                let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let _ = lines.map(|line| line.unwrap()).take_while(|line| !line.is_empty()).count();
+                let answer = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\n012";
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let pace = Arc::new(Enough::default());
+        let transport = HttpTransport::new().paced(pace.clone());
+        assert_eq!(transport.get(&url, 3).unwrap(), b"012");
+        assert!(transport.get(&url, 2).is_err(), "too long");
+        assert!(transport.get(&url, 3).is_err(), "stopped");
+        let state = pace.0.lock().unwrap();
+        assert!(state.0 >= 5);
+        assert_eq!(state.1, ["begin", "end"].repeat(3));
     }
 
     #[test]

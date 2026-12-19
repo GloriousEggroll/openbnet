@@ -22,6 +22,8 @@ tracking.
 - Your BattleTag and library are in ~/.local/share/openbnet/account.
 - Your settings are in ~/.config/openbnet/settings.json. They include your notifications, with the names of the people and groups they are about.
 - Game and sign-in logs are in ~/.local/share/openbnet/logs. Games write what they like to their log.
+- Icons that start a game, if you leave that on under Settings, Downloads, are on your desktop and in ~/.local/share/applications. They hold the game's name and OpenBattlenet's path.
+- OpenBattlenet looks for installed Blizzard games in your home folder and on other drives when it starts, unless you turn that off under Settings, Downloads. It remembers where those games are and nothing else, and sends that to no one.
 - Pictures, news and catalog files from Blizzard are in ~/.cache/openbnet. Nothing there is used for longer than 30 days after it was downloaded: it is then deleted, or downloaded again.
 - Chat messages are not written to disk. They stay on Blizzard's servers.
 
@@ -33,6 +35,7 @@ Every service you connect to sees your IP address.
 
 - Blizzard: for sign-in, games, the shop, news and pictures. Blizzard's privacy policy applies: https://www.blizzard.com/privacy
 - Battle.net's login server, the one Blizzard's own app connects to: only if you turn on Battle.net's social and login services, for friends, chats, groups, notifications, your status and signing in to games. While they are off, OpenBattlenet does not connect to it. With them on, the short texts that say what friends do in a game ("Main Menu") are downloaded from Blizzard's download server. Those files are the same for everyone; asking for one tells which game's texts you want, in which language.
+- Blizzard's version and download servers: for installing and updating games. They get the program's name and version, your region and which game's files you want, but not your account, your sign-in or your BattleTag.
 - Companies that deliver Blizzard's files and pictures for it, such as Akamai.
 - The classic Diablo II games come from the same servers, partly over a connection that is not encrypted, as Blizzard offers no other. OpenBattlenet reads their CD key from your account page when it installs them, or asks you for it, and writes it, encrypted as the game expects it, into the game's own files. It is not kept anywhere else, not logged and not sent to anyone. The game itself sends it to Battle.net when you sign in there.
 - GIPHY: when you open the GIF list, search for a GIF or use /giphy, GIPHY gets your search words and language. When a chat shows a GIF, it is loaded from GIPHY. You can turn that off under Settings, Friends & Chat. GIPHY's privacy policy applies: https://giphy.com/privacy

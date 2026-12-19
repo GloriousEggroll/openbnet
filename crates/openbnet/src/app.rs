@@ -2,6 +2,7 @@
 //! Launcher state and its update logic.
 
 pub mod calling;
+pub mod downloading;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -304,6 +305,7 @@ pub struct ReportDialog {
 pub enum SettingsPage {
     #[default]
     App,
+    Downloads,
     GameSettings,
     FriendsChat,
     VoiceChat,
@@ -356,8 +358,9 @@ pub struct InstalledGame {
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 8] = [
+    pub const ALL: [SettingsPage; 9] = [
         SettingsPage::App,
+        SettingsPage::Downloads,
         SettingsPage::GameSettings,
         SettingsPage::FriendsChat,
         SettingsPage::VoiceChat,
@@ -370,6 +373,7 @@ impl SettingsPage {
     pub fn name(self) -> &'static str {
         match self {
             SettingsPage::App => t!("App"),
+            SettingsPage::Downloads => t!("Downloads"),
             SettingsPage::GameSettings => t!("Game Settings"),
             SettingsPage::FriendsChat => t!("Friends & Chat"),
             SettingsPage::VoiceChat => t!("Voice Chat"),
@@ -705,8 +709,9 @@ pub enum Message {
     ResizeSentRequests(Edge),
     /// Takes a conversation off the chat list; a new message brings it back.
     CloseChat(u64),
-    /// openbnet was started again: the running one shows itself.
-    ShowAgain,
+    /// openbnet was started again: the running one shows itself, and starts
+    /// the game of a desktop icon.
+    ShowAgain(Option<String>),
     /// Opens the conversation with this friend in a window of its own.
     PopOutChat(u64),
     ResizePopout(u64, Edge),
@@ -1163,6 +1168,9 @@ pub enum Message {
     /// "Additional command line arguments" of the title, on or off.
     UseLaunchOptions(&'static str, bool),
     ClientOption(ClientOption),
+    Downloading(downloading::Event),
+    /// Settings › Downloads, from the download manager.
+    OpenDownloadSettings,
     /// Folds the game's section under Settings › Game Settings, or opens it.
     ToggleGameSettings(&'static str),
     /// "Expand All" and "Collapse All".
@@ -1317,6 +1325,19 @@ pub struct App {
     /// Play was pressed before the library, which says how to sign in to the
     /// game, was there.
     play_later: Option<&'static str>,
+    /// To be started when the download in its folder has stopped, and whether
+    /// it is to be signed in.
+    play_after: Option<(&'static str, bool)>,
+    /// What a desktop icon was clicked for, until it can be started.
+    asked_to_play: Option<String>,
+    /// The user went on with a download while playing.
+    loads_in_game: bool,
+    /// Builds offered ahead of their release, by product code.
+    ahead: HashMap<String, String>,
+    /// "Scan for Games", over the settings.
+    pub scan_dialog: Option<downloading::ScanDialog>,
+    /// This start has looked for games already.
+    scanned: bool,
     #[cfg(test)]
     starts: Vec<(String, Option<Login>)>,
     #[cfg(test)]
@@ -1573,6 +1594,12 @@ impl App {
             has_helper: None,
             game_sign_in: None,
             play_later: None,
+            play_after: None,
+            asked_to_play: None,
+            loads_in_game: false,
+            ahead: HashMap::new(),
+            scan_dialog: None,
+            scanned: false,
             #[cfg(test)]
             starts: Vec::new(),
             #[cfg(test)]
@@ -1666,6 +1693,8 @@ impl App {
         let paths = Paths::discover();
         let mut app = App::new(Settings::load(&paths.settings), paths);
         app.start_hidden = std::env::args().any(|argument| argument == "--minimized");
+        app.asked_to_play = crate::instance::wanted();
+        app.apply_limits();
         // It may have been switched off in the desktop's own settings.
         app.settings.client.autostart = crate::autostart::is_enabled();
 
@@ -1761,7 +1790,7 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
-            crate::instance::asks().map(|()| Message::ShowAgain),
+            crate::instance::asks().map(Message::ShowAgain),
             window::close_events().map(Message::WindowClosed),
             window::close_requests().map(Message::CloseRequested),
             tray_events(),
@@ -1780,6 +1809,9 @@ impl App {
         ];
         if self.client_window.is_some() {
             all.push(iced::time::every(Duration::from_secs(60)).map(|_| Message::Tick));
+        } else if self.hidden {
+            let timer = iced::time::every(Duration::from_secs(60));
+            all.push(timer.map(|_| Message::Downloading(downloading::Event::Check)));
         }
         // The invite links' time left counts down.
         let counting = match &self.chats.dialog {
@@ -2224,9 +2256,14 @@ impl App {
         if launching != Launching::Idle {
             return button;
         }
-        let entry = self.downloads.get(product);
+        // What comes ahead of its release does not change the game.
+        let entry = self.downloads.get(product).filter(|entry| !entry.is_ahead());
         let button = match entry.map(|entry| (entry.kind(), entry.stage())) {
             None => button,
+            // The old version works until it is time.
+            Some(_) if entry.is_some_and(|entry| self.waits_for_hours(entry).is_some()) => {
+                Primary { label: t!("Play"), press: Some(Press::Play) }
+            }
             Some((kind, stage)) if stage.is_active() => {
                 Primary { label: kind.doing(), press: None }
             }
@@ -2245,7 +2282,7 @@ impl App {
         };
         let is_blocked = match button.press {
             _ if self.other_classic(product).is_some() => true,
-            Some(Press::Play) => self.changing(product).is_some(),
+            Some(Press::Play) => self.blocking(product).is_some(),
             Some(Press::Install) => {
                 !self.may_have(product) || self.lacks_for(product).is_some()
             }
@@ -2260,6 +2297,14 @@ impl App {
             Some(Installed::Present { root, .. }) => self.downloads.at_work_in(root),
             _ => None,
         }
+    }
+
+    /// The same, if the game cannot be started until that has ended.
+    fn blocking(&self, product: &str) -> Option<&str> {
+        let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
+            return None;
+        };
+        self.changing(product).filter(|_| !self.downloads.may_make_way(root))
     }
 
     /// The game that the one with a CD key adds to, if it is not installed.
@@ -2310,7 +2355,7 @@ impl App {
         if self.downloads.get(product).is_some_and(|entry| entry.stage().is_active()) {
             return None;
         }
-        if let Some(other) = self.changing(product) {
+        if let Some(other) = self.blocking(product) {
             let name = self.shelf.product_name(other);
             return Some(t!("Files in the game's folder are being changed for {name}.", name = name));
         }
@@ -2357,7 +2402,8 @@ impl App {
     /// download.
     pub fn waits_for_game(&self, entry: &crate::downloads::Entry) -> bool {
         entry.stage() == Stage::Queued
-            && self.folders_in_use().iter().any(|folder| folder == entry.root())
+            && (self.holds_for_game()
+                || self.folders_in_use().iter().any(|folder| folder == entry.root()))
     }
 
     /// Radius of the client window's corners.
@@ -3757,7 +3803,11 @@ impl App {
                 }
                 Task::none()
             }
-            Message::ShowAgain => self.show_again(),
+            Message::ShowAgain(play) => {
+                let show = self.show_again();
+                let play = play.map_or_else(Task::none, |product| self.ask_to_play(product));
+                Task::batch([show, play])
+            }
             Message::ToggleEmoji(room) => {
                 self.chats.emoji = (self.chats.emoji != Some(room)).then_some(room);
                 if self.chats.emoji.is_some() {
@@ -4185,10 +4235,12 @@ impl App {
             } => {
                 let lookup = (product, region);
                 self.lookups.finish(&lookup);
+                let mut ahead = None;
                 match result {
                     Ok(version) => {
                         let live = version.map_or(Live::Unpublished, Live::Ready);
-                        self.live.insert(lookup, live);
+                        self.live.insert(lookup.clone(), live);
+                        ahead = Some(lookup.0);
                     }
                     Err(error) => {
                         eprintln!("openbnet: could not look up {}: {error}", lookup.0);
@@ -4199,7 +4251,11 @@ impl App {
                         }
                     }
                 }
-                self.start_lookups()
+                let ahead = match ahead {
+                    Some(product) if !self.has_update(&product) => self.look_ahead(&product),
+                    _ => Task::none(),
+                };
+                Task::batch([self.start_lookups(), self.auto_update(), ahead])
             }
             Message::Locate => self.locate(self.product()),
             Message::LocateProduct(product) => self.locate(product),
@@ -4242,9 +4298,14 @@ impl App {
                     self.forget_updates(),
                     self.fill_favorites(),
                     self.look_up_new(),
+                    self.play_asked(),
                 ])
             }
             Message::Play(product) => self.play(product),
+            Message::PlayWithoutLogin(product) if self.changing(product).is_some() => {
+                self.make_way(product, false);
+                Task::none()
+            }
             Message::PlayWithoutLogin(product) => self.start(product, None),
             Message::HelperChecked(has_helper) => {
                 self.has_helper = Some(has_helper);
@@ -4260,6 +4321,7 @@ impl App {
             Message::GameSignedIn(result) => self.game_signed_in(result),
             Message::Update(product) => {
                 self.queue_update(product);
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::Install(product) => self.open_install(product),
@@ -4301,6 +4363,7 @@ impl App {
                 let saved =
                     Saved::new(dialog.product, dialog.folder, dialog.locale, Kind::Install);
                 self.downloads.add(Saved { packs: dialog.packs.tags(), ..saved });
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::ChoosePack(index, wanted) => {
@@ -4362,6 +4425,7 @@ impl App {
             }
             Message::ResumeDownload(product) => {
                 self.downloads.resume(product);
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::MoveDownloadUp(product) => {
@@ -4379,6 +4443,7 @@ impl App {
                 for product in self.updates() {
                     self.queue_update(product);
                 }
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::TurnDownloads => self.turn_downloads(false),
@@ -4437,6 +4502,7 @@ impl App {
             Message::ResetSettings => {
                 match self.settings_page {
                     SettingsPage::App => return self.reset_client_options(),
+                    SettingsPage::Downloads => return self.reset_downloading(),
                     // It has no such button.
                     SettingsPage::GameSettings => return Task::none(),
                     SettingsPage::FriendsChat => self.settings.social = Default::default(),
@@ -6225,6 +6291,7 @@ impl App {
                 // The dialog on top first.
                 if std::mem::take(&mut self.elsewhere_asked)
                     || self.report.take().is_some()
+                    || self.scan_dialog.take().is_some()
                     || std::mem::take(&mut self.reset_asked)
                     || std::mem::take(&mut self.services_asked)
                     || self.calling.asked.take().is_some()
@@ -6295,6 +6362,12 @@ impl App {
                 self.save()
             }
             Message::ClientOption(option) => self.client_option(option),
+            Message::Downloading(event) => self.downloading(event),
+            Message::OpenDownloadSettings => {
+                self.menu = None;
+                self.settings_page = SettingsPage::Downloads;
+                self.update(Message::OpenSettings)
+            }
             Message::ToggleGameSettings(product) => {
                 if !self.games_open.remove(product) {
                     self.games_open.insert(product);
@@ -6597,10 +6670,7 @@ impl App {
                 if updates::due(self.last_renewal, now, updates::KEEP_ALIVE_EVERY) {
                     tasks.push(self.renew_session(now));
                 }
-                if updates::due(self.last_check, now, updates::CHECK_EVERY) {
-                    tasks.push(self.read_installs());
-                    tasks.push(self.check_updates());
-                }
+                tasks.push(self.downloading(downloading::Event::Check));
                 Task::batch(tasks)
             }
         }
@@ -6714,7 +6784,8 @@ impl App {
                     let tray = Task::perform(backend::blocking(|| Ok(wait_for_tray())), |there| {
                         Message::TrayChecked(there.unwrap_or(false))
                     });
-                    return Task::batch([page, self.connect(), self.refresh_library(), tray]);
+                    let downloads = self.begin_downloads();
+                    return Task::batch([page, self.connect(), self.refresh_library(), tray, downloads]);
                 }
                 let open = self.open_client_window();
                 // Undocked last time: the friends list in its window again.
@@ -6725,9 +6796,11 @@ impl App {
                 };
                 let social = Task::batch([self.connect(), friends]);
                 let refresh = self.refresh_library();
+                let downloads = self.begin_downloads();
                 let toasts = Task::batch(self.toasts.iter().map(close_later));
                 Task::batch([
                     page,
+                    downloads,
                     toasts,
                     open,
                     refresh,
@@ -6750,7 +6823,7 @@ impl App {
                 self.key_dialog = None;
                 self.modify = None;
                 self.remove = None;
-                self.downloads.pause_all();
+                self.downloads.rest();
                 let saved = self.save_downloads();
                 let windows = self
                     .client_window
@@ -8331,6 +8404,7 @@ impl App {
                     }
                     let product = found.product.to_owned();
                     self.settings.installs.insert(product.clone(), root.clone());
+                    self.settings.left_out.remove(&product);
                     let state = Installed::Present {
                         root: root.clone(),
                         version: found.version,
@@ -8379,13 +8453,24 @@ impl App {
         self.save()
     }
 
+    /// What downloads by itself once the client is there.
+    fn begin_downloads(&mut self) -> Task<Message> {
+        self.downloads.wake();
+        Task::batch([self.scan(false), self.auto_update(), self.play_asked()])
+    }
+
     /// Looks at the queue, and starts what is next. `changed`: the user
     /// changed something about it.
     fn turn_downloads(&mut self, changed: bool) -> Task<Message> {
         let used = self.folders_in_use();
         let is_free = |folder: &std::path::Path| used.iter().all(|used| used != folder);
-        let ended = self.downloads.turn(self.settings.region, &self.transport, is_free);
-        let mut tasks = Vec::new();
+        self.hold_downloads();
+        let (holds, is_time) = (self.holds_for_game(), self.is_time());
+        let may_run = |entry: &crate::downloads::Entry| {
+            !holds && (is_time || !entry.is_auto()) && is_free(entry.root())
+        };
+        let ended = self.downloads.turn(self.settings.region, &self.transport, may_run);
+        let mut tasks = vec![self.play_after_download()];
         if changed || !ended.is_empty() {
             tasks.push(self.save_downloads());
         }
@@ -8394,6 +8479,7 @@ impl App {
                 Ended::Done(saved) if classic::find(&saved.product).is_some() => {
                     self.installer_ready(saved)
                 }
+                Ended::Done(saved) if saved.ahead.is_some() => self.loaded_ahead(saved),
                 Ended::Done(saved) => {
                     let place = vec![(saved.product.clone(), saved.root.clone())];
                     Task::perform(
@@ -8426,6 +8512,11 @@ impl App {
             Kind::Update if saved.languages.is_some() => t!("Its language was changed.").to_owned(),
             Kind::Update => t!("Updated to version {version}.", version = version),
         };
+        // What was there of the next build went with the old one.
+        self.settings.downloaded_ahead.remove(&saved.product);
+        if saved.kind == Kind::Install {
+            self.make_icons(&saved.product);
+        }
         self.adopt(&saved.product, saved.root, installed, text)
     }
 
@@ -8438,6 +8529,7 @@ impl App {
         text: String,
     ) -> Task<Message> {
         self.settings.installs.insert(product.to_owned(), root);
+        self.settings.left_out.remove(product);
         self.installs.insert(product.to_owned(), installed);
         self.game_languages.remove(product);
         Task::batch([
@@ -8537,6 +8629,7 @@ impl App {
             Ok(installed) => {
                 if let Installed::Present { root, .. } = &installed {
                     let (root, text) = (root.clone(), t!("Installed and ready to play.").to_owned());
+                    self.make_icons(product);
                     return self.adopt(product, root, installed, text);
                 }
                 t!("the files are not as expected").to_owned()
@@ -8611,6 +8704,9 @@ impl App {
         let Some(saved) = self.downloads.cancel(product) else {
             return Task::none();
         };
+        if saved.kind == Kind::Update {
+            self.skip_update(&saved);
+        }
         let told = if saved.kind == Kind::Install {
             // The expansion's is in the game's folder, which has to stay.
             let folder = match classic::find(product) {
@@ -8809,6 +8905,7 @@ impl App {
             return Task::none();
         }
         if !dialog.delete {
+            self.settings.left_out.insert(product.to_owned(), dialog.root);
             return self.take_off(product, &[product], None);
         }
         // Keeps everything else away from the folder.
@@ -8857,6 +8954,9 @@ impl App {
     fn take_off(&mut self, product: &str, gone: &[&str], left: Option<PathBuf>) -> Task<Message> {
         for product in gone {
             self.settings.installs.remove(*product);
+            self.settings.downloaded_ahead.remove(*product);
+            self.settings.skipped_updates.remove(*product);
+            self.remove_icons(product);
             self.settings.installers.remove(*product);
             self.installs.remove(*product);
             self.game_languages.remove(*product);
@@ -8907,10 +9007,10 @@ impl App {
         given.unwrap_or_else(|| dialog.product.to_owned())
     }
 
-    /// `~/Games/Battle.net/<game>`, unless another version has that folder.
+    /// The game's own folder in [`App::games_folder`], unless another version
+    /// has that folder.
     fn default_folder(&self, product: &str) -> PathBuf {
-        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_owned());
-        let games = home.unwrap_or_else(|| self.paths.data_dir.clone()).join("Games/Battle.net");
+        let games = self.games_folder();
         let name = self.folder_name();
         let folder = games.join(&name);
         let installed = self.settings.installs.iter();
@@ -8962,6 +9062,7 @@ impl App {
 
     fn play(&mut self, product: &'static str) -> Task<Message> {
         if self.changing(product).is_some() {
+            self.make_way(product, true);
             return Task::none();
         }
         // The token that signs a game in is the login server's: without

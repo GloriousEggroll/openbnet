@@ -3868,6 +3868,57 @@ fn previews() {
     }
 }
 
+/// Settings › Downloads, with all its parts, and "Scan for Games".
+#[test]
+fn downloads_page() {
+    use crate::app::downloading::{Change, Event as Downloading, ScanDialog};
+    use crate::settings::{AutoUpdates, Hours, RateLimit};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    with_games(&mut app);
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::Downloads;
+    app.settings.downloading.folder = Some("/home/me/Games/Battle.net".into());
+    let down = |app: &App, name: &str, down: f32| {
+        write_after(client(app), name, NORMAL, |ui| {
+            ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+            let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -down };
+            ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+        });
+    };
+    render(&app, "settings-downloads");
+    down(&app, "settings-downloads-updates", 200.0);
+    down(&app, "settings-downloads-limits", 9000.0);
+    let settings = &mut app.settings.downloading;
+    settings.limit = RateLimit { on: true, rate: Some(2500) };
+    settings.hours = Hours { on: true, from: 23 * 60, to: 0 };
+    settings.updates = AutoUpdates::PerGame;
+    down(&app, "settings-downloads-limited", 9000.0);
+
+    let pressed = messages(&app, |ui| press(ui, t!("Scan for Games")));
+    assert!(matches!(pressed[..], [Message::Downloading(Downloading::Scan)]), "{pressed:?}");
+    let pressed = messages(&app, |ui| press(ui, t!("Pause updates when I launch a game")));
+    assert!(
+        matches!(pressed[..], [Message::Downloading(Downloading::Change(Change::PauseInGame(false)))]),
+        "{pressed:?}"
+    );
+    app.scan_dialog = Some(ScanDialog::Searching);
+    render(&app, "scan-searching");
+    app.scan_dialog = Some(ScanDialog::Done);
+    render(&app, "scan-done");
+    app.installs.clear();
+    render(&app, "scan-nothing");
+    app.scan_dialog = None;
+
+    let mut app = with_installs(dir.path());
+    with_games(&mut app);
+    app.settings.downloading.updates = AutoUpdates::PerGame;
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::GameSettings;
+    app.games_open.insert("fenris");
+    down(&app, "settings-game-updates", 300.0);
+}
+
 /// Settings › Safety, down to the end of the guide.
 #[test]
 fn safety_page() {

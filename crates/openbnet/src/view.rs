@@ -41,6 +41,7 @@ mod group_menu;
 mod group_invite;
 mod member_menu;
 mod multichat;
+mod download_settings;
 mod downloads;
 mod game;
 mod game_settings;

@@ -113,11 +113,13 @@ pub fn details<'a>(
     let stage = entry.stage();
     let words = match &stage {
         Stage::Preparing => crate::tr::text(PREPARING).to_owned(),
-        Stage::Running => entry.kind().doing().to_owned(),
+        Stage::Running => entry.doing().to_owned(),
+        Stage::Queued if let Some(time) = app.waits_for_hours(entry) => until(&time),
         Stage::Queued if app.waits_for_game(entry) => t!("Waits for the game to end").to_owned(),
         Stage::Queued => t!("Queued – {percent}%", percent = entry.percent()),
         Stage::Paused => t!("Paused – {percent}%", percent = entry.percent()),
         Stage::Failed(_) => match entry.kind() {
+            _ if entry.is_ahead() => t!("The download stopped").to_owned(),
             Kind::Install => t!("The installation stopped").to_owned(),
             Kind::Update => t!("The update stopped").to_owned(),
         },
@@ -214,6 +216,10 @@ fn numbers_box<'a>(
         .into()
 }
 
+fn until(time: &str) -> String {
+    t!("Waits until {time}", time = time)
+}
+
 /// What is under the big button of a game's page.
 pub fn below_button<'a>(
     app: &App,
@@ -237,6 +243,7 @@ pub fn below_button<'a>(
                 .align_y(Alignment::Center)
                 .into()
         }
+        Stage::Queued if let Some(time) = app.waits_for_hours(entry) => soft(until(&time)).into(),
         Stage::Queued if app.waits_for_game(entry) => {
             soft(t!("Waits for the game to end").to_owned()).into()
         }

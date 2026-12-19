@@ -25,7 +25,7 @@ pub fn entry(program: &Path, minimized: bool) -> String {
 
 /// One argument of an `Exec` line. It is quoted as the line is read, and
 /// then escaped once more, as any text in a desktop entry.
-fn argument(text: &str) -> String {
+pub fn argument(text: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/._-+,:@%".contains(c);
     let mut quoted = String::new();
     for c in text.chars() {
@@ -66,7 +66,7 @@ fn config() -> Option<PathBuf> {
 
 /// The file to start: of an AppImage, the image itself, as what runs from it
 /// is only there for as long as it runs.
-fn program() -> io::Result<PathBuf> {
+pub fn program() -> io::Result<PathBuf> {
     match std::env::var_os("APPIMAGE").filter(|image| !image.is_empty()) {
         Some(image) => Ok(image.into()),
         None => std::env::current_exe().map(still_there),

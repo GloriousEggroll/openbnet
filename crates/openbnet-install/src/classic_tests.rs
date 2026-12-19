@@ -84,6 +84,7 @@ fn an_installer_is_downloaded_and_mended() {
         locale: "deDE".to_owned(),
         languages: None,
         packs: None,
+        ahead: false,
     };
     let load = || {
         let counters = Counters::new();
@@ -137,6 +138,7 @@ fn a_whole_installer_is_downloaded() {
         locale: std::env::var("OPENBNET_CLASSIC_LOCALE").unwrap_or("enUS".to_owned()),
         languages: None,
         packs: None,
+        ahead: false,
     };
     let job = crate::Job::start(order, std::sync::Arc::new(openbnet_core::transport::HttpTransport::new()));
     while !job.progress().state.is_over() {

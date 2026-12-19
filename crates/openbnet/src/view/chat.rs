@@ -912,43 +912,11 @@ fn day(time: u64) -> String {
 
 /// "12:57 AM", in the computer's time zone if it can be had.
 fn clock(time: u64) -> String {
-    let local = time as i64 + offset();
-    let minutes = local.rem_euclid(86_400) / 60;
-    let (hour, minute) = (minutes / 60, minutes % 60);
-    let half = if hour < 12 { t!("AM") } else { t!("PM") };
-    let whole = format!("{hour:02}");
-    let hour = match hour % 12 {
-        0 => 12,
-        hour => hour,
-    };
-    // Other languages may use `{whole}`, the hour of the whole day.
-    t!(
-        "{hour}:{minute} {half}",
-        hour = hour,
-        minute = format!("{minute:02}"),
-        half = half,
-        whole = whole
-    )
-}
-
-/// The local time zone's distance from UTC in seconds, from `date`.
-fn offset() -> i64 {
-    static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
-    *OFFSET.get_or_init(|| {
-        let output = std::process::Command::new("date").arg("+%z").output();
-        let zone = output.ok().and_then(|output| String::from_utf8(output.stdout).ok());
-        let zone = zone.unwrap_or_default();
-        let zone = zone.trim();
-        let sign = if zone.starts_with('-') { -1 } else { 1 };
-        let digits: String = zone.chars().filter(char::is_ascii_digit).collect();
-        let hours: i64 = digits.get(0..2).and_then(|h| h.parse().ok()).unwrap_or(0);
-        let minutes: i64 = digits.get(2..4).and_then(|m| m.parse().ok()).unwrap_or(0);
-        sign * (hours * 3600 + minutes * 60)
-    })
+    crate::clock::name(crate::clock::minutes(time))
 }
 
 fn local_day(time: u64) -> String {
-    day((time as i64 + offset()).max(0) as u64)
+    day((time as i64 + crate::clock::offset()).max(0) as u64)
 }
 
 /// The chat window, or a conversation in a window of its own: the latter
