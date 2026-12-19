@@ -10,7 +10,7 @@ use iced::widget::{Space, button, center, column, container, row, scrollable, st
 use iced::{Alignment, Color, Element, Fill, Padding, border};
 
 use super::chat::{
-    BODY, CLOSE_ROOM, Look, RAIL, SELECTED, composer, entry, fill, member_column, with_members, messages,
+    BODY, CLOSE_ROOM, Look, RAIL, SELECTED, composer, entry, fill, member_column, messages,
     online, picture, rule,
 };
 use super::group::{CHECK, field, foot, foot_with, frame, large_frame, refusal};
@@ -197,7 +197,7 @@ pub(super) fn view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a,
     column![
         header,
         container(rule()).padding(Padding::ZERO.left(18.0).right(18.0)),
-        with_members(middle.into(), Some(edge), Some(member_column(app, group, open))),
+        row![middle, edge, member_column(app, group, open)],
     ]
     .width(Fill)
     .into()

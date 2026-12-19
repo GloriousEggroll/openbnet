@@ -89,7 +89,7 @@ fn under_chips(app: &App) -> Element<'_, Message> {
         let count = text(app.collection(collection).len().to_string()).size(10).font(bold());
         let label = row![
             text(collection.name()).size(12).font(semibold()).wrapping(text::Wrapping::None),
-            container(count).padding([1, 6]).style(theme::count),
+            container(count).padding([1, 6]).style(theme::chip_count(chosen)),
         ]
         .spacing(8)
         .height(Fill)

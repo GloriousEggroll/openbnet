@@ -654,7 +654,7 @@ fn create<'a>(
         .spacing(14)
         .into()
     } else {
-        let picture = container(center(icon(Icon::People, 56, theme::TEXT)))
+        let picture = container(center(icon(Icon::People, 56, theme::ON_ACCENT)))
             .width(100)
             .height(100)
             .style(|_| container::Style {

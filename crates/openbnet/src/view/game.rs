@@ -346,7 +346,9 @@ fn starter_items<'a>(app: &'a App, starter: &'a Starter) -> iced::widget::Column
                 (app.shelf.title_of_code(code).map(|title| Message::SelectTitle(title.id)), false)
             }
         };
-        let outside = leaves.then(|| icon(Icon::External, 10, theme::TEXT_SOFT));
+        let on_button = look::is_own() && !item.is_link;
+        let color = if on_button { theme::ON_ACCENT } else { theme::TEXT_SOFT };
+        let outside = leaves.then(|| icon(Icon::External, 10, color));
         let size = if item.is_link { 11 } else { 16 };
         let words = text(&item.label).size(size).wrapping(text::Wrapping::None);
         let words = if item.is_link { words } else { words.font(bold()) };
@@ -508,7 +510,8 @@ fn play(app: &App) -> Element<'_, Message> {
         .into_iter()
         .map(|(label, value)| MenuEntry::Item { label: label.to_owned(), selected: false, value })
         .collect();
-    let options = button(center(icon(Icon::Gear, 17, theme::TEXT)))
+    let color = if primary.press.is_some() { theme::ON_ACCENT } else { theme::TEXT };
+    let options = button(center(icon(Icon::Gear, 17, color)))
         .width(32)
         .height(PLAY_HEIGHT)
         .padding(0)

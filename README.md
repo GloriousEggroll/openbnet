@@ -304,14 +304,16 @@ Settings → App → LAYOUT chooses how the client looks, at once:
 
 - **Use OpenBattlenet layout**, which it has unless you choose otherwise: the
   pages and the favorites in a bar down the left side, a game's art in a band
-  across its page with Play in a bar under it, in dark stone and copper, under
-  a mark of its own.
+  across its page with Play in a bar under it, in deep blue with the bright
+  blue of its icon.
 - **Use official layout**, after the official client: tabs and favorites
-  across the top, a game's controls at the bottom left, in navy and blue.
+  across the top, a game's controls at the bottom left, in grey navy and a
+  darker blue.
 
-The friends list is at the right in both. `src/look.rs` has the choice and the
-colours, which are written down for the second and made from that for the
-first.
+The friends list is at the right in both, and the chats window is arranged
+alike. `src/look.rs` has the choice and the
+colours: those of the second are written down, and the first has the same ones
+tinted like the icon, with some of its own.
 
 ## Languages
 

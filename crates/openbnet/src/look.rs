@@ -99,7 +99,7 @@ impl Shade {
         if !is_own() {
             return self.official;
         }
-        self.own.unwrap_or_else(|| warm(self.official))
+        self.own.unwrap_or_else(|| tinted(self.official))
     }
 }
 
@@ -113,20 +113,6 @@ impl From<Shade> for Background {
     fn from(shade: Shade) -> Background {
         shade.get().into()
     }
-}
-
-/// openbnet's icon, and the colour of the three pieces of it that light up
-/// in turn while it is busy. In the look after the official client it is
-/// the one openbnet had before it got a look of its own.
-pub fn icon() -> &'static [u8] {
-    pick(
-        include_bytes!("../assets/openbattlenet.svg").as_slice(),
-        include_bytes!("../assets/openbattlenet-blades.svg").as_slice(),
-    )
-}
-
-pub fn icon_color() -> &'static str {
-    pick("#e2692b", "#148eff")
 }
 
 /// What is made once for each look.
@@ -143,28 +129,22 @@ impl<T> Each<T> {
     }
 }
 
-/// The hue of openbnet's accent, copper, and of its greys, in degrees.
-const COPPER: f32 = 20.0;
-const STONE: f32 = 28.0;
+/// The hue of openbnet's icon, #148eff, in degrees.
+const ICON: f32 = 209.0;
 
-/// What openbnet's look makes of a colour of the official client: its blues
-/// become copper and its bluish greys those of warm stone, as light as
-/// before. Everything else, such as the green of who is online, means the
-/// same in both.
-fn warm(color: Color) -> Color {
+/// What openbnet's look makes of a colour of the official client: its
+/// nearly grey navy becomes a clear blue of the icon's hue, as light as
+/// before and the deeper the darker it is. Its blues are the icon's already,
+/// and everything else, such as the green of who is online, means the same
+/// in both.
+fn tinted(color: Color) -> Color {
     let (hue, saturation, lightness) = hsl(color);
-    if !(185.0..=275.0).contains(&hue) || saturation < 0.01 {
+    let is_grey = saturation < 0.34 || (lightness > 0.8 && saturation < 0.45);
+    if !is_grey || saturation < 0.01 || !(185.0..=275.0).contains(&hue) {
         return color;
     }
-    // The greys of the official client have up to this much blue in them,
-    // and dark ones more than light ones.
-    let is_grey = saturation < 0.34 || (lightness > 0.8 && saturation < 0.45);
-    let (hue, saturation) = if is_grey {
-        (STONE, saturation * 0.55)
-    } else {
-        (COPPER, (saturation * 0.82).min(0.82))
-    };
-    Color { a: color.a, ..from_hsl(hue, saturation, lightness) }
+    let depth = (1.0 - lightness / 0.5).clamp(0.0, 1.0);
+    Color { a: color.a, ..from_hsl(ICON, 0.14 + 0.42 * depth, lightness) }
 }
 
 fn hsl(Color { r, g, b, .. }: Color) -> (f32, f32, f32) {
@@ -236,21 +216,23 @@ mod tests {
     }
 
     #[test]
-    fn official_colours_are_as_written_and_own_ones_are_not_blue() {
+    fn official_colours_are_as_written_and_own_ones_have_the_hue_of_the_icon() {
         let blue = Shade::rgb(0x14, 0x8e, 0xff);
         set(Layout::Official);
         assert_eq!(rgb(blue), [0x14, 0x8e, 0xff]);
         assert_eq!(drawing("<a b=\"#148eff\" c=\"url(#g)\"/>"), "<a b=\"#148eff\" c=\"url(#g)\"/>");
         set(Layout::OpenBattlenet);
-        for (r, g, b) in [(0x14, 0x8e, 0xff), (0x15, 0x17, 0x1e), (0xad, 0xd8, 0xff), (0x35, 0x44, 0x5e)] {
-            let [r, _, b] = rgb(Shade::rgb(r, g, b));
-            assert!(r > b, "still blue");
+        for (r, g, b) in [(0x15, 0x17, 0x1e), (0x23, 0x25, 0x2b), (0x35, 0x37, 0x3d)] {
+            let shade = Shade::rgb(r, g, b);
+            let ((hue, saturation, _), before) = (hsl(shade.get()), hsl(shade.official));
+            assert!((hue - ICON).abs() < 1.0 && saturation > before.1 * 1.8);
         }
+        assert_eq!(rgb(blue), [0x14, 0x8e, 0xff], "the icon's");
         // What means something keeps its colour.
         assert_eq!(rgb(Shade::rgb(0x6c, 0xdb, 0x00)), [0x6c, 0xdb, 0x00]);
         assert_eq!(rgb(Shade::rgb(0xff, 0xff, 0xff)), [0xff; 3]);
         assert_eq!(rgb(blue.own(1, 2, 3)), [1, 2, 3]);
-        assert!(drawing("#148eff #g").ends_with(" #g"));
+        assert!(drawing("#15171e #g").ends_with(" #g") && !drawing("#15171e").contains("15171e"));
     }
 
     #[test]
@@ -261,7 +243,8 @@ mod tests {
         assert!(on(theme::TEXT, theme::PAGE) > 12.0);
         assert!(on(theme::TEXT_SOFT, theme::PAGE) > 7.0);
         assert!(on(theme::TEXT_MUTED, theme::PAGE) > 4.5);
-        assert!(on(theme::TEXT, theme::ACCENT) > 4.5);
+        assert!(on(theme::ON_ACCENT, theme::ACCENT) > 4.5);
+        assert!(on(theme::ON_ACCENT, theme::ACCENT_HOVER) > 4.5);
         assert!(on(theme::ACCENT_HOVER, theme::PAGE) > 4.5);
     }
 }

@@ -4,7 +4,7 @@
 use iced::widget::svg;
 use iced::{Color, Element};
 
-use crate::look::{self, Each};
+use crate::look;
 use crate::app::Message;
 use crate::{hover, theme};
 
@@ -550,7 +550,7 @@ pub fn icon<'a>(icon: Icon, size: u32, color: impl Into<Color>) -> Element<'a, M
 
 /// openbnet's icon, in its own colours.
 pub fn own<'a>(size: u32) -> Element<'a, Message> {
-    svg(svg::Handle::from_memory(crate::look::icon())).width(size).height(size).into()
+    svg(svg::Handle::from_memory(crate::ICON)).width(size).height(size).into()
 }
 
 /// openbnet's logo while it is busy, in the manner of the official client's
@@ -559,27 +559,23 @@ pub fn own<'a>(size: u32) -> Element<'a, Message> {
 pub fn own_busy<'a>(size: u32, spins: u32) -> Element<'a, Message> {
     /// Frames of one turn of the light, each drawn once.
     const FRAMES: usize = 60;
-    static DRAWINGS: Each<Vec<svg::Handle>> = Each::new();
-    let drawings = DRAWINGS.get(|| {
-        let logo = String::from_utf8_lossy(crate::look::icon()).into_owned();
+    static DRAWINGS: std::sync::OnceLock<Vec<svg::Handle>> = std::sync::OnceLock::new();
+    let drawings = DRAWINGS.get_or_init(|| {
+        let logo = String::from_utf8_lossy(crate::ICON).into_owned();
         (0..FRAMES)
             .map(|frame| {
                 let turn = frame as f32 / FRAMES as f32 * std::f32::consts::TAU;
                 let mut drawing = String::new();
                 let mut rest = logo.as_str();
                 let mut blade = 0;
-                while let Some(at) = rest.find(look::icon_color()) {
+                while let Some(at) = rest.find(r##"fill="#148eff""##) {
                     drawing.push_str(&rest[..at]);
                     // Brightest as the light passes, dim between.
                     let light = (turn - blade as f32 * std::f32::consts::TAU / 3.0).cos();
                     let light = ((light + 1.0) / 2.0).powf(2.5);
-                    let (dark, bright) = look::pick(
-                        ((0x6b, 0x2c, 0x10), (0xff, 0xb4, 0x80)),
-                        ((0x0b, 0x4a, 0x8c), (0x8f, 0xd0, 0xff)),
-                    );
-                    let (r, g, b) = mix(dark, bright, light);
-                    drawing.push_str(&format!("#{r:02x}{g:02x}{b:02x}"));
-                    rest = &rest[at + look::icon_color().len()..];
+                    let (r, g, b) = mix((0x0b, 0x4a, 0x8c), (0x8f, 0xd0, 0xff), light);
+                    drawing.push_str(&format!(r##"fill="#{r:02x}{g:02x}{b:02x}""##));
+                    rest = &rest[at + r##"fill="#148eff""##.len()..];
                     blade += 1;
                 }
                 drawing.push_str(rest);

@@ -525,7 +525,8 @@ fn tab_badge<'a>(app: &App, title: &'static Title) -> Option<Element<'a, Message
     let is_busy = entry.is_some_and(|entry| entry.stage().is_active());
     (entry.is_some() || app.has_update(product)).then(|| {
         let symbol = if is_busy { Icon::Dots } else { Icon::Download };
-        let mark = container(center(icon(symbol, 9, theme::TEXT))).width(17).height(17);
+        let color = if is_busy { theme::TEXT } else { theme::ON_ACCENT };
+        let mark = container(center(icon(symbol, 9, color))).width(17).height(17);
         if is_busy {
             mark.style(theme::busy_badge).into()
         } else {
@@ -570,7 +571,7 @@ fn hover_card<'a>(card: strip::Card) -> Element<'a, Message> {
         None => None,
     };
     let label = row![
-        symbol.map(|symbol| icon(symbol, 12, theme::TEXT)),
+        symbol.map(|symbol| icon(symbol, 12, theme::ON_ACCENT)),
         text(details.button.label).size(13).font(bold()),
     ]
     .spacing(10)

@@ -1477,7 +1477,7 @@ fn refused_request(code: Option<u32>, target: &str) -> String {
 }
 
 fn own_window(size: Size, min_size: Size, resizable: bool) -> window::Settings {
-    let icon = notify::rasterize(look::icon(), 64)
+    let icon = notify::rasterize(crate::ICON, 64)
         .and_then(|(width, height, rgba)| window::icon::from_rgba(rgba, width, height).ok());
     window::Settings {
         size,

@@ -110,8 +110,7 @@ pub fn window(app: &App) -> Element<'_, Message> {
         },
         None => super::group::empty_page(),
     };
-    // openbnet's own layout has the lists at the right, as the friends are.
-    let content = if look::is_own() { row![body, rail(app)] } else { row![rail(app), body] };
+    let content = row![rail(app), body];
     let dialog = chats.dialog.as_ref().map(|open| super::group::dialog(app, open));
     let size = if chats.maximized { Icon::Restore } else { Icon::Maximize };
     let bar = row![
@@ -387,7 +386,7 @@ fn rail(app: &App) -> Element<'_, Message> {
         list = list.push(container(item).height(46));
     }
     // As in the official client: an arrow out of the edge opens the list.
-    let fold = if open != look::is_own() { Icon::Expand } else { Icon::Collapse };
+    let fold = if open { Icon::Expand } else { Icon::Collapse };
     let fold = button(center(icon(fold, 14, theme::TEXT_SOFT)))
         .width(28)
         .height(28)
@@ -398,12 +397,12 @@ fn rail(app: &App) -> Element<'_, Message> {
     let fold = iced::widget::tooltip(
         fold,
         container(text(explanation).size(12)).padding([6, 10]).style(theme::menu),
-        look::pick(iced::widget::tooltip::Position::Left, iced::widget::tooltip::Position::Right),
+        iced::widget::tooltip::Position::Right,
     )
     .gap(4);
     let list = scrollable(list).style(theme::scroll_bar).height(Fill);
     let column = column![list, container(fold).padding(12)]
-        .padding(Padding::ZERO.top(look::pick(top::STRIP_HEIGHT, top::STRIP_HEIGHT / 2.0)));
+        .padding(Padding::ZERO.top(top::STRIP_HEIGHT / 2.0));
     container(column)
         .width(if open { RAIL_OPEN } else { RAIL_FOLDED })
         .height(Fill)
@@ -466,7 +465,7 @@ fn conversation(app: &App, peer: u64) -> Element<'_, Message> {
     let edge = beside
         .is_some()
         .then(|| container(Space::new().width(1).height(Fill)).style(fill(DAY_RULE)));
-    column![header, rule(), with_members(said.into(), edge, beside)].width(Fill).into()
+    column![header, rule(), row![said, edge, beside]].width(Fill).into()
 }
 
 /// A group: its channels, the open channel, and its members.
@@ -764,24 +763,10 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
     let right = column![
         header,
         container(rule()).padding(Padding::ZERO.left(18.0).right(18.0)),
-        with_members(middle.into(), Some(edge), Some(members)),
+        row![middle, edge, members],
     ]
     .width(Fill);
-    if look::is_own() { row![right, channels].into() } else { row![channels, right].into() }
-}
-
-/// What is said in a room, and those in it beside that: at the right, or in
-/// openbnet's own layout, which has its lists there, at the left.
-pub(super) fn with_members<'a>(
-    said: Element<'a, Message>,
-    edge: Option<iced::widget::Container<'a, Message>>,
-    members: Option<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    if look::is_own() {
-        row![members, edge, said].into()
-    } else {
-        row![said, edge, members].into()
-    }
+    row![channels, right].into()
 }
 
 /// The members at the right of a group's channel or of a chat of several
@@ -858,7 +843,7 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group, open: u64) -> El
         members = members.push(line(member));
     }
     // Open, the arrow points out to fold the column away; folded, back in.
-    let fold = if named != look::is_own() { Icon::Collapse } else { Icon::Expand };
+    let fold = if named { Icon::Collapse } else { Icon::Expand };
     let fold = button(center(icon(fold, 14, theme::TEXT_SOFT)))
         .width(28)
         .height(28)
@@ -866,11 +851,7 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group, open: u64) -> El
         .style(theme::window_button)
         .on_press(Message::ToggleMembers);
     let fold = container(fold).width(Fill);
-    let fold = match named {
-        true if look::is_own() => fold.align_left(Fill),
-        true => fold.align_right(Fill),
-        false => fold.center_x(Fill),
-    };
+    let fold = if named { fold.align_right(Fill) } else { fold.center_x(Fill) };
     let members = column![
         scrollable(members).style(theme::scroll_bar).height(Fill),
         fold.padding(Padding::ZERO.bottom(12.0)),

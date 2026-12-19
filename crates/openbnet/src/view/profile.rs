@@ -50,12 +50,12 @@ fn glow() -> svg::Handle {
     static GLOW: Each<svg::Handle> = Each::new();
     GLOW.get(|| {
         // The logo's drawing, without its outer `<svg>`, all in white.
-        let logo = String::from_utf8_lossy(crate::look::icon());
+        let logo = String::from_utf8_lossy(crate::ICON);
         let inner = logo
             .split_once("viewBox=\"0 0 128 128\">")
             .and_then(|(_, rest)| rest.rsplit_once("</svg>"))
             .map_or("", |(inner, _)| inner)
-            .replace(look::icon_color(), "#fff");
+            .replace(r##"fill="#148eff""##, r##"fill="#fff""##);
         // Centred on the picture, whose middle is 80 pixels down.
         let (x, y, logo_size) = (132.0, 80.0, 220.0);
         let scale = logo_size / 128.0;

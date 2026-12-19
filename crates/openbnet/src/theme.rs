@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Colours and widget styles. After the official client: dark navy with one
-//! blue accent. openbnet's own: warm, dark stone with one of copper, and
-//! rounder corners ([`crate::look`]). Every game gets a franchise colour, for where the publisher's art
-//! is not there (yet), since openbnet ships none.
+//! blue accent. openbnet's own: deep blue with the bright one of
+//! its icon, dark writing on that, and rounder corners ([`crate::look`]).
+//! Every game gets a franchise colour, for where the publisher's art is not
+//! there (yet), since openbnet ships none.
 
 use crate::look::{Shade, is_own};
 use iced::border::{self, Radius};
@@ -60,9 +61,12 @@ pub const TEXT_MUTED: Shade = Shade::rgb(0x85, 0x86, 0x8a);
 const TAB_TEXT: Shade = Shade::rgb(0xa1, 0xa2, 0xa5);
 
 /// Official: `.play-btn`, `--blz-blue-600`.
-pub const ACCENT: Shade = Shade::rgb(0x00, 0x74, 0xe0).own(0xbf, 0x50, 0x12);
+pub const ACCENT: Shade = Shade::rgb(0x00, 0x74, 0xe0).own(0x14, 0x8e, 0xff);
+/// What is written on it: in openbnet's own look dark, as its accent, the
+/// blue of its icon, is brighter.
+pub const ON_ACCENT: Shade = Shade::rgb(0xff, 0xff, 0xff).own(0x04, 0x12, 0x22);
 /// Official: `--blz-blue-500`.
-pub const ACCENT_HOVER: Shade = Shade::rgb(0x14, 0x8e, 0xff);
+pub const ACCENT_HOVER: Shade = Shade::rgb(0x14, 0x8e, 0xff).own(0x4d, 0xab, 0xff);
 /// Official: `.play-btn:active` and `.play-btn.disabled`, `--blz-blue-800`.
 pub const ACCENT_PRESSED: Shade = Shade::rgb(0x00, 0x3f, 0x7a);
 /// Official: the writing of `.play-btn.disabled`, white at 60% over
@@ -544,7 +548,7 @@ pub fn side_item(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Sty
     move |_, status| {
         let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let background = match (chosen, over) {
-            (true, _) => Some(mix(PAGE, ACCENT, 0.42)),
+            (true, _) => Some(mix(PAGE, ACCENT, 0.3)),
             (false, true) => Some(CONTROL.get()),
             (false, false) => None,
         };
@@ -561,7 +565,7 @@ pub fn chip(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
             (false, true) => CONTROL_HOVER.get(),
             (false, false) => CONTROL.get(),
         };
-        flat(Some(background), TEXT.get(), 14)
+        flat(Some(background), if chosen { ON_ACCENT } else { TEXT }.get(), 14)
     }
 }
 
@@ -628,6 +632,14 @@ pub fn count(_: &Theme) -> container::Style {
         text_color: Some(TEXT.get()),
         border: border::rounded(8),
         ..fill(Shade::rgba(0, 0, 0, 0.24))
+    }
+}
+
+/// The same on a [`chip`], whose writing may be dark.
+pub fn chip_count(chosen: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| container::Style {
+        text_color: Some(if chosen { ON_ACCENT } else { TEXT }.get()),
+        ..count(theme)
     }
 }
 
@@ -987,8 +999,8 @@ pub fn primary(theme: &Theme, status: button::Status) -> button::Style {
 pub fn primary_part(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let (background, text) = match status {
-            button::Status::Active => (ACCENT.get(), TEXT.get()),
-            button::Status::Hovered => (ACCENT_HOVER.get(), TEXT.get()),
+            button::Status::Active => (ACCENT.get(), ON_ACCENT.get()),
+            button::Status::Hovered => (ACCENT_HOVER.get(), ON_ACCENT.get()),
             button::Status::Pressed => (ACCENT_PRESSED.get(), TEXT.get()),
             button::Status::Disabled => (ACCENT_PRESSED.get(), ACCENT_DISABLED_TEXT.get()),
         };
@@ -1198,13 +1210,13 @@ pub fn tour_card(_: &Theme) -> container::Style {
 /// and writing at 60%; corners of 3.
 pub fn tour_primary(_: &Theme, status: button::Status) -> button::Style {
     let (background, text, edge) = match status {
-        button::Status::Hovered => (ACCENT.get(), TEXT.get(), Shade::rgb(0x47, 0xa6, 0xff).get()),
+        button::Status::Hovered => (ACCENT.get(), ON_ACCENT.get(), Shade::rgb(0x47, 0xa6, 0xff).get()),
         button::Status::Pressed => (
             Shade::rgb(0x00, 0x3f, 0x7a).get(),
             Shade::rgba(0xff, 0xff, 0xff, 0.6).get(),
             Shade::rgb(0x00, 0x5a, 0xad).get(),
         ),
-        _ => (ACCENT.get(), TEXT.get(), Color::TRANSPARENT),
+        _ => (ACCENT.get(), ON_ACCENT.get(), Color::TRANSPARENT),
     };
     tour_button(background, text, edge)
 }

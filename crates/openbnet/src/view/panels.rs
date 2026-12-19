@@ -304,7 +304,7 @@ fn news_card<'a>(app: &'a App, entry: &'a HomeCard) -> Element<'a, Message> {
     let action = card.action.as_ref().filter(|action| app.shelf.is_usable(&action.target));
     let action = action.map(|action| {
         let leaves = news::leaves(&action.target)
-            .then(|| icon(Icon::External, 11, theme::TEXT));
+            .then(|| icon(Icon::External, 11, theme::ON_ACCENT));
         let label = text(&action.label).size(12).font(bold()).wrapping(text::Wrapping::None);
         button(row![label, leaves].spacing(7).align_y(Alignment::Center))
             .padding([5, 16])
@@ -420,7 +420,7 @@ fn notice<'a>(app: &'a App, shown: &'a Notification, now: u64) -> Element<'a, Me
     {
         super::multichat::stacked(app, found, 28.0, 20.0, theme::NOTICE.get())
     } else if matches!(id, Id::GroupInvite(_)) {
-        container(center(icon(Icon::People, 16, theme::TEXT)))
+        container(center(icon(Icon::People, 16, theme::ON_ACCENT)))
             .width(26)
             .height(26)
             .style(|_| container::Style {

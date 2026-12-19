@@ -106,7 +106,7 @@ fn show(notice: &Notice, icon: Option<&Picture>) -> zbus::Result<Option<PathBuf>
     // Asked for first, so no answer is missed.
     let signals = if waits { Some(service.receive_all_signals()?) } else { None };
 
-    let pixels = icon.and_then(pixels).or_else(|| rasterize(crate::look::icon(), ICON));
+    let pixels = icon.and_then(pixels).or_else(|| rasterize(crate::ICON, ICON));
     let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
     hints.insert("desktop-entry", "openbattlenet".into());
     if let Some((width, height, rgba)) = pixels {
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn the_own_icon_draws() {
-        let (width, height, rgba) = rasterize(crate::look::icon(), 32).unwrap();
+        let (width, height, rgba) = rasterize(crate::ICON, 32).unwrap();
         assert_eq!((width, height, rgba.len()), (32, 32, 32 * 32 * 4));
         // Transparent in the corner, with solid color elsewhere.
         assert_eq!(rgba[3], 0);
@@ -360,7 +360,7 @@ mod tests {
         };
         assert_eq!(pixels(&raster), Some((2, 1, vec![7; 8])));
         let vector = Picture::Vector {
-            handle: iced::widget::svg::Handle::from_memory(crate::look::icon()),
+            handle: iced::widget::svg::Handle::from_memory(crate::ICON),
             bytes: 0,
         };
         assert_eq!(pixels(&vector).unwrap().0, ICON);
