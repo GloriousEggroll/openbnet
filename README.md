@@ -82,7 +82,10 @@ it. openbnet opens a session with the client's own game account, as the
 official client does, so friends see it online on the desktop, with the
 status chosen in it, and says of that game account that it is "In App", as
 the official client's says of itself. What the account does in a game, the
-game tells friends by itself, through its own game account.
+game tells friends by itself, through its own game account. When the account
+signs in somewhere else, openbnet disconnects and asks whether to reconnect,
+as the official client does: until the user goes online again, nothing signs
+in to the login server by itself.
 
 "Chats and Groups", and Start Chat on a friend's card, open the chat window
 as in the official client: conversations with friends and the account's

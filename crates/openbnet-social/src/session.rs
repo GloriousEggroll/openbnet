@@ -32,9 +32,9 @@ pub fn session_ended(call: &crate::rpc::ServerCall) -> Option<u64> {
     ended.then(|| crate::proto::number(&call.body, 1).unwrap_or(0))
 }
 
-/// How often the official client says that its session is still in use is
-/// not known; this is often enough not to be dropped, and rare enough not to
-/// bother the server.
+/// How often to say that the session is still in use. The official client
+/// sends a small request that is answered at this interval, most likely the
+/// same one.
 pub const SESSION_ALIVE_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The code of the client's own program.
