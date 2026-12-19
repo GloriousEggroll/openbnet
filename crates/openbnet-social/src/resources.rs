@@ -4,7 +4,9 @@
 //! number, and the first two name a file here.
 //!
 //! The service is in the published definitions of the protocol. The field
-//! numbers were read from the descriptions inside the official client.
+//! numbers were read from the descriptions inside the official client; so
+//! was that the request's third field, which they call `version`, is the
+//! language as four letters: `enUS` where it is left out.
 
 use crate::Error;
 use crate::proto::{self, Writer};
@@ -24,13 +26,27 @@ pub struct ContentHandle {
     pub url: Option<String>,
 }
 
-/// Asks for the file of `stream` of `program`.
+/// The language the server gives where none is asked for: `enUS`.
+pub const ENGLISH: u32 = u32::from_be_bytes(*b"enUS");
+
+/// A language's code, such as `deDE`, as the server takes it.
+pub fn language(code: &str) -> Option<u32> {
+    let letters: [u8; 4] = code.as_bytes().try_into().ok()?;
+    letters.iter().all(u8::is_ascii_alphabetic).then(|| u32::from_be_bytes(letters))
+}
+
+/// Asks for the file of `stream` of `program` in `language`: see
+/// [`language`]. `None` is English.
 pub fn content_handle(
     rpc: &mut impl Rpc,
     program: u32,
     stream: u32,
+    language: Option<u32>,
 ) -> Result<Option<ContentHandle>, Error> {
-    let request = Writer::new().fixed32(1, program).fixed32(2, stream);
+    let mut request = Writer::new().fixed32(1, program).fixed32(2, stream);
+    if let Some(language) = language.filter(|language| *language != ENGLISH) {
+        request = request.fixed32(3, language);
+    }
     let answer = rpc.call(SERVICE, GET_CONTENT_HANDLE, &request.finish())?;
     Ok(read(&answer))
 }
@@ -54,9 +70,24 @@ mod tests {
         assert_eq!(SERVICE, 0xecbe_75ba);
         let answer = Writer::new().fixed32(1, 1).fixed32(2, 2).bytes(3, &[7; 32]);
         let mut server = FakeServer::answering([answer.finish(), Vec::new()]);
-        let found = content_handle(&mut server, 0x57_6f57, 5).unwrap().unwrap();
+        let found = content_handle(&mut server, 0x57_6f57, 5, None).unwrap().unwrap();
         assert_eq!((found.region, found.usage, found.hash.len()), (1, 2, 32));
         assert_eq!(found.url, None);
-        assert_eq!(content_handle(&mut server, 0x57_6f57, 5).unwrap(), None);
+        assert_eq!(content_handle(&mut server, 0x57_6f57, 5, None).unwrap(), None);
+    }
+
+    #[test]
+    fn a_language_other_than_english_is_asked_for_by_its_four_letters() {
+        assert_eq!(language("deDE"), Some(0x6465_4445));
+        assert_eq!(language("enUS"), Some(ENGLISH));
+        assert_eq!(language("de"), None);
+        assert_eq!(language("de-DE"), None);
+        let mut server = FakeServer::answering([Vec::new(), Vec::new()]);
+        content_handle(&mut server, 1, 2, language("deDE")).unwrap();
+        content_handle(&mut server, 1, 2, language("enUS")).unwrap();
+        let german = Writer::new().fixed32(1, 1).fixed32(2, 2).fixed32(3, 0x6465_4445).finish();
+        let english = Writer::new().fixed32(1, 1).fixed32(2, 2).finish();
+        let sent: Vec<&[u8]> = server.asked.iter().map(|call| call.2.as_slice()).collect();
+        assert_eq!(sent, [german.as_slice(), english.as_slice()]);
     }
 }

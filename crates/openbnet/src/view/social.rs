@@ -671,24 +671,59 @@ fn heading<'a>(group: Group, folded: bool, count: Option<(usize, usize)>) -> Ele
 }
 
 /// A friend, with the card about them while the pointer is over either.
+/// The icon of the game a friend plays, at the end of their row.
+const GAME_ICON: f32 = 24.0;
+/// The line under a friend's name: how high it is, and about how wide one
+/// of its letters is, for cutting what does not fit beside the icon.
+const LINE_HEIGHT: f32 = 15.0;
+const LETTER_WIDTH: f32 = 5.6;
+
+/// What a friend does in a game, on one line: what does not fit ends in
+/// "...", as in the official client.
+fn doing_line<'a>(line: String) -> Element<'a, Message> {
+    let fitted = iced::widget::responsive(move |size| {
+        // The dots are narrow: about two letters.
+        let fits = ((size.width / LETTER_WIDTH) as usize).saturating_sub(2).max(4);
+        text(super::group_settings::ellipsized(&line, fits))
+            .size(11)
+            .color(theme::TEXT_SOFT)
+            .wrapping(text::Wrapping::None)
+            .into()
+    });
+    container(fitted).width(Fill).height(LINE_HEIGHT).clip(true).into()
+}
+
 fn friend_row<'a>(app: &'a App, friend: &'a Friend, now: u64) -> Element<'a, Message> {
     let online = friend.status.is_online();
     // Official: `.friend.offline .name`, `--blz-white-opacity-48`.
     let name_color = if online { theme::FRIEND_ONLINE } else { theme::TEXT_MUTED };
+    // The game they play shows by its icon, at the end of the row, and what
+    // they do in it under their name, as in the official client.
+    let game = app.game_of(friend).filter(|_| online);
+    let line = friend.line(now, app.doing(friend));
+    let line: Element<'a, Message> = match game {
+        Some(_) => doing_line(line),
+        None => text(line).size(11).color(theme::TEXT_SOFT).into(),
+    };
     let content = row![
         friend_picture(app, friend, 28.0),
-        column![
-            row![
-                text(shown_name(app, friend)).size(13).font(semibold()).color(name_color)
-                    .wrapping(text::Wrapping::None),
-                // A friend with a note has its mark after the name.
-                has_note(friend).then(|| icon(Icon::Note, 11, theme::TEXT_SOFT)),
+        container(
+            column![
+                row![
+                    text(shown_name(app, friend)).size(13).font(semibold()).color(name_color)
+                        .wrapping(text::Wrapping::None),
+                    // A friend with a note has its mark after the name.
+                    has_note(friend).then(|| icon(Icon::Note, 11, theme::TEXT_SOFT)),
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center),
+                line,
             ]
-            .spacing(5)
-            .align_y(Alignment::Center),
-            text(friend.line(now)).size(11).color(theme::TEXT_SOFT),
-        ]
-        .spacing(1),
+            .spacing(1),
+        )
+        .width(Fill)
+        .clip(true),
+        game.map(|title| super::title_icon(app, title, GAME_ICON)),
     ]
     .spacing(9)
     .align_y(Alignment::Center);
@@ -845,8 +880,13 @@ fn friend_card<'a>(app: &App, friend: &'a Friend, now: u64) -> Element<'a, Messa
     let real = real_name(app, friend).map(|full| text(full).size(12).color(theme::TEXT));
     let who = row![
         friend_picture(app, friend, 40.0),
-        column![name, real, text(friend.card_line(now)).size(11).color(theme::TEXT_SOFT), since]
-            .spacing(2),
+        column![
+            name,
+            real,
+            text(friend.card_line(now, app.doing(friend))).size(11).color(theme::TEXT_SOFT),
+            since
+        ]
+        .spacing(2),
     ]
     .spacing(10)
     .align_y(Alignment::Center);

@@ -815,6 +815,11 @@ pub enum Message {
         id: u32,
         result: Result<iced::widget::image::Handle, String>,
     },
+    /// The texts that say what friends do in a game: one program's file.
+    StatusTexts {
+        file: crate::rich_presence::File,
+        result: Result<std::sync::Arc<crate::rich_presence::Table>, String>,
+    },
     PictureLoaded {
         key: Key,
         result: Result<Picture, String>,
@@ -1208,6 +1213,23 @@ pub enum Message {
     Tick,
 }
 
+/// Tells of a file of status texts, for finding out how those with a place
+/// for a value are filled: see `link::FIELDS_VARIABLE`. They are Blizzard's
+/// public texts, about nobody.
+fn print_status_texts(file: &crate::rich_presence::File, table: &crate::rich_presence::Table) {
+    let name = openbnet_social::presence::program_code(file.program);
+    let open = crate::rich_presence::Texts::with_places(table);
+    eprintln!(
+        "openbnet: status texts of {name} {:#x}: {} texts, {} with a place for a value",
+        file.stream,
+        table.len(),
+        open.len(),
+    );
+    for (id, text) in open.into_iter().take(12) {
+        eprintln!("openbnet:   text {id}: {text}");
+    }
+}
+
 /// Seconds since the Unix epoch.
 pub fn unix_now() -> u64 {
     SystemTime::now()
@@ -1389,6 +1411,8 @@ pub struct App {
     pub gallery: Gallery,
     /// The avatars of friends and of the account.
     pub avatars: crate::avatars::Avatars,
+    /// What friends do in their games, in words.
+    pub status_texts: crate::rich_presence::Texts,
     pub carousel: Carousel,
     /// The banner that makes room for the one showing.
     pub leaving: Option<Leaving>,
@@ -1576,6 +1600,7 @@ impl App {
             shop_outside: false,
             gallery: Gallery::default(),
             avatars: crate::avatars::Avatars::default(),
+            status_texts: crate::rich_presence::Texts::default(),
             carousel: Carousel::default(),
             leaving: None,
             carousel_page: None,
@@ -2327,7 +2352,21 @@ impl App {
         }
         // Those in the menu of games to add, at once when it opens.
         keys.extend(self.shelf.entries().iter().filter_map(|entry| self.icon(entry.title)));
+        // Those of the games that friends play, beside their names.
+        let friends = self.friends.iter().flatten();
+        keys.extend(friends.filter_map(|friend| self.icon(self.game_of(friend)?)));
         keys
+    }
+
+    /// The game a friend plays, where openbnet knows it.
+    pub fn game_of(&self, friend: &friends::Friend) -> Option<&'static Title> {
+        openbnet_account::title_for_title_id(friend.game?.program)
+    }
+
+    /// What a friend does in their game, in the game's own words, once
+    /// those are loaded: "Main Menu".
+    pub fn doing(&self, friend: &friends::Friend) -> Option<&str> {
+        self.status_texts.text(friend.game?.rich_presence?)
     }
 
     /// The upright picture of a game.
@@ -2913,7 +2952,8 @@ impl App {
                 let mut notifications = notifications;
                 notifications.merge_marks(self.notifications.marks());
                 self.notifications = notifications;
-                let mut tasks = vec![self.keep_notification_marks()];
+                // The icons of the games that friends play now.
+                let mut tasks = vec![self.keep_notification_marks(), self.load_pictures()];
                 for (category, favorite, title, text) in told {
                     tasks.push(self.raise(category, favorite, title, text));
                 }
@@ -3104,6 +3144,19 @@ impl App {
             Message::AvatarLoaded { id, result } => {
                 self.avatars.picture_loaded(id, result);
                 self.avatars.load(&self.paths.cache_dir, &self.transport)
+            }
+            Message::Social(link::Update::StatusTexts(file)) => {
+                self.status_texts.found(file);
+                self.status_texts.load(&self.paths.cache_dir, &self.transport)
+            }
+            Message::StatusTexts { file, result } => {
+                if std::env::var_os(link::FIELDS_VARIABLE).is_some()
+                    && let Ok(table) = &result
+                {
+                    print_status_texts(&file, table);
+                }
+                self.status_texts.loaded(&file, result);
+                self.status_texts.load(&self.paths.cache_dir, &self.transport)
             }
             Message::Social(link::Update::NotSent { room, text }) => {
                 if let Some(lines) = self.chats_lines_mut(room) {
@@ -11242,6 +11295,7 @@ mod notify_tests {
             battle_tag: format!("Pat{id}#1234"),
             status: if online { Status::Online } else { Status::Offline(None) },
             activity: None,
+            game: None,
             favorite,
             since: None,
             note: None,
@@ -11256,6 +11310,57 @@ mod notify_tests {
 
     const BOTH: Decision = Decision { toast: true, sound: true };
     const NONE: Decision = Decision { toast: false, sound: false };
+
+    #[test]
+    fn what_a_friend_does_in_a_game_shows_once_its_texts_are_loaded() {
+        use openbnet_social::presence::{Game, RichPresence};
+        use sha2::Digest;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let wow = u32::from_be_bytes(*b"\0WoW");
+        let key = RichPresence { program: wow, stream: 5, id: 3 };
+        let mut playing = friend("1", true, false);
+        playing.activity = Some("World of Warcraft".to_owned());
+        playing.game = Some(Game { program: wow, rich_presence: Some(key) });
+        let idle = friend("2", true, false);
+        send(&mut app, shown(vec![playing.clone(), idle.clone()]));
+        // The game shows by its icon; its name stands until the texts came.
+        assert_eq!(app.game_of(&playing).map(|title| title.name), Some("World of Warcraft"));
+        assert_eq!(app.doing(&playing), None);
+        assert_eq!(playing.line(0, app.doing(&playing)), "World of Warcraft");
+
+        // The server says where the game's texts are; then they load.
+        let texts = b"<Locale><e id=\"3\">Main Menu</e><e id=\"4\">Round {0}</e></Locale>";
+        let handle = openbnet_social::resources::ContentHandle {
+            region: 0,
+            usage: u32::from_be_bytes(*b"exam"),
+            hash: sha2::Sha256::digest(texts).to_vec(),
+            url: None,
+        };
+        let file = crate::rich_presence::File::new(wow, 5, &handle).unwrap();
+        send(&mut app, Message::Social(link::Update::StatusTexts(file.clone())));
+        assert_eq!(app.doing(&playing), None);
+        let table = std::sync::Arc::new(crate::rich_presence::parse(texts).unwrap());
+        send(&mut app, Message::StatusTexts { file: file.clone(), result: Ok(table) });
+        assert_eq!(app.doing(&playing), Some("Main Menu"));
+        assert_eq!(playing.line(0, app.doing(&playing)), "Main Menu");
+
+        // A text that wants values stays the game's name; so does one the
+        // file lacks, and a file that did not load.
+        for id in [4, 99] {
+            playing.game = Some(Game { program: wow, rich_presence: Some(RichPresence { id, ..key }) });
+            assert_eq!(playing.line(0, app.doing(&playing)), "World of Warcraft");
+        }
+        send(&mut app, Message::StatusTexts { file, result: Err("expected by this test".to_owned()) });
+        playing.game = Some(Game { program: wow, rich_presence: Some(key) });
+        assert_eq!(app.doing(&playing), None);
+        // One who plays nothing has neither a game nor a text.
+        assert_eq!((app.game_of(&idle), app.doing(&idle)), (None, None));
+        // A game openbnet does not know has no icon, and still its text.
+        let unknown = u32::from_be_bytes(*b"ZZZZ");
+        playing.game = Some(Game { program: unknown, rich_presence: None });
+        assert_eq!(app.game_of(&playing), None);
+    }
 
     #[test]
     fn friends_coming_online_follow_the_page() {

@@ -35,6 +35,7 @@ mod parent;
 mod popup;
 mod probe;
 mod reorder;
+mod rich_presence;
 mod settings;
 mod shelf;
 mod slides;

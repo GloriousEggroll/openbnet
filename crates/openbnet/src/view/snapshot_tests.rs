@@ -858,6 +858,81 @@ fn client_snapshots() {
     });
 }
 
+/// Friends in games: what each does in it under their name, and the game's
+/// icon at the end of the row, as in the official client.
+#[test]
+fn friends_in_games_snapshots() {
+    use crate::friends::{Friend, Status};
+    use openbnet_social::presence::{Game, RichPresence};
+    use sha2::Digest;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    let program = |code: &[u8; 4]| u32::from_be_bytes(*code);
+    let wow = program(b"\0WoW");
+    let texts = "<Locale><e id=\"1\">Main Menu</e>\
+        <e id=\"2\">A Very Long Place Name - With More After It</e>\
+        <e id=\"3\">Playing {0} in {1}</e></Locale>";
+    let handle = openbnet_social::resources::ContentHandle {
+        region: 0,
+        usage: program(b"exam"),
+        hash: sha2::Sha256::digest(texts.as_bytes()).to_vec(),
+        url: None,
+    };
+    let file = crate::rich_presence::File::new(wow, 5, &handle).unwrap();
+    app.status_texts.found(file.clone());
+    let table = crate::rich_presence::parse(texts.as_bytes()).unwrap();
+    app.status_texts.loaded(&file, Ok(std::sync::Arc::new(table)));
+    let friend = |tag: &str, status, game: Option<(u32, Option<u32>)>| Friend {
+        id: tag.to_owned(),
+        battle_tag: tag.to_owned(),
+        status,
+        activity: game.map(|_| "World of Warcraft".to_owned()),
+        game: game.map(|(program, id)| Game {
+            program,
+            rich_presence: id.map(|id| RichPresence { program, stream: 5, id }),
+        }),
+        favorite: false,
+        since: None,
+        note: None,
+        real_id: false,
+        full_name: None,
+    };
+    let friends = vec![
+        friend("Menu#1001", Status::Online, Some((wow, Some(1)))),
+        friend("Far#1002", Status::Away(Some(5)), Some((wow, Some(2)))),
+        // Its text wants values, which are not known: the game's name.
+        friend("Open#1003", Status::Online, Some((wow, Some(3)))),
+        // No text at all, and a game openbnet does not know.
+        friend("Plain#1004", Status::Online, Some((wow, None))),
+        friend("Other#1005", Status::Online, Some((program(b"ZZZZ"), None))),
+        friend("Idle#1006", Status::Online, None),
+        friend("Gone#1007", Status::Offline(None), None),
+    ];
+    let lines: Vec<String> =
+        friends.iter().map(|friend| friend.line(0, app.doing(friend))).collect();
+    assert_eq!(lines, [
+        "Main Menu",
+        "A Very Long Place Name - With More After It",
+        "World of Warcraft",
+        "World of Warcraft",
+        "World of Warcraft",
+        "Online",
+        "Offline",
+    ]);
+    let icons: Vec<bool> = friends.iter().map(|friend| app.game_of(friend).is_some()).collect();
+    assert_eq!(icons, [true, true, true, true, false, false, false]);
+    // The icons of their games are among the pictures to load.
+    app.friends = Some(friends);
+    let wanted = app.pictures();
+    let title = openbnet_account::title_for_title_id(wow).unwrap();
+    if let Some(icon) = app.icon(title) {
+        assert!(wanted.contains(&icon));
+    }
+    render(&app, "friends-in-games");
+    app.friend_card = Some(app::FriendCard { id: "Menu#1001".to_owned(), row: true, card: false });
+    render(&app, "friends-in-games-card");
+}
+
 /// The friends panel: the account's menu, lists with friends, the card about
 /// one, and the panel folded away.
 #[test]
@@ -876,6 +951,7 @@ fn friends_snapshots() {
         battle_tag: tag.to_owned(),
         status,
         activity: activity.map(str::to_owned),
+        game: None,
         favorite,
         since: Some(1_568_073_600),
         note: None,
@@ -2172,6 +2248,7 @@ fn a_member_suggests_and_those_who_run_the_group_invite() {
         battle_tag: "Lee#5678".to_owned(),
         status: crate::friends::Status::Online,
         activity: None,
+        game: None,
         favorite: false,
         since: None,
         note: None,
@@ -2792,6 +2869,7 @@ fn with_multichat(app: &mut App, named: &str) {
         battle_tag: tag.to_owned(),
         status: crate::friends::Status::Online,
         activity: None,
+        game: None,
         favorite: false,
         since: None,
         note: None,

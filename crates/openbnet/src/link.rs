@@ -4,7 +4,7 @@
 //! a thread of its own, since reading from it waits, and tells the app what
 //! to show.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -12,13 +12,16 @@ use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded
 use openbnet_account::{Account, Error as AccountError, LoginConnection};
 use openbnet_social::notifications::{self, Id, Kind, Notifications};
 use openbnet_social::presence::{
-    self, FriendPresence, OwnStatus, Presences, Status as Seen, program_code,
+    self, FieldShape, FriendPresence, Game, OwnStatus, Presences, Status as Seen, program_code,
 };
+use openbnet_social::proto::EntityId;
+use openbnet_social::resources::{self, ContentHandle};
 use openbnet_social::session::{self, Social};
 
 use crate::chat::{self, Group, Line, Room};
 use openbnet_social::{block_list, club, friends, recent_players, report};
 use crate::friends::{Friend, Presence, Status};
+use crate::rich_presence;
 use openbnet_social::whisper;
 
 /// What the app shows of the connection.
@@ -46,6 +49,8 @@ pub enum Update {
     /// The avatar each account has chosen, by account: friends' and the
     /// account's own. Those without one are left out.
     Avatars(BTreeMap<u64, u32>),
+    /// Where the texts are that say what friends do in a game.
+    StatusTexts(rich_presence::File),
     /// The server refused something the user asked: what to tell them.
     Refused(String),
     /// The friend request to `target` went out, or was refused: with the
@@ -286,7 +291,8 @@ pub enum FriendChange {
 }
 
 /// Set to have the account fields that hold numbers counted on the error
-/// output, once: to find the one with the avatar.
+/// output, once: to find the one with the avatar. So are the fields of game
+/// accounts, for what friends do in their games: see [`print_rich_presence`].
 pub const FIELDS_VARIABLE: &str = "OPENBNET_PRESENCE_FIELDS";
 /// Set, every call of the server is told on standard error: which service,
 /// which method, how long. Never what it holds.
@@ -469,6 +475,7 @@ fn follow(
         eprintln!("openbnet: the account's own status is not followed: {error}");
     }
     let started = Instant::now();
+    let mut text_files = TextFiles::new();
     let mut counted = std::env::var_os(FIELDS_VARIABLE).is_none();
     let tracing = std::env::var_os(CALLS_VARIABLE).is_some();
     // Online is what friends see of a client that just signed in.
@@ -914,7 +921,7 @@ fn follow(
         }
         if !counted && started.elapsed() >= FIELDS_AFTER {
             counted = true;
-            print_rich_presence(connection, &social.presences);
+            print_rich_presence(connection, &social.presences, &text_files);
             print_field_counts(&social.presences);
         }
         if alive.elapsed() >= session::SESSION_ALIVE_EVERY {
@@ -959,6 +966,7 @@ fn follow(
                 if social.handle(connection, &call, now())? {
                     *kept = social.notifications.clone();
                     show(&social, updates);
+                    find_texts(connection, &social.presences, &mut text_files, updates);
                 }
             }
             None if !connection.is_open() => return Ok(Ended::Dropped),
@@ -1918,12 +1926,13 @@ fn show(social: &Social, updates: &UnboundedSender<Update>) {
         .iter()
         .map(|friend| {
             let seen = social.presences.get(friend.account);
-            let (status, activity) = shown(seen.as_ref());
+            let (status, activity, game) = shown(seen.as_ref());
             Friend {
                 id: friend.account.to_string(),
                 battle_tag: friend.battle_tag.clone(),
                 status,
                 activity,
+                game,
                 favorite: friend.favorite,
                 since: friend.since,
                 note: friend.note.clone(),
@@ -1960,44 +1969,169 @@ fn print_field_counts(presences: &Presences) {
     }
 }
 
-/// Tells how the fields of game accounts are used and where the server says
-/// the texts of rich presences are. Nothing about whose they are, nor what
-/// the fields hold; the files are the same for everyone.
-fn print_rich_presence(connection: &mut LoginConnection, presences: &Presences) {
+/// The files with the texts of rich presences that the server was asked
+/// about, by program and stream; `None` where it named none.
+type TextFiles = BTreeMap<(u32, u32), Option<ContentHandle>>;
+
+/// Asks the server where the texts of the rich presences in use are, once
+/// for each program's file, in the language openbnet is shown in, and tells
+/// the app. A refusal leaves that game's name in the list.
+fn find_texts(
+    connection: &mut LoginConnection,
+    presences: &Presences,
+    asked: &mut TextFiles,
+    updates: &UnboundedSender<Update>,
+) {
+    for (program, stream) in presences.rich_presence_streams() {
+        if asked.contains_key(&(program, stream)) {
+            continue;
+        }
+        let language = resources::language(openbnet_core::locale::current().code);
+        let other = language.is_some_and(|language| language != resources::ENGLISH);
+        let found = match resources::content_handle(connection, program, stream, language) {
+            // A language the program has no texts in: English then.
+            Ok(None) | Err(_) if other => {
+                resources::content_handle(connection, program, stream, None)
+            }
+            found => found,
+        };
+        let name = program_code(program);
+        let handle = found.unwrap_or_else(|error| {
+            eprintln!("openbnet: where the status texts of {name} are was not told: {error}");
+            None
+        });
+        if let Some(handle) = &handle {
+            match rich_presence::File::new(program, stream, handle) {
+                Ok(file) => {
+                    let _ = updates.unbounded_send(Update::StatusTexts(file));
+                }
+                Err(why) => eprintln!("openbnet: the status texts of {name} are not used: {why}"),
+            }
+        }
+        asked.insert((program, stream), handle);
+    }
+}
+
+/// How many programs' game accounts the server is asked about.
+const PROGRAMS_ASKED: usize = 6;
+/// The fields asked for by key: past those the server sends by itself.
+const FIELDS_ASKED: std::ops::RangeInclusive<u32> = 1..=48;
+/// The fields of an account asked for by key.
+const ACCOUNT_FIELDS_ASKED: std::ops::RangeInclusive<u32> = 1..=24;
+
+/// Tells how the fields of game accounts are used, which rich presences are
+/// in use and where the server says their texts are; then asks the server
+/// about one game account of each program, for the fields it does not send
+/// by itself. Nothing about whose they are, nor what the fields hold: of a
+/// text only how long it is. The files are the same for everyone.
+fn print_rich_presence(
+    connection: &mut LoginConnection,
+    presences: &Presences,
+    files: &TextFiles,
+) {
     eprintln!("openbnet: fields of game accounts:");
     for ((program, group, field), used) in presences.game_fields() {
         eprintln!(
-            "openbnet:   {} {group} {field}: set {} times, kinds {:?}, {} with a space",
+            "openbnet:   {} {group} {field}: set {} times, kinds {:?}, {} with a space, \
+             message fields {:?}",
             program_code(*program),
             used.set,
             used.kinds,
             used.spaced,
+            used.inner,
         );
     }
-    let streams = presences.rich_presence_streams();
-    eprintln!("openbnet: files with rich presence texts: {}", streams.len());
-    for (program, stream) in streams {
-        let name = program_code(program);
-        match openbnet_social::resources::content_handle(connection, program, stream) {
-            Ok(Some(file)) => {
-                let hash: String = file.hash.iter().map(|byte| format!("{byte:02x}")).collect();
-                eprintln!(
-                    "openbnet:   {name} {stream:#x}: region {}, usage {}, hash {hash}, at {}",
-                    program_code(file.region),
-                    program_code(file.usage),
-                    file.url.as_deref().unwrap_or("no address"),
-                );
-            }
-            Ok(None) => eprintln!("openbnet:   {name} {stream:#x}: an answer without a file"),
-            Err(error) => eprintln!("openbnet:   {name} {stream:#x}: {error}"),
+    eprintln!("openbnet: files with rich presence texts: {}", files.len());
+    for ((program, stream), file) in files {
+        let name = program_code(*program);
+        match file {
+            Some(file) => eprintln!(
+                "openbnet:   {name} {stream:#x}: region {}, usage {}, hash {}, at {}",
+                program_code(file.region),
+                program_code(file.usage),
+                hex::encode(&file.hash),
+                file.url.as_deref().unwrap_or("no address"),
+            ),
+            None => eprintln!("openbnet:   {name} {stream:#x}: no file"),
+        }
+    }
+    eprintln!("openbnet: rich presences in use:");
+    for (key, count) in presences.rich_presences() {
+        let name = program_code(key.program);
+        eprintln!("openbnet:   {name} {:#x} text {}: {count} game accounts", key.stream, key.id);
+    }
+    let mut programs = BTreeSet::new();
+    for (account, game, program) in presences.playing() {
+        if programs.len() < PROGRAMS_ASKED && programs.insert(program) {
+            print_asked_fields(connection, account, game, program);
         }
     }
 }
 
-/// A friend's status and what they do, as the list shows them.
-fn shown(presence: Option<&FriendPresence>) -> (Status, Option<String>) {
+/// A field's shape in words.
+fn told(shape: &FieldShape) -> String {
+    let name = program_code(shape.program);
+    let mut told = format!("{name} {} {}: kinds {:?}", shape.group, shape.field, shape.kinds);
+    if let Some((length, spaces)) = shape.text {
+        told += &format!(", a text of {length} with {spaces} spaces");
+    }
+    if !shape.inner.is_empty() {
+        told += &format!(", message fields {:?}", shape.inner);
+    }
+    told
+}
+
+/// Asks both presence services about one game account in a game, and tells
+/// the shape of what they have. Reads only.
+fn print_asked_fields(connection: &mut LoginConnection, account: u64, game: EntityId, program: u32) {
+    let name = program_code(program);
+    let of_game = |program: u32| {
+        FIELDS_ASKED.map(move |field| (program, presence::key::GAME_ACCOUNT, field))
+    };
+    let keys: Vec<_> = of_game(presence::key::BATTLE_NET).chain(of_game(program)).collect();
+    // Battle.net's own fields and the game's apart: a refusal of one says
+    // nothing of the other.
+    for (whose, asked) in [("Battle.net's", presence::key::BATTLE_NET), ("its own", program)] {
+        eprintln!("openbnet: a game account of {name}, asked for {whose} fields by key:");
+        let keys: Vec<_> = of_game(asked).collect();
+        match presence::query_shapes(connection, game, &keys) {
+            Ok(shapes) if shapes.is_empty() => eprintln!("openbnet:   nothing"),
+            Ok(shapes) => shapes.iter().for_each(|shape| eprintln!("openbnet:   {}", told(shape))),
+            Err(error) => eprintln!("openbnet:   refused: {error}"),
+        }
+    }
+    eprintln!("openbnet: an account in {name}, from the second presence service:");
+    let print = |states: &[presence::StateShape]| {
+        for state in states {
+            let whose = state.program.map_or_else(|| "the account".to_owned(), program_code);
+            eprintln!("openbnet:   of {whose}: {} fields", state.fields.len());
+            state.fields.iter().for_each(|shape| eprintln!("openbnet:     {}", told(shape)));
+        }
+    };
+    let empty = |states: &[presence::StateShape]| states.iter().all(|s| s.fields.is_empty());
+    match presence::query_v2_shapes(connection, account, &[]) {
+        Ok(states) if !empty(&states) => print(&states),
+        Ok(_) => {
+            // Nothing without keys: by key then.
+            let of_account = ACCOUNT_FIELDS_ASKED
+                .map(|field| (presence::key::BATTLE_NET, presence::key::ACCOUNT, field));
+            let keys: Vec<_> = of_account.chain(keys).collect();
+            eprintln!("openbnet:   nothing without keys; by key:");
+            match presence::query_v2_shapes(connection, account, &keys) {
+                Ok(states) if empty(&states) => eprintln!("openbnet:   nothing"),
+                Ok(states) => print(&states),
+                Err(error) => eprintln!("openbnet:   refused: {error}"),
+            }
+        }
+        Err(error) => eprintln!("openbnet:   refused: {error}"),
+    }
+}
+
+/// A friend's status, what they do and the game they do it in, as the list
+/// shows them.
+fn shown(presence: Option<&FriendPresence>) -> (Status, Option<String>, Option<Game>) {
     let Some(presence) = presence else {
-        return (Status::Offline(None), None);
+        return (Status::Offline(None), None, None);
     };
     let status = match presence.status {
         Seen::Online => Status::Online,
@@ -2005,9 +2139,10 @@ fn shown(presence: Option<&FriendPresence>) -> (Status, Option<String>) {
         Seen::Busy => Status::Busy,
         Seen::Offline(seen) => Status::Offline(seen),
     };
-    let game = presence.games.first().map(|game| game_name(game.program));
-    let activity = game.or_else(|| presence.mobile.then(|| t!("Mobile").to_owned()));
-    (status, activity)
+    let game = presence.games.first().copied();
+    let name = game.map(|game| game_name(game.program));
+    let activity = name.or_else(|| presence.mobile.then(|| t!("Mobile").to_owned()));
+    (status, activity, game)
 }
 
 /// The name of the game with this program code, such as `WoW`.
@@ -2045,12 +2180,13 @@ mod tests {
             games: vec![Game { program: wow, rich_presence: None }],
             mobile: false,
         };
-        let (status, activity) = shown(Some(&playing));
+        let (status, activity, game) = shown(Some(&playing));
+        assert_eq!(game, Some(Game { program: wow, rich_presence: None }));
         assert_eq!(status, Status::Away(Some(5)));
         assert_eq!(activity.as_deref(), Some("World of Warcraft"));
         let phone = FriendPresence { status: Seen::Online, games: Vec::new(), mobile: true };
         assert_eq!(shown(Some(&phone)).1.as_deref(), Some("Mobile"));
-        assert_eq!(shown(None), (Status::Offline(None), None), "nothing told yet");
+        assert_eq!(shown(None), (Status::Offline(None), None, None), "nothing told yet");
     }
 
     #[test]

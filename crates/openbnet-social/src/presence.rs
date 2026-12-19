@@ -14,9 +14,9 @@
 //!
 //! The service is the first version of Blizzard's presence service, which
 //! answers a client signed in as the launcher. The second version, the one
-//! the official client uses, refuses such a client: it wants a session,
-//! which openbnet does not make. What each field means was read from what
-//! the server sends: see the constants in [`key`].
+//! the official client uses, wants a session; it is only asked here for the
+//! shape of what it has: see [`query_v2_shapes`]. What each field means was
+//! read from what the server sends: see the constants in [`key`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -142,8 +142,8 @@ pub enum OwnStatus {
 }
 
 /// What a game account is doing: a text of its program, which the program's
-/// own data says. Not read here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// own data says: see [`crate::resources`]. Not read here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RichPresence {
     pub program: u32,
     pub stream: u32,
@@ -352,6 +352,118 @@ pub struct GameField {
     pub kinds: BTreeSet<u32>,
     /// How many of its texts have a space, as a sentence does.
     pub spaced: usize,
+    /// The fields of the messages it held: a rich presence has 1, 2 and 3.
+    pub inner: BTreeSet<u32>,
+}
+
+/// What a field holds, without its value: for finding the field with a
+/// text, and of which kind each is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldShape {
+    pub program: u32,
+    pub group: u32,
+    pub field: u32,
+    /// The fields of the variant that are set.
+    pub kinds: Vec<u32>,
+    /// Of a text: how many characters it has, and how many are spaces.
+    pub text: Option<(usize, usize)>,
+    /// Of a message: its fields, and the size of each that is a text.
+    pub inner: Vec<(u32, Option<(usize, usize)>)>,
+}
+
+/// What the second presence service has of an account or of one of its
+/// game accounts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateShape {
+    /// The game account's program; `None` for the account itself.
+    pub program: Option<u32>,
+    pub fields: Vec<FieldShape>,
+}
+
+fn text_size(text: &str) -> (usize, usize) {
+    (text.chars().count(), text.matches(' ').count())
+}
+
+/// The fields of a message, with the size of those that read as a text.
+fn inner_shape(message: &[u8]) -> Vec<(u32, Option<(usize, usize)>)> {
+    let fields = proto::fields(message).unwrap_or_default();
+    let text = |field: u32| proto::string(message, field).filter(|text| !text.is_empty());
+    fields.iter().map(|(field, _)| (*field, text(*field).map(text_size))).collect()
+}
+
+/// The shape of a field: its key is field 1 and its value field 2, in both
+/// versions of the service. `text` and `message` are where a variant of the
+/// version has its text and its message.
+fn shape(field: &[u8], text: u32, message: Option<u32>) -> Option<FieldShape> {
+    let key = proto::bytes(field, 1)?;
+    let value = proto::bytes(field, 2).unwrap_or_default();
+    let kinds = proto::fields(value).unwrap_or_default();
+    let inner = message.and_then(|message| proto::bytes(value, message));
+    Some(FieldShape {
+        program: proto::number(key, 1).unwrap_or(0) as u32,
+        group: proto::number(key, 2).unwrap_or(0) as u32,
+        field: proto::number(key, 3).unwrap_or(0) as u32,
+        kinds: kinds.iter().map(|(kind, _)| *kind).collect(),
+        text: proto::string(value, text).map(text_size),
+        inner: inner.map(inner_shape).unwrap_or_default(),
+    })
+}
+
+fn write_key((program, group, field): (u32, u32, u32)) -> Writer {
+    Writer::new().number(1, program.into()).number(2, group.into()).number(3, field.into())
+}
+
+/// Asks for these fields of `entity`, by program, group and number, and
+/// tells the shape of those the server has. Reads only; nothing is
+/// subscribed to.
+pub fn query_shapes(
+    rpc: &mut impl Rpc,
+    entity: EntityId,
+    keys: &[(u32, u32, u32)],
+) -> Result<Vec<FieldShape>, Error> {
+    let request = keys
+        .iter()
+        .fold(Writer::new().message(1, entity.write()), |request, key| {
+            request.message(2, write_key(*key))
+        });
+    let answer = rpc.call(SERVICE, method::QUERY, &request.finish())?;
+    let fields = proto::all_bytes(&answer, 2).into_iter();
+    Ok(fields.filter_map(|field| shape(field, 5, Some(7))).collect())
+}
+
+/// `bnet.protocol.presence.v2.client.PresenceService`: the second version,
+/// which the official client uses.
+pub const SERVICE_V2: u32 = proto::service("bnet.protocol.presence.v2.client.PresenceService");
+/// Its `Query`.
+const QUERY_V2: u32 = 5;
+/// With the fields of all the account's game accounts.
+const ALL_GAME_ACCOUNTS: u64 = 2;
+
+/// Asks the second presence service for an account and its game accounts:
+/// everything where `keys` is empty, else those fields. Tells the shape of
+/// what it has. Reads only.
+pub fn query_v2_shapes(
+    rpc: &mut impl Rpc,
+    account: u64,
+    keys: &[(u32, u32, u32)],
+) -> Result<Vec<StateShape>, Error> {
+    let request = keys
+        .iter()
+        .fold(Writer::new().number(1, account).number(2, ALL_GAME_ACCOUNTS), |request, key| {
+            request.message(3, write_key(*key))
+        });
+    let answer = rpc.call(SERVICE_V2, QUERY_V2, &request.finish())?;
+    let states = proto::all_bytes(&answer, 1).into_iter().map(|state| {
+        let game = proto::bytes(state, 2);
+        let fields = proto::all_bytes(state, 3).into_iter();
+        StateShape {
+            program: game.and_then(|game| proto::number(game, 2)).map(|program| program as u32),
+            // The second version's variant has its text in field 4, and no
+            // message.
+            fields: fields.filter_map(|field| shape(field, 4, None)).collect(),
+        }
+    });
+    Ok(states.collect())
 }
 
 impl Presences {
@@ -387,6 +499,8 @@ impl Presences {
                     field.kinds.extend(kinds.iter().map(|(kind, _)| *kind));
                     field.spaced +=
                         usize::from(proto::string(value, 5).is_some_and(|text| text.contains(' ')));
+                    let inner = proto::bytes(value, 7).and_then(proto::fields).unwrap_or_default();
+                    field.inner.extend(inner.iter().map(|(field, _)| *field));
                 }
                 let game = self.game_accounts.entry(state.entity).or_default();
                 let changes = state.changes.iter().filter(ours);
@@ -407,11 +521,44 @@ impl Presences {
         &self.game_fields
     }
 
-    /// The files that hold the texts of the friends' rich presences: each
-    /// program and stream once.
+    /// The files that hold the texts of the rich presences of games: each
+    /// program and stream once. Those of the launcher and of the mobile app
+    /// are not shown, so they are left out.
     pub fn rich_presence_streams(&self) -> BTreeSet<(u32, u32)> {
-        let texts = self.game_accounts.values().filter_map(|fields| fields.rich_presence);
+        let texts = self.rich_presences().into_keys();
         texts.map(|text| (text.program, text.stream)).collect()
+    }
+
+    /// The rich presences of games in use, and by how many game accounts
+    /// each.
+    pub fn rich_presences(&self) -> BTreeMap<RichPresence, usize> {
+        let mut used = BTreeMap::new();
+        let texts = self.game_accounts.values().filter_map(|fields| fields.rich_presence);
+        for text in texts.filter(|text| ![LAUNCHER, MOBILE_APP].contains(&text.program)) {
+            *used.entry(text).or_default() += 1;
+        }
+        used
+    }
+
+    /// The game accounts that are in a game now: the account, the game
+    /// account and its program. For asking the server about them.
+    pub fn playing(&self) -> Vec<(u64, EntityId, u32)> {
+        let mut playing = Vec::new();
+        for (account, fields) in &self.accounts {
+            for game in fields.online.values() {
+                let known = self.game_accounts.get(game);
+                if known.and_then(|known| known.online) == Some(false) {
+                    continue;
+                }
+                let program =
+                    known.and_then(|known| known.program).unwrap_or(game.high as u32);
+                if ![LAUNCHER, MOBILE_APP].contains(&program) {
+                    playing.push((*account, *game, program));
+                }
+            }
+        }
+        playing.sort_unstable_by_key(|(account, game, _)| (*account, game.high, game.low));
+        playing
     }
 
     /// Notes that these game accounts were subscribed to.
@@ -719,6 +866,81 @@ mod tests {
         let game = presences.get(FRIEND).unwrap().games[0];
         let expected = RichPresence { program: fourcc(b"WoW"), stream: 5, id: 12 };
         assert_eq!(game.rich_presence, Some(expected));
+    }
+
+    #[test]
+    fn the_rich_presences_of_games_are_counted_and_those_of_the_launcher_left_out() {
+        let mut presences = Presences::new();
+        let (wow, launcher) = (game_account(b"WoW", 7), game_account(b"App", 8));
+        presences.apply(&friend(vec![online(1, wow), online(2, launcher)]));
+        let rich = |program: &[u8], stream, id| {
+            let key = Writer::new().fixed32(1, fourcc(program)).fixed32(2, stream).number(3, id);
+            operation(2, key::GAME_RICH_PRESENCE, 0, Some(Writer::new().message(7, key)))
+        };
+        presences.apply(&call(listener::ON_SUBSCRIBE, vec![
+            state(wow, vec![rich(b"WoW", 5, 12)]),
+            state(launcher, vec![rich(b"App", 9, 0)]),
+        ]));
+        let expected = RichPresence { program: fourcc(b"WoW"), stream: 5, id: 12 };
+        assert_eq!(presences.rich_presences(), BTreeMap::from([(expected, 1)]));
+        assert_eq!(presences.rich_presence_streams(), BTreeSet::from([(fourcc(b"WoW"), 5)]));
+        assert_eq!(presences.playing(), vec![(FRIEND, wow, fourcc(b"WoW"))]);
+        // What the messages held shows in how the field is used.
+        let used = &presences.game_fields()[&(key::BATTLE_NET, 2, key::GAME_RICH_PRESENCE)];
+        assert_eq!(used.inner, BTreeSet::from([1, 2, 3]));
+    }
+
+    #[test]
+    fn asking_for_fields_by_key_tells_their_shape_and_not_what_they_hold() {
+        let wow = game_account(b"WoW", 7);
+        let field = |number: u32, value: Writer| {
+            let key = write_key((key::BATTLE_NET, 2, number));
+            Writer::new().message(1, key).message(2, value)
+        };
+        let rich = Writer::new().fixed32(1, 1).fixed32(2, 2).number(3, 3).bytes(4, b"two words");
+        let answer = Writer::new()
+            .message(2, field(18, Writer::new().bytes(5, b"A place - Realm")))
+            .message(2, field(8, Writer::new().message(7, rich)));
+        let mut server = FakeServer::answering([answer.finish()]);
+        let keys = [(key::BATTLE_NET, 2, 8), (key::BATTLE_NET, 2, 18)];
+        let shapes = query_shapes(&mut server, wow, &keys).unwrap();
+        assert_eq!(shapes[0].field, 18);
+        assert_eq!((shapes[0].kinds.as_slice(), shapes[0].text), ([5].as_slice(), Some((15, 3))));
+        assert_eq!(shapes[1].kinds, [7]);
+        let inner = [(1, None), (2, None), (3, None), (4, Some((9, 1)))];
+        assert_eq!(shapes[1].inner, inner);
+        // The entity, then each key.
+        let (service, method, body) = &server.asked[0];
+        assert_eq!((*service, *method), (SERVICE, method::QUERY));
+        let expected = keys
+            .iter()
+            .fold(Writer::new().message(1, wow.write()), |all, key| all.message(2, write_key(*key)));
+        assert_eq!(*body, expected.finish());
+    }
+
+    #[test]
+    fn the_second_service_is_asked_for_an_account_with_all_its_game_accounts() {
+        assert_eq!(SERVICE_V2, proto::service("bnet.protocol.presence.v2.client.PresenceService"));
+        let field = |title: u32, number: u32, value: Writer| {
+            Writer::new().message(1, write_key((title, 2, number))).message(2, value)
+        };
+        let game = Writer::new().number(1, 7).number(2, fourcc(b"WoW").into());
+        let of_game = Writer::new()
+            .number(1, FRIEND)
+            .message(2, game)
+            .message(3, field(key::BATTLE_NET, 28, Writer::new().number(6, 4)))
+            .message(3, field(key::BATTLE_NET, 30, Writer::new().bytes(4, b"A place - Realm")));
+        let of_account = Writer::new().number(1, FRIEND);
+        let answer = Writer::new().message(1, of_account).message(1, of_game);
+        let mut server = FakeServer::answering([answer.finish()]);
+        let states = query_v2_shapes(&mut server, FRIEND, &[]).unwrap();
+        assert_eq!((states[0].program, states[0].fields.len()), (None, 0));
+        assert_eq!(states[1].program, Some(fourcc(b"WoW")));
+        assert_eq!((states[1].fields[0].field, states[1].fields[0].kinds.as_slice()), (28, [6].as_slice()));
+        assert_eq!(states[1].fields[1].text, Some((15, 3)));
+        let (service, method, body) = &server.asked[0];
+        assert_eq!((*service, *method), (SERVICE_V2, 5));
+        assert_eq!(*body, Writer::new().number(1, FRIEND).number(2, 2).finish());
     }
 
     #[test]

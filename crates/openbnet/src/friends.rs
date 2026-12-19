@@ -2,6 +2,7 @@
 //! The friends panel: the status the account shows, the friends and how they
 //! are grouped, and what is said about each, as in the official client.
 
+use openbnet_social::presence::Game;
 use serde::{Deserialize, Serialize};
 
 /// What the account shows its friends, chosen under its name.
@@ -66,6 +67,9 @@ pub struct Friend {
     pub status: Status,
     /// What the friend plays or where, such as `Mobile` or a game's name.
     pub activity: Option<String>,
+    /// The game they play, for its icon, and which text says what they do
+    /// in it: see [`crate::rich_presence`].
+    pub game: Option<Game>,
     pub favorite: bool,
     /// In seconds since the Unix epoch.
     pub since: Option<u64>,
@@ -86,12 +90,14 @@ impl Friend {
         self.battle_tag.split_once('#').map(|(_, number)| number)
     }
 
-    /// The line under the name in the list.
-    pub fn line(&self, now: u64) -> String {
-        match (&self.status, &self.activity) {
+    /// The line under the name in the list. `doing` is what the friend does
+    /// in their game, where that is known: it stands for the game's name, as
+    /// in the official client, which shows the game by its icon.
+    pub fn line(&self, now: u64, doing: Option<&str>) -> String {
+        match (&self.status, doing.or(self.activity.as_deref())) {
             (Status::Offline(Some(seen)), _) => t!("Offline for {time}", time = span(now, *seen)),
             (Status::Offline(None), _) => t!("Offline").to_owned(),
-            (_, Some(activity)) => activity.clone(),
+            (_, Some(activity)) => activity.to_owned(),
             (Status::Away(_), None) => t!("Away").to_owned(),
             (Status::Busy, None) => t!("Busy").to_owned(),
             (Status::Online, None) => t!("Online").to_owned(),
@@ -99,10 +105,10 @@ impl Friend {
     }
 
     /// The status on the card that opens over a friend.
-    pub fn card_line(&self, now: u64) -> String {
+    pub fn card_line(&self, now: u64, doing: Option<&str>) -> String {
         match &self.status {
             Status::Away(Some(since)) => t!("Away for {time}", time = span(now, *since)),
-            _ => self.line(now),
+            _ => self.line(now, doing),
         }
     }
 }
@@ -214,6 +220,7 @@ mod tests {
             battle_tag: tag.to_owned(),
             status,
             activity: None,
+            game: None,
             favorite,
             since: None,
             note: None,
@@ -238,12 +245,21 @@ mod tests {
     fn the_lines_say_what_the_official_client_says() {
         let mut away = friend("Example#1861", Status::Away(Some(NOW - 180)), false);
         away.activity = Some("Mobile".to_owned());
-        assert_eq!(away.line(NOW), "Mobile");
-        assert_eq!(away.card_line(NOW), "Away for 3 minutes");
+        assert_eq!(away.line(NOW, None), "Mobile");
+        assert_eq!(away.card_line(NOW, None), "Away for 3 minutes");
+        // What they do in a game stands for the game's name.
+        let mut playing = friend("Player#1", Status::Online, false);
+        playing.activity = Some("Example Quest".to_owned());
+        assert_eq!(playing.line(NOW, None), "Example Quest");
+        assert_eq!(playing.line(NOW, Some("Main Menu")), "Main Menu");
+        assert_eq!(playing.card_line(NOW, Some("Main Menu")), "Main Menu");
+        // Not for one who is offline: an old text says nothing then.
+        playing.status = Status::Offline(None);
+        assert_eq!(playing.line(NOW, Some("Main Menu")), "Offline");
         assert_eq!((away.name(), away.number()), ("Example", Some("1861")));
         let gone = friend("Other#1786", Status::Offline(Some(NOW - 62 * 86_400)), false);
-        assert_eq!(gone.line(NOW), "Offline for 2 months");
-        assert_eq!(friend("Busy#1", Status::Busy, false).line(NOW), "Busy");
+        assert_eq!(gone.line(NOW, None), "Offline for 2 months");
+        assert_eq!(friend("Busy#1", Status::Busy, false).line(NOW, None), "Busy");
     }
 
     #[test]
