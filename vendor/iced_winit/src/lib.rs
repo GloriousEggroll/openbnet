@@ -724,8 +724,8 @@ async fn run_instance<P>(
                     }),
                 ));
 
-                if clipboard.window_id().is_none() {
-                    clipboard = Clipboard::connect(window.raw.clone());
+                if !clipboard.is_connected() {
+                    clipboard = Clipboard::connect(display_handle.clone());
                 }
 
                 let _ = on_open.send(id);
@@ -1419,15 +1419,8 @@ fn run_action<'a, P, C>(
                 let _ = ui_caches.remove(&id);
                 let _ = interfaces.remove(&id);
 
-                if let Some(window) = window_manager.remove(id) {
-                    if clipboard.window_id() == Some(window.raw.id()) {
-                        *clipboard = window_manager
-                            .first()
-                            .map(|window| window.raw.clone())
-                            .map(Clipboard::connect)
-                            .unwrap_or_else(Clipboard::unconnected);
-                    }
-
+                // openbnet: the clipboard stays, see `Clipboard::State`.
+                if window_manager.remove(id).is_some() {
                     events.push((
                         id,
                         core::Event::Window(core::window::Event::Closed),

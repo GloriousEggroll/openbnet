@@ -78,7 +78,7 @@ with or endorsed by them.
 - **OpenBlizz** (Apache-2.0) was read for scope, approach and behaviour. No
   code was copied or translated.
 - **umu-launcher** (GPL-3.0) is included unmodified, with its licence.
-- **iced_winit** (MIT) is included with one small addition, described in
+- **iced_winit** (MIT) is included with two small changes, described in
   `vendor/README.md`.
 - Other libraries are ordinary Rust dependencies, listed in `Cargo.lock`.
 
