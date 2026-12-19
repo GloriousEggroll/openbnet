@@ -15,7 +15,8 @@ use crate::Error;
 pub const SESSION_SERVICE: u32 =
     crate::proto::service("bnet.protocol.session.v2.client.SessionService");
 pub const CREATE_SESSION: u32 = 1;
-pub const MARK_SESSION_ALIVE: u32 = 6;
+// `MarkSessionAlive`, 6, is not to be sent: the server has it disabled,
+// refuses it with 3025, and disconnects whoever sent it with the same code.
 pub const SESSION_LISTENER: u32 =
     crate::proto::service("bnet.protocol.session.v2.client.SessionListener");
 /// The session ended: another sign-in of the account opened one of its
@@ -31,12 +32,6 @@ pub fn session_ended(call: &crate::rpc::ServerCall) -> Option<u64> {
     let ended = call.service == SESSION_LISTENER && call.method & 0x3fff_ffff == ON_SESSION_DESTROYED;
     ended.then(|| crate::proto::number(&call.body, 1).unwrap_or(0))
 }
-
-/// How often to say that the session is still in use. The official client
-/// sends a small request that is answered at this interval. It is not this
-/// one, or not always: the server was seen to refuse it as disabled, which
-/// says nothing about the session.
-pub const SESSION_ALIVE_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The code of the client's own program.
 const APP: u32 = u32::from_be_bytes(*b"\0App");
@@ -54,11 +49,6 @@ pub fn open_session<R: Rpc>(rpc: &mut R, game_accounts: &[(u64, u64)]) -> Result
     let request = crate::proto::Writer::new().message(1, handle).finish();
     rpc.call(SESSION_SERVICE, CREATE_SESSION, &request)?;
     Ok(true)
-}
-
-/// Says that the session is still in use.
-pub fn keep_session<R: Rpc>(rpc: &mut R) -> Result<(), Error> {
-    rpc.call(SESSION_SERVICE, MARK_SESSION_ALIVE, &[]).map(|_| ())
 }
 
 /// Everything the social panel and the bell show.

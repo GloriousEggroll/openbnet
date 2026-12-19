@@ -485,7 +485,8 @@ fn run(
                 let _ = updates.unbounded_send(Update::SignedInElsewhere);
                 return;
             }
-            Ok(Ended::Dropped) | Err(_) => {}
+            Ok(Ended::Dropped) => eprintln!("openbnet: the connection ended; opening another"),
+            Err(error) => eprintln!("openbnet: no connection for now: {error}"),
         }
         let wait = retry_after(failures, jitter());
         failures += 1;
@@ -526,6 +527,9 @@ struct Speaking {
     room: Option<(Room, bool)>,
     /// Voice with friends, once the server took it.
     calls: Option<voice::Calls>,
+    /// The group is to be told anew that the account is in voice, once it
+    /// is subscribed to on this connection.
+    untold: bool,
     shown: BTreeMap<u64, voice::Call>,
 }
 
@@ -547,15 +551,10 @@ impl Speaking {
     }
 
     /// A new connection: the server forgot what was said on the last one.
-    fn again(&mut self, connection: &mut LoginConnection, updates: &UnboundedSender<Update>) {
+    fn again(&mut self, updates: &UnboundedSender<Update>) {
         self.calls = None;
         match self.room {
-            Some((Room::Channel { group, channel }, muted)) => {
-                let own = connection.account().unwrap_or(0);
-                if let Err(error) = voice::tell(connection, own, group, channel, true, muted) {
-                    eprintln!("openbnet: the group was not told of the voice: {error}");
-                }
-            }
+            Some((Room::Channel { .. }, _)) => self.untold = true,
             Some((Room::Whisper(_), _)) => {
                 self.room = None;
                 let _ = updates.unbounded_send(Update::VoiceLost);
@@ -563,6 +562,21 @@ impl Speaking {
             None => {}
         }
         self.show(updates);
+    }
+
+    /// The groups are subscribed to: the one whose voice the account is in
+    /// is told so, if this connection has not done it. The server refuses
+    /// it earlier (11029, "not subscribed").
+    fn groups_open(&mut self, connection: &mut LoginConnection) {
+        if !std::mem::take(&mut self.untold) {
+            return;
+        }
+        if let Some((Room::Channel { group, channel }, muted)) = self.room {
+            let own = connection.account().unwrap_or(0);
+            if let Err(error) = voice::tell(connection, own, group, channel, true, muted) {
+                eprintln!("openbnet: the group was not told of the voice: {error}");
+            }
+        }
     }
 
     /// Tells the window how calls stand, if that changed.
@@ -738,8 +752,6 @@ fn follow(
     if let Err(error) = session::open_session(connection, &games) {
         eprintln!("openbnet: no session, so friends may not see openbnet online: {error}");
     }
-    // `None` once the server does not want to hear of it.
-    let mut alive = Some(Instant::now());
     // The session ended, though not by another sign-in: everything is
     // started anew, as groups and voice belong to the session.
     let mut lost = false;
@@ -780,7 +792,10 @@ fn follow(
     // The launcher says of itself that it is in the app, as the official
     // one does; a game says what its player does by itself.
     let mut in_app = tell_in_app(connection, &games, false);
-    speaking.again(connection, updates);
+    speaking.again(updates);
+    if whispers {
+        speaking.groups_open(connection);
+    }
     speaking.follow(connection, false);
     // Both asked once more a while later, should the session have come
     // unseen.
@@ -1242,24 +1257,6 @@ fn follow(
             print_rich_presence(connection, &social.presences, &text_files, own);
             print_field_counts(&social.presences);
         }
-        if alive.is_some_and(|alive| alive.elapsed() >= session::SESSION_ALIVE_EVERY) {
-            alive = Some(Instant::now());
-            match session::keep_session(connection) {
-                Ok(()) => {}
-                // It answered, so the connection is well, and the session
-                // too unless the server says otherwise: it only does not
-                // take this call (3025, "method disabled").
-                Err(error) if friends::refusal_code(&error).is_some() => {
-                    eprintln!("openbnet: the server wants no word that the session is in use ({error})");
-                    alive = None;
-                }
-                Err(error) => {
-                    // The server may have said why: that is read first.
-                    eprintln!("openbnet: the session was not kept ({error})");
-                    lost = true;
-                }
-            }
-        }
         // Short, so that a status chosen meanwhile goes out at once.
         match connection.next_call_within(Duration::from_millis(200))? {
             Some(call) if let Some(status) = session::session_ended(&call) => {
@@ -1277,6 +1274,7 @@ fn follow(
                     whispers = subscribe_whispers(connection, updates);
                     if whispers {
                         group_invites = load_groups(connection, updates);
+                        speaking.groups_open(connection);
                         show_group_invites(&mut social, &group_invites);
                         *kept = social.notifications.clone();
                         show(&social, updates);
@@ -1334,7 +1332,6 @@ fn follow(
                 if may_return() {
                     return Ok(Ended::Dropped);
                 }
-                alive = None;
             }
             None => {}
         }
