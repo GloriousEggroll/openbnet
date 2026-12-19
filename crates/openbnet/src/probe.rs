@@ -17,8 +17,14 @@
 //! code (`Fen`, `WoW`…) it mints a one-time game token for it and tries that
 //! as a bearer token as well.
 //!
-//! Credentials are sent only to the content host, over HTTPS, and only when
-//! they are actually scoped to it, as a browser would send them.
+//! It also fetches the signed-in Home web page (`content-ui.battle.net`, which
+//! is under `.battle.net`, so the session cookie reaches it) anonymously and
+//! with the cookie, to see whether that web surface personalizes server-side —
+//! the one route to account-specific content that does not need the official
+//! client's identity.
+//!
+//! Credentials are sent only to Blizzard hosts, over HTTPS, and only when they
+//! are actually scoped to the host, as a browser would send them.
 
 use std::path::Path;
 
@@ -89,6 +95,115 @@ pub fn run_if_asked(data_dir: &Path) {
             with_bearer.map(|f| format!(" bearer{f}")).unwrap_or_default(),
         );
     }
+
+    // The web Home: the one phoenix page the official client shows (there are
+    // no per-game phoenix pages — they 404). It is under .battle.net, so the
+    // session cookie reaches it, unlike the content-api. If the signed-in
+    // answer differs, the web surface personalizes server-side on the cookie.
+    let web_cookie = {
+        let scoped: Vec<String> = account
+            .web_cookies()
+            .iter()
+            .filter(|cookie| host_matches(&cookie.domain, WEB_HOST))
+            .map(|cookie| format!("{}={}", cookie.name, cookie.value))
+            .collect();
+        (!scoped.is_empty()).then(|| scoped.join("; "))
+    };
+    let anon = web_probe(&agent, None);
+    let signed = web_cookie.as_deref().map(|c| web_probe(&agent, Some(c)));
+    eprintln!(
+        "content-probe: web-home (cookies={}): anon{anon}{}",
+        web_cookie.is_some(),
+        signed.map(|mark| format!(" cookie{mark}")).unwrap_or_default(),
+    );
+}
+
+/// The signed-in Home web page: a Next.js page under `.battle.net`, so the
+/// session cookie reaches it and it may render the account's own version.
+const WEB_HOME: &str = "https://content-ui.battle.net/en-us/phoenix/homepage";
+const WEB_HOST: &str = "content-ui.battle.net";
+
+/// A structure-only summary of the Home page. Counts only, never content:
+/// `products` is how many product references it carries, `account` how many
+/// account-key names appear (a hint it rendered as signed in) — never a value.
+struct WebMark {
+    status: u16,
+    bytes: usize,
+    products: usize,
+    account: usize,
+}
+
+impl std::fmt::Display for WebMark {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "[status={} bytes={} products={} account={}]",
+            self.status, self.bytes, self.products, self.account
+        )
+    }
+}
+
+fn web_probe(agent: &ureq::Agent, cookie: Option<&str>) -> WebMark {
+    match fetch_web(agent, WEB_HOME, cookie) {
+        Ok((status, body)) => {
+            let text = String::from_utf8_lossy(&body);
+            WebMark {
+                status,
+                bytes: body.len(),
+                products: text.matches("cxpProduct").count(),
+                account: text.matches("battleTag").count() + text.matches("accountId").count(),
+            }
+        }
+        Err(_) => WebMark { status: 0, bytes: 0, products: 0, account: 0 },
+    }
+}
+
+/// Fetches a page, following redirects by hand so the cookie is re-sent only
+/// while the host is still the web host — and never carried off it.
+fn fetch_web(agent: &ureq::Agent, url: &str, cookie: Option<&str>) -> Result<(u16, Vec<u8>), ureq::Error> {
+    let mut at = url.to_owned();
+    for _ in 0..5 {
+        let on_web_host = host_of(&at).as_deref() == Some(WEB_HOST);
+        let mut request = agent.get(&at).config().http_status_as_error(false).max_redirects(0).build();
+        if let (Some(cookie), true) = (cookie, on_web_host) {
+            request = request.header("Cookie", cookie);
+        }
+        let mut response = request.call()?;
+        let status = response.status().as_u16();
+        if (300..400).contains(&status) {
+            if let Some(location) = response.headers().get("location").and_then(|l| l.to_str().ok()) {
+                at = join(&at, location);
+                continue;
+            }
+        }
+        let body = response.body_mut().with_config().limit(LIMIT).read_to_vec()?;
+        return Ok((status, body));
+    }
+    Ok((0, Vec::new()))
+}
+
+fn host_of(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    rest.split(['/', '?', '#']).next().map(str::to_ascii_lowercase)
+}
+
+/// `location` resolved against the `base` it was given at. Handles an absolute
+/// URL, a root-relative path, and a plain relative one.
+fn join(base: &str, location: &str) -> String {
+    if location.starts_with("http://") || location.starts_with("https://") {
+        return location.to_owned();
+    }
+    let host_end = base
+        .find("://")
+        .map(|i| i + 3)
+        .map(|i| base[i..].find('/').map_or(base.len(), |j| i + j))
+        .unwrap_or(base.len());
+    if let Some(path) = location.strip_prefix('/') {
+        format!("{}/{path}", &base[..host_end])
+    } else {
+        let dir_end = base.rfind('/').filter(|&i| i >= host_end).unwrap_or(host_end);
+        format!("{}/{location}", &base[..dir_end])
+    }
 }
 
 /// A structure-only summary of one answer. Holds nothing from it verbatim.
@@ -145,8 +260,13 @@ fn fetch(
 }
 
 fn agent() -> ureq::Agent {
+    // Timeouts so a stalled fetch can never hang openbnet's startup.
+    let t = std::time::Duration::from_secs(15);
     ureq::Agent::config_builder()
         .user_agent(openbnet_account::USER_AGENT)
+        .timeout_connect(Some(t))
+        .timeout_recv_response(Some(t))
+        .timeout_recv_body(Some(t))
         .build()
         .into()
 }
@@ -213,5 +333,20 @@ mod tests {
         assert!(has_personal(&json!({ "deep": [{ "isOwned": true }] })));
         assert!(has_personal(&json!({ "Entitlements": [] })));
         assert!(!has_personal(&json!({ "title": "a", "items": [1, 2] })));
+    }
+
+    #[test]
+    fn a_host_is_read_from_a_url() {
+        assert_eq!(host_of("https://content-ui.battle.net/v2/en-us/x?y#z").as_deref(), Some("content-ui.battle.net"));
+        assert_eq!(host_of("https://CONTENT-UI.Battle.net/a").as_deref(), Some("content-ui.battle.net"));
+        assert_eq!(host_of("ftp://x/").as_deref(), None);
+    }
+
+    #[test]
+    fn a_redirect_target_is_resolved() {
+        let base = "https://content-ui.battle.net/en-us/phoenix/homepage";
+        assert_eq!(join(base, "https://content-ui.battle.net/v2/en-us/phoenix/homepage"), "https://content-ui.battle.net/v2/en-us/phoenix/homepage");
+        assert_eq!(join(base, "/v2/en-us/phoenix/homepage"), "https://content-ui.battle.net/v2/en-us/phoenix/homepage");
+        assert_eq!(join(base, "sibling"), "https://content-ui.battle.net/en-us/phoenix/sibling");
     }
 }
