@@ -23,7 +23,7 @@ approved or endorsed by Blizzard Entertainment**.
   you choose it, after a warning.
 - **It never cheats, never automates play, and never changes a running game.**
 - **No part of it is approved by Blizzard.** With the services on, **your
-  account could be suspended or closed for using it.** With them off, less of
+  account could be suspended or banned for using it.** With them off, less of
   it reaches Blizzard, but it is still an unofficial program. See
   [The honest part](#the-honest-part).
 
