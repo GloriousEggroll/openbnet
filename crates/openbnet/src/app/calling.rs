@@ -85,6 +85,9 @@ pub struct Calling {
     talking: bool,
     /// What the desktop says of the keys.
     pub keys: Keys,
+    /// The shortcuts whose question the user closed without an answer: not
+    /// asked again whenever they join, only from the settings.
+    unanswered: Vec<shortcuts::Wanted>,
     /// Those the user muted for themselves in this voice.
     pub unheard: BTreeSet<u64>,
     /// Who the voice service says is there.
@@ -418,7 +421,9 @@ impl App {
             && self.settings.client.online_services
             && self.voice.listening.is_none()
             && (page_shown || self.calling.current.is_some());
-        now.then(|| shortcuts::wanted(settings)).filter(|wanted| !wanted.is_empty())
+        now.then(|| shortcuts::wanted(settings)).filter(|wanted| {
+            !wanted.is_empty() && (page_shown || *wanted != self.calling.unanswered)
+        })
     }
 
     fn keys_told(&mut self, event: shortcuts::Event) -> Task<Message> {
@@ -447,6 +452,10 @@ impl App {
             shortcuts::Event::Up(_) => return Task::none(),
             shortcuts::Event::Asked => Keys::Asked,
             shortcuts::Event::Refused => Keys::Refused,
+            shortcuts::Event::Unanswered => {
+                self.calling.unanswered = shortcuts::wanted(&self.settings.voice);
+                Keys::Refused
+            }
             shortcuts::Event::Unknown => Keys::Unknown,
             shortcuts::Event::Given(keys, desk) => {
                 // Turned off, perhaps while held: ends below.

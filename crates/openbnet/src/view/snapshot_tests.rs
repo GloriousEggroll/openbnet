@@ -3546,6 +3546,14 @@ fn voice_chat_snapshots() {
     let press = |app: &mut App, key: Named| {
         let _ = app.update(Message::Call(Event::Pressed(Key::Named(key), Modifiers::empty())));
     };
+    // A question closed without an answer does not come back with every
+    // voice, but in the settings, and for another key.
+    tell(&mut app, Told::Unanswered);
+    assert_eq!(app.shortcuts(false), None);
+    assert!(app.shortcuts(true).is_some());
+    app.settings.voice.toggle_mute_key = Some("F10".to_owned());
+    assert!(app.shortcuts(false).is_some());
+    app.settings.voice.toggle_mute_key = Some("F9".to_owned());
     tell(&mut app, Told::Refused);
     render_voice_page(&mut app, "voice-keys-here-only");
     tell(&mut app, Told::Unknown);

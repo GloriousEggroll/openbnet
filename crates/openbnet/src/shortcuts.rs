@@ -32,8 +32,15 @@ const NO_APP: &str = "org.freedesktop.portal.Error.NotAllowed";
 /// How long the portal may take to answer. Questions to the user are not
 /// part of it.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// How often to begin again when the portal ends, and how long after.
+/// The desktops' own programs behind the portal, each by its name. When one
+/// ends the portal says nothing, and its sessions are dead.
+const BACKENDS: &str = "org.freedesktop.impl.portal.desktop";
+/// Of those, the one that never has shortcuts and comes and goes.
+const GTK: &str = "org.freedesktop.impl.portal.desktop.gtk";
+/// How often to begin again when the portal ends, counted anew once the
+/// shortcuts were there for a while, and how long after.
 const RETURNS: usize = 3;
+const A_WHILE: Duration = Duration::from_secs(60);
 const PAUSE: Duration = Duration::from_secs(2);
 /// A key held down may be told over and over, the first time after this
 /// long at most.
@@ -55,6 +62,8 @@ pub enum Event {
     Asked,
     /// It has no such portal, or refused.
     Refused,
+    /// The user closed the question without an answer.
+    Unanswered,
     /// It has one, but not for programs without an installed desktop file.
     Unknown,
     /// The shortcuts it agreed to, with how it describes their keys; empty
@@ -268,10 +277,30 @@ pub fn run(wanted: &Vec<Wanted>) -> impl iced::futures::Stream<Item = Message> +
 
 /// Why listening ended.
 enum End {
-    /// The portal's program ended; another may start.
+    /// The portal's program ended, or the desktop's behind it; another may
+    /// start.
     PortalGone,
+    /// The user closed the question.
+    Unanswered,
+    /// The desktop answered that it failed.
+    Failed,
     /// The desktop or the user wants no shortcuts, or openbnet no more.
     Closed,
+}
+
+/// Whether a call failed because nobody is there to answer it (any more).
+fn is_gone(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::MethodError(name, ..) => [
+            "org.freedesktop.DBus.Error.ServiceUnknown",
+            "org.freedesktop.DBus.Error.NameHasNoOwner",
+            "org.freedesktop.DBus.Error.NoReply",
+            "org.freedesktop.DBus.Error.Disconnected",
+        ]
+        .contains(&name.as_str()),
+        zbus::Error::InputOutput(_) => true,
+        _ => false,
+    }
 }
 
 fn listen(
@@ -297,17 +326,42 @@ fn listen(
         line.connection = Some(connection.clone());
     }
     let over = || line.lock().unwrap_or_else(PoisonError::into_inner).over;
-    for _ in 0..=RETURNS {
-        let end = serve(&connection, wanted, events);
+    // When the shortcuts last came, and how often they were asked for since.
+    let mut since: Option<Instant> = None;
+    let mut returns = 0;
+    for round in 0u32.. {
+        let mut came = None;
+        let end = serve(&connection, round, wanted, events, &mut came);
         if over() {
             return;
         }
-        match end {
-            Ok(End::PortalGone) => {
-                let _ = events.unbounded_send(Event::Asked);
-                std::thread::sleep(PAUSE);
+        if came.is_some_and(|came| came.elapsed() >= A_WHILE) {
+            returns = 0;
+        }
+        since = came.or(since);
+        // On a desktop that had them, a failure is one of starting again.
+        let again = match &end {
+            Ok(End::PortalGone) => true,
+            Ok(End::Failed) => since.is_some(),
+            Err(error) => since.is_some() && is_gone(error),
+            _ => false,
+        };
+        if again && returns < RETURNS {
+            returns += 1;
+            // Now, so that nobody stays on the air meanwhile.
+            let _ = events.unbounded_send(Event::Asked);
+            std::thread::sleep(PAUSE);
+            if over() {
+                return;
             }
-            Ok(End::Closed) => break,
+            continue;
+        }
+        match end {
+            Ok(End::Unanswered) => {
+                let _ = events.unbounded_send(Event::Unanswered);
+                return;
+            }
+            Ok(_) => break,
             Err(zbus::Error::MethodError(name, ..)) if name.as_str() == NO_APP => {
                 eprintln!("openbnet: keys in other windows need its desktop file installed");
                 let _ = events.unbounded_send(Event::Unknown);
@@ -334,36 +388,41 @@ fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(
 /// Asks for the shortcuts and passes on when they are used.
 fn serve(
     connection: &Connection,
+    round: u32,
     wanted: &[Wanted],
     events: &UnboundedSender<Event>,
+    came: &mut Option<Instant>,
 ) -> zbus::Result<End> {
     // Everything is heard from here on, so no answer is missed.
     let mut messages = MessageIterator::from(connection);
     let bus = DBusProxy::new(connection)?;
     let signals = || MatchRule::builder().msg_type(message::Type::Signal);
     bus.add_match_rule(signals().sender(PORTAL)?.build())?;
-    let owner = signals().sender("org.freedesktop.DBus")?.member("NameOwnerChanged")?;
-    bus.add_match_rule(owner.add_arg(PORTAL)?.build())?;
+    let owner = || signals().sender("org.freedesktop.DBus")?.member("NameOwnerChanged");
+    bus.add_match_rule(owner()?.add_arg(PORTAL)?.build())?;
+    bus.add_match_rule(owner()?.arg0ns(BACKENDS)?.build())?;
 
     // Who openbnet is, for programs started outside a sandbox; must come
     // before anything else. Without it the desktop makes a guess.
     let none: HashMap<&str, Value<'_>> = HashMap::new();
-    if let Err(error) = call(connection, REGISTRY, "Register", &(APP_ID, &none)) {
+    if let Err(error) = call(connection, REGISTRY, "Register", &(APP_ID, &none))
+        && round == 0
+    {
         eprintln!("openbnet: the desktop does not know openbnet by its name: {error}");
     }
     let version = call(connection, "org.freedesktop.DBus.Properties", "Get", &(SHORTCUTS, "version"))?;
     let version: OwnedValue = version.body().deserialize()?;
     let version = u32::try_from(version)?;
 
+    // Another name each time: the portal may still have the session before.
     let options = HashMap::from([
-        ("handle_token", Value::from("openbnet_session")),
-        ("session_handle_token", Value::from("openbnet")),
+        ("handle_token", Value::from(format!("openbnet_session{round}"))),
+        ("session_handle_token", Value::from(format!("openbnet{round}"))),
     ]);
     let request = call(connection, SHORTCUTS, "CreateSession", &(options,))?;
     let request: OwnedObjectPath = request.body().deserialize()?;
     let results = match answer(&mut messages, &request)? {
         Answer::Yes(results) => results,
-        Answer::No => return Ok(End::Closed),
         Answer::End(end) => return Ok(end),
     };
     // A string by mistake, says the specification, and to stay one.
@@ -384,14 +443,14 @@ fn serve(
             (id(wanted.binding), about)
         })
         .collect();
-    let options = HashMap::from([("handle_token", Value::from("openbnet_bind"))]);
+    let options = HashMap::from([("handle_token", Value::from(format!("openbnet_bind{round}")))]);
     let request = call(connection, SHORTCUTS, "BindShortcuts", &(&session, asked, "", options))?;
     let request: OwnedObjectPath = request.body().deserialize()?;
     let given = match answer(&mut messages, &request)? {
         Answer::Yes(results) => results.get("shortcuts").map(|value| keys(value)).unwrap_or_default(),
-        Answer::No => return Ok(End::Closed),
         Answer::End(end) => return Ok(end),
     };
+    *came = Some(Instant::now());
     let desk = (version >= 2)
         .then(|| Desk { connection: connection.clone(), session: session.clone() });
     let _ = events.unbounded_send(Event::Given(given, desk.clone()));
@@ -400,6 +459,9 @@ fn serve(
     for message in messages {
         let message = message?;
         if let Some(end) = ended(&message, &session) {
+            // Should the portal still have it, though it is dead.
+            let path = session.as_str();
+            let _ = connection.call_method(Some(PORTAL), path, Some(SESSION), "Close", &());
             return Ok(end);
         }
         let header = message.header();
@@ -474,7 +536,6 @@ fn keys(shortcuts: &Value<'_>) -> BTreeMap<Binding, String> {
 
 enum Answer {
     Yes(HashMap<String, OwnedValue>),
-    No,
     End(End),
 }
 
@@ -491,7 +552,11 @@ fn answer(messages: &mut MessageIterator, request: &OwnedObjectPath) -> zbus::Re
             && header.path().is_some_and(|path| *path == **request);
         if is {
             let (code, results): (u32, HashMap<String, OwnedValue>) = message.body().deserialize()?;
-            return Ok(if code == 0 { Answer::Yes(results) } else { Answer::No });
+            return Ok(match code {
+                0 => Answer::Yes(results),
+                1 => Answer::End(End::Unanswered),
+                _ => Answer::End(End::Failed),
+            });
         }
     }
     Ok(Answer::End(End::Closed))
@@ -507,7 +572,8 @@ fn ended(message: &message::Message, session: &OwnedObjectPath) -> Option<End> {
         "NameOwnerChanged" => {
             let body = message.body();
             let (name, _, new) = body.deserialize::<(&str, &str, &str)>().ok()?;
-            (name == PORTAL && new.is_empty()).then_some(End::PortalGone)
+            let backend = name.starts_with(BACKENDS) && name != GTK;
+            ((name == PORTAL || backend) && new.is_empty()).then_some(End::PortalGone)
         }
         "Closed" => {
             let is = header.interface()? == SESSION && *header.path()? == **session;
@@ -613,7 +679,7 @@ mod tests {
         bound: Arc<Mutex<Bound>>,
     }
 
-    const SESSION_PATH: &str = "/org/freedesktop/portal/desktop/session/1_1/openbnet";
+    const SESSION_PATH: &str = "/org/freedesktop/portal/desktop/session/1_1/openbnet0";
 
     async fn respond(
         connection: &zbus::Connection,
@@ -807,6 +873,33 @@ mod tests {
         thread.join().unwrap();
     }
 
+    /// The portal itself stays, and says nothing of it.
+    #[test]
+    fn a_desktop_that_ends_behind_the_portal_is_noticed() {
+        let bus = Bus::start();
+        let desktop = desktop(&bus, true);
+        let backend = |name: &str| {
+            let name = format!("{BACKENDS}.{name}");
+            let builder = connection::Builder::address(bus.1.as_str()).unwrap();
+            builder.name(name).unwrap().build().unwrap()
+        };
+        let (other, own) = (backend("gtk"), backend("example"));
+        let (mut told, guard, thread) = start(&bus);
+        assert!(matches!(next(&mut told), Event::Asked));
+        assert!(matches!(next(&mut told), Event::Given(..)));
+        desktop.signal("Activated", SESSION_PATH, "push-to-talk");
+        assert!(matches!(next(&mut told), Event::Down(Binding::PushToTalk)));
+        // The one without shortcuts may go.
+        other.close().unwrap();
+        desktop.signal("Activated", SESSION_PATH, "toggle-mute");
+        assert!(matches!(next(&mut told), Event::Down(Binding::ToggleMute)));
+        own.close().unwrap();
+        assert!(matches!(next(&mut told), Event::Asked));
+        assert!(matches!(next(&mut told), Event::Given(..)));
+        drop(guard);
+        thread.join().unwrap();
+    }
+
     #[test]
     fn a_desktop_without_the_portal_or_a_no_is_told() {
         let bus = Bus::start();
@@ -815,11 +908,11 @@ mod tests {
         assert!(matches!(next(&mut told), Event::Asked));
         assert!(matches!(next(&mut told), Event::Refused));
         thread.join().unwrap();
-        // The user says no.
+        // The user closes the question.
         let _desktop = desktop(&bus, false);
         let (mut told, _guard, thread) = start(&bus);
         assert!(matches!(next(&mut told), Event::Asked));
-        assert!(matches!(next(&mut told), Event::Refused));
+        assert!(matches!(next(&mut told), Event::Unanswered));
         thread.join().unwrap();
     }
 
@@ -832,7 +925,17 @@ mod tests {
         let line = Arc::new(Mutex::new(Line::default()));
         let guard = Guard(line.clone());
         let connect = || connection::Builder::session()?.method_timeout(PATIENCE).build();
-        let thread = std::thread::spawn(move || listen(connect, &line, &both(), &events));
+        let mut settings = VoiceSettings {
+            transmission: Transmission::PushToTalk,
+            push_to_talk_key: Some("Ctrl+V".to_owned()),
+            toggle_mute_key: Some("F9".to_owned()),
+            ..VoiceSettings::default()
+        };
+        if let Ok(key) = std::env::var("OPENBNET_TALK_KEY") {
+            settings.push_to_talk_key = Some(key);
+        }
+        let wanted = wanted(&settings);
+        let thread = std::thread::spawn(move || listen(connect, &line, &wanted, &events));
         std::thread::spawn(move || {
             let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
             drop(guard);
