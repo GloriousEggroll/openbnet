@@ -2360,13 +2360,17 @@ impl App {
 
     /// The game a friend plays, where openbnet knows it.
     pub fn game_of(&self, friend: &friends::Friend) -> Option<&'static Title> {
-        openbnet_account::title_for_title_id(friend.game?.program)
+        openbnet_account::title_for_title_id(friend.game.as_ref()?.program)
     }
 
-    /// What a friend does in their game, in the game's own words, once
-    /// those are loaded: "Main Menu".
-    pub fn doing(&self, friend: &friends::Friend) -> Option<&str> {
-        self.status_texts.text(friend.game?.rich_presence?)
+    /// What a friend does in their game, in words: "Main Menu". The
+    /// server's finished line where it told one, as the official client
+    /// shows it; else the text of the game's own list that their status
+    /// names, once that is loaded.
+    pub fn doing<'a>(&'a self, friend: &'a friends::Friend) -> Option<&'a str> {
+        let game = friend.game.as_ref()?;
+        let listed = || self.status_texts.text(game.rich_presence?);
+        game.doing.as_deref().or_else(listed)
     }
 
     /// The upright picture of a game.
@@ -11321,7 +11325,7 @@ mod notify_tests {
         let key = RichPresence { program: wow, stream: 5, id: 3 };
         let mut playing = friend("1", true, false);
         playing.activity = Some("World of Warcraft".to_owned());
-        playing.game = Some(Game { program: wow, rich_presence: Some(key) });
+        playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: None });
         let idle = friend("2", true, false);
         send(&mut app, shown(vec![playing.clone(), idle.clone()]));
         // The game shows by its icon; its name stands until the texts came.
@@ -11348,17 +11352,25 @@ mod notify_tests {
         // A text that wants values stays the game's name; so does one the
         // file lacks, and a file that did not load.
         for id in [4, 99] {
-            playing.game = Some(Game { program: wow, rich_presence: Some(RichPresence { id, ..key }) });
+            let rich_presence = Some(RichPresence { id, ..key });
+            playing.game = Some(Game { program: wow, rich_presence, doing: None });
             assert_eq!(playing.line(0, app.doing(&playing)), "World of Warcraft");
         }
+        // The server's finished line goes before the list's text: it has
+        // what the game filled in.
+        let told = Some("Forever - A Place".to_owned());
+        playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: told.clone() });
+        assert_eq!(app.doing(&playing), Some("Forever - A Place"));
+        playing.game = Some(Game { program: wow, rich_presence: None, doing: told });
+        assert_eq!(playing.line(0, app.doing(&playing)), "Forever - A Place");
         send(&mut app, Message::StatusTexts { file, result: Err("expected by this test".to_owned()) });
-        playing.game = Some(Game { program: wow, rich_presence: Some(key) });
+        playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: None });
         assert_eq!(app.doing(&playing), None);
         // One who plays nothing has neither a game nor a text.
         assert_eq!((app.game_of(&idle), app.doing(&idle)), (None, None));
         // A game openbnet does not know has no icon, and still its text.
         let unknown = u32::from_be_bytes(*b"ZZZZ");
-        playing.game = Some(Game { program: unknown, rich_presence: None });
+        playing.game = Some(Game { program: unknown, rich_presence: None, doing: None });
         assert_eq!(app.game_of(&playing), None);
     }
 

@@ -69,11 +69,14 @@ login server that the official client also keeps open while it runs
 friend is online, away, busy or offline and what they play, and friend
 requests under the bell with its red number of unread ones. A friend in a
 game has the game's icon at the end of their row and, under their name,
-what they do in it where the game says so in a text of its own ("Main
-Menu"): the server names the text, and the game's list of texts comes from
-Blizzard's download server, in the language openbnet is shown in. A text
-that the game fills with values (a place, a mode) still shows as the
-game's name: where those values are is not found yet. What was seen
+what they do in it ("Character Select"), as in the official client. That
+line comes finished from the second version of the server's presence
+service, which the official client uses and which openbnet follows for
+this alone. Where the server tells none, the older way stands in: the
+friend's status names a text in the game's own list, which comes from
+Blizzard's download server in the language openbnet is shown in; a text of
+that list which the game fills with values is left out, and the game's name
+shows. What was seen
 or dismissed there is kept on this computer, as the official client keeps
 it. openbnet opens a session with the client's own game account, as the
 official client does, so friends see it online on the desktop, with the

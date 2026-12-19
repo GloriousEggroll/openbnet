@@ -890,6 +890,7 @@ fn friends_in_games_snapshots() {
         game: game.map(|(program, id)| Game {
             program,
             rich_presence: id.map(|id| RichPresence { program, stream: 5, id }),
+            doing: None,
         }),
         favorite: false,
         since: None,
@@ -897,7 +898,13 @@ fn friends_in_games_snapshots() {
         real_id: false,
         full_name: None,
     };
+    // The server's own line, which has what the game filled in.
+    let mut told = friend("Told#1000", Status::Online, Some((wow, Some(1))));
+    if let Some(game) = &mut told.game {
+        game.doing = Some("Forever - PvP - A Place".to_owned());
+    }
     let friends = vec![
+        told,
         friend("Menu#1001", Status::Online, Some((wow, Some(1)))),
         friend("Far#1002", Status::Away(Some(5)), Some((wow, Some(2)))),
         // Its text wants values, which are not known: the game's name.
@@ -911,6 +918,7 @@ fn friends_in_games_snapshots() {
     let lines: Vec<String> =
         friends.iter().map(|friend| friend.line(0, app.doing(friend))).collect();
     assert_eq!(lines, [
+        "Forever - PvP - A Place",
         "Main Menu",
         "A Very Long Place Name - With More After It",
         "World of Warcraft",
@@ -920,7 +928,7 @@ fn friends_in_games_snapshots() {
         "Offline",
     ]);
     let icons: Vec<bool> = friends.iter().map(|friend| app.game_of(friend).is_some()).collect();
-    assert_eq!(icons, [true, true, true, true, false, false, false]);
+    assert_eq!(icons, [true, true, true, true, true, false, false, false]);
     // The icons of their games are among the pictures to load.
     app.friends = Some(friends);
     let wanted = app.pictures();

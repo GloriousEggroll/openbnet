@@ -60,6 +60,9 @@ pub struct Social {
     pub friends: Friends,
     pub presences: Presences,
     pub notifications: Notifications,
+    /// Whether what friends do in their games is followed: see
+    /// [`Social::follow_texts`].
+    follows_texts: bool,
 }
 
 impl Social {
@@ -78,7 +81,21 @@ impl Social {
         loaded.extend(notifications::load_whispers(rpc).unwrap_or_default());
         let mut notifications = Notifications::with_marks(marks);
         notifications.replace(loaded);
-        Ok(Social { friends, presences: Presences::new(), notifications })
+        Ok(Social { friends, presences: Presences::new(), notifications, follows_texts: false })
+    }
+
+    /// Follows what friends do in their games, in words: the second version
+    /// of the presence service has them. It wants a session, so the server
+    /// refuses this until it has said that there is one; ask again then.
+    /// Whether it is followed now.
+    pub fn follow_texts<R: Rpc>(&mut self, rpc: &mut R) -> Result<bool, Error> {
+        if !self.follows_texts {
+            let accounts: Vec<u64> =
+                self.friends.friends.iter().map(|friend| friend.account).collect();
+            presence::subscribe_texts(rpc, &accounts)?;
+            self.follows_texts = true;
+        }
+        Ok(true)
     }
 
     /// Takes in a call of the server. Whether anything shown changed.
@@ -94,8 +111,18 @@ impl Social {
                 Event::Added(added) => {
                     let accounts: Vec<u64> = added.iter().map(|friend| friend.account).collect();
                     presence::subscribe(rpc, &accounts)?;
+                    // A refusal costs only their words: the game's name
+                    // still shows.
+                    if self.follows_texts {
+                        let _ = presence::subscribe_texts(rpc, &accounts);
+                    }
                 }
-                Event::Removed(accounts) => presence::unsubscribe(rpc, accounts)?,
+                Event::Removed(accounts) => {
+                    presence::unsubscribe(rpc, accounts)?;
+                    if self.follows_texts {
+                        let _ = presence::unsubscribe_texts(rpc, accounts);
+                    }
+                }
                 _ => {}
             }
             self.friends.apply(&event);
@@ -172,6 +199,24 @@ mod tests {
         assert_eq!(crate::proto::number(handle, 2), Some(u64::from(APP)));
         assert_eq!(crate::proto::number(handle, 3), Some(1), "the region");
         assert!(!open_session(&mut FakeServer::default(), &[(wow, 5)]).unwrap());
+    }
+
+    #[test]
+    fn what_friends_do_is_followed_once_the_server_allows_it() {
+        let friends = Writer::new().message(1, friend(7, "Pat#1")).message(1, friend(8, "Lee#2"));
+        let mut server = FakeServer::answering([Vec::new(), friends.finish()]);
+        let mut social = Social::start(&mut server, []).unwrap();
+        // Refused while there is no session: asked again later.
+        let before = server.asked.len();
+        server.answers.push_back(Err(Error::LoginServer("refused with code 3".to_owned())));
+        assert!(social.follow_texts(&mut server).is_err());
+        assert!(social.follow_texts(&mut server).unwrap());
+        // Once followed, it is not asked for again.
+        assert!(social.follow_texts(&mut server).unwrap());
+        let asked = &server.asked[before..];
+        assert_eq!(asked.len(), 2);
+        let request = Writer::new().packed(1, [7, 8]).finish();
+        assert!(asked.iter().all(|call| *call == (presence::SERVICE_V2, 3, request.clone())));
     }
 
     #[test]

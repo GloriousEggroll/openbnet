@@ -69,6 +69,13 @@ impl Writer {
         self.bytes(field, &message.bytes)
     }
 
+    /// Numbers of a repeated field that is packed: all of them in one.
+    pub fn packed(self, field: u32, values: impl IntoIterator<Item = u64>) -> Writer {
+        let mut packed = Vec::new();
+        values.into_iter().for_each(|value| varint(&mut packed, value));
+        self.bytes(field, &packed)
+    }
+
     pub fn finish(self) -> Vec<u8> {
         self.bytes
     }

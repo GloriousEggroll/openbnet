@@ -676,7 +676,7 @@ const GAME_ICON: f32 = 24.0;
 /// The line under a friend's name: how high it is, and about how wide one
 /// of its letters is, for cutting what does not fit beside the icon.
 const LINE_HEIGHT: f32 = 15.0;
-const LETTER_WIDTH: f32 = 5.6;
+const LETTER_WIDTH: f32 = 5.2;
 
 /// What a friend does in a game, on one line: what does not fit ends in
 /// "...", as in the official client.

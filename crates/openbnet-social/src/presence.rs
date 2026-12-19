@@ -14,9 +14,11 @@
 //!
 //! The service is the first version of Blizzard's presence service, which
 //! answers a client signed in as the launcher. The second version, the one
-//! the official client uses, wants a session; it is only asked here for the
-//! shape of what it has: see [`query_v2_shapes`]. What each field means was
-//! read from what the server sends: see the constants in [`key`].
+//! the official client uses, wants a session. It has more: among it what a
+//! game account does, in finished words ("Main Menu"), which the first has
+//! only as a key to a text. So the second is followed too, for those words
+//! alone: see [`subscribe_texts`]. What each field means was read from what
+//! the server sends: see the constants in [`key`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -82,6 +84,11 @@ pub mod key {
     /// Whether a game account is away (idle), and since when.
     pub const GAME_AWAY: u32 = 10;
     pub const GAME_AWAY_SINCE: u32 = 11;
+    /// What a game account is doing, in finished words, in the second
+    /// version of the service only. Seen on the live server: a text of as
+    /// many letters as the official client shows for that friend, and of
+    /// six with one space for a launcher, "In App".
+    pub const GAME_DOING: u32 = 22;
 }
 
 /// The kind of entity of the first number of an account's entity id, and
@@ -151,12 +158,15 @@ pub struct RichPresence {
 }
 
 /// A game a friend plays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Game {
     /// The program, such as `WoW`: see [`program_code`], and
     /// `openbnet_account::title_for_title_id` for its name.
     pub program: u32,
     pub rich_presence: Option<RichPresence>,
+    /// What they do in it, in the server's finished words, where the second
+    /// version of the service told them: see [`subscribe_texts`].
+    pub doing: Option<String>,
 }
 
 /// A friend's presence.
@@ -340,6 +350,9 @@ pub struct Presences {
     game_accounts: HashMap<EntityId, GameAccountFields>,
     subscribed_game_accounts: HashSet<EntityId>,
     game_fields: BTreeMap<(u32, u32, u32), GameField>,
+    /// What game accounts do, in words, by their program and number: from
+    /// the second version of the service.
+    doing: HashMap<(u32, u64), String>,
 }
 
 /// How a field of game accounts is used, without what it holds: for finding
@@ -391,21 +404,20 @@ fn inner_shape(message: &[u8]) -> Vec<(u32, Option<(usize, usize)>)> {
     fields.iter().map(|(field, _)| (*field, text(*field).map(text_size))).collect()
 }
 
-/// The shape of a field: its key is field 1 and its value field 2, in both
-/// versions of the service. `text` and `message` are where a variant of the
-/// version has its text and its message.
-fn shape(field: &[u8], text: u32, message: Option<u32>) -> Option<FieldShape> {
+/// The shape of a field of the second version of the service: its key is
+/// field 1 and its value field 2, a variant with its text in field 4 and a
+/// blob, which may be a message, in field 5.
+fn shape(field: &[u8]) -> Option<FieldShape> {
     let key = proto::bytes(field, 1)?;
     let value = proto::bytes(field, 2).unwrap_or_default();
     let kinds = proto::fields(value).unwrap_or_default();
-    let inner = message.and_then(|message| proto::bytes(value, message));
     Some(FieldShape {
         program: proto::number(key, 1).unwrap_or(0) as u32,
         group: proto::number(key, 2).unwrap_or(0) as u32,
         field: proto::number(key, 3).unwrap_or(0) as u32,
         kinds: kinds.iter().map(|(kind, _)| *kind).collect(),
-        text: proto::string(value, text).map(text_size),
-        inner: inner.map(inner_shape).unwrap_or_default(),
+        text: proto::string(value, 4).map(text_size),
+        inner: proto::bytes(value, 5).map(inner_shape).unwrap_or_default(),
     })
 }
 
@@ -413,29 +425,97 @@ fn write_key((program, group, field): (u32, u32, u32)) -> Writer {
     Writer::new().number(1, program.into()).number(2, group.into()).number(3, field.into())
 }
 
-/// Asks for these fields of `entity`, by program, group and number, and
-/// tells the shape of those the server has. Reads only; nothing is
-/// subscribed to.
-pub fn query_shapes(
-    rpc: &mut impl Rpc,
-    entity: EntityId,
-    keys: &[(u32, u32, u32)],
-) -> Result<Vec<FieldShape>, Error> {
-    let request = keys
-        .iter()
-        .fold(Writer::new().message(1, entity.write()), |request, key| {
-            request.message(2, write_key(*key))
-        });
-    let answer = rpc.call(SERVICE, method::QUERY, &request.finish())?;
-    let fields = proto::all_bytes(&answer, 2).into_iter();
-    Ok(fields.filter_map(|field| shape(field, 5, Some(7))).collect())
-}
-
 /// `bnet.protocol.presence.v2.client.PresenceService`: the second version,
 /// which the official client uses.
 pub const SERVICE_V2: u32 = proto::service("bnet.protocol.presence.v2.client.PresenceService");
-/// Its `Query`.
+/// `bnet.protocol.presence.v2.client.PresenceListener`: where it sends
+/// fields, those of now first and then every change.
+pub const LISTENER_V2: u32 = proto::service("bnet.protocol.presence.v2.client.PresenceListener");
+/// Methods of [`SERVICE_V2`].
+const BATCH_SUBSCRIBE_V2: u32 = 3;
+const BATCH_UNSUBSCRIBE_V2: u32 = 4;
 const QUERY_V2: u32 = 5;
+/// The call of [`LISTENER_V2`] with fields.
+const ON_STATE_UPDATED_V2: u32 = 1;
+/// How many accounts one of its requests may name: its description says so.
+const BATCH_V2: usize = 250;
+/// Longer is no status: the official client shows one short line.
+const DOING_LIMIT: usize = 160;
+
+/// What the second version said of one game account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Doing {
+    account: u64,
+    program: u32,
+    game_account: u64,
+    /// `None`: it no longer says.
+    text: Option<String>,
+}
+
+/// A status as it is shown: on one line, without what cannot be shown, and
+/// not without end. `None` for one that says nothing.
+fn shown_text(text: &str) -> Option<String> {
+    let plain: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(DOING_LIMIT)
+        .collect();
+    let plain = plain.trim();
+    (!plain.is_empty()).then(|| plain.to_owned())
+}
+
+/// What a call of the second version's listener says game accounts do:
+/// `None` if it is not one.
+fn read_doing(call: &ServerCall) -> Option<Vec<Doing>> {
+    if call.service != LISTENER_V2 || call.method & 0x3fff_ffff != ON_STATE_UPDATED_V2 {
+        return None;
+    }
+    let mut found = Vec::new();
+    for state in proto::all_bytes(&call.body, 2) {
+        // A state without a game account is the account's own.
+        let Some(game) = proto::bytes(state, 2) else { continue };
+        let (Some(account), Some(game_account), Some(program)) =
+            (proto::number(state, 1), proto::number(game, 1), proto::number(game, 2))
+        else {
+            continue;
+        };
+        for field in proto::all_bytes(state, 3) {
+            let key = proto::bytes(field, 1).unwrap_or_default();
+            let number = |field| proto::number(key, field).unwrap_or(0);
+            let wanted = (u64::from(key::BATTLE_NET), u64::from(key::GAME_ACCOUNT));
+            if (number(1), number(2)) != wanted || number(3) != u64::from(key::GAME_DOING) {
+                continue;
+            }
+            let deleted = proto::number(field, 3) == Some(1);
+            let value = proto::bytes(field, 2).unwrap_or_default();
+            // The second version's variant has its text in field 4.
+            let text = proto::string(value, 4).filter(|_| !deleted).and_then(shown_text);
+            found.push(Doing { account, program: program as u32, game_account, text });
+        }
+    }
+    Some(found)
+}
+
+/// Follows what the game accounts of these accounts do, in words, through
+/// the second version of the service. Their fields come next, as calls
+/// from the server, for [`Presences::apply`]. The server refuses it to a
+/// client without a session.
+pub fn subscribe_texts(rpc: &mut impl Rpc, accounts: &[u64]) -> Result<(), Error> {
+    for batch in accounts.chunks(BATCH_V2) {
+        let request = Writer::new().packed(1, batch.iter().copied()).finish();
+        rpc.call(SERVICE_V2, BATCH_SUBSCRIBE_V2, &request)?;
+    }
+    Ok(())
+}
+
+/// Stops following them: a friend removed.
+pub fn unsubscribe_texts(rpc: &mut impl Rpc, accounts: &[u64]) -> Result<(), Error> {
+    for batch in accounts.chunks(BATCH_V2) {
+        let request = Writer::new().packed(1, batch.iter().copied()).finish();
+        rpc.call(SERVICE_V2, BATCH_UNSUBSCRIBE_V2, &request)?;
+    }
+    Ok(())
+}
 /// With the fields of all the account's game accounts.
 const ALL_GAME_ACCOUNTS: u64 = 2;
 
@@ -458,9 +538,7 @@ pub fn query_v2_shapes(
         let fields = proto::all_bytes(state, 3).into_iter();
         StateShape {
             program: game.and_then(|game| proto::number(game, 2)).map(|program| program as u32),
-            // The second version's variant has its text in field 4, and no
-            // message.
-            fields: fields.filter_map(|field| shape(field, 4, None)).collect(),
+            fields: fields.filter_map(shape).collect(),
         }
     });
     Ok(states.collect())
@@ -473,6 +551,9 @@ impl Presences {
 
     /// Takes in a call from the server: `None` if it is not about presence.
     pub fn apply(&mut self, call: &ServerCall) -> Option<Changed> {
+        if let Some(states) = read_doing(call) {
+            return Some(self.apply_doing(states));
+        }
         let mut changed = Changed::default();
         for state in read_states(call)? {
             let kind = state.entity.high >> 56;
@@ -513,6 +594,49 @@ impl Presences {
             }
         }
         Some(changed)
+    }
+
+    /// Takes in what the second version of the service told of game
+    /// accounts: what each does, in words, or that it no longer says.
+    fn apply_doing(&mut self, states: Vec<Doing>) -> Changed {
+        let mut changed = Changed::default();
+        for state in states {
+            let key = (state.program, state.game_account);
+            let was = match &state.text {
+                Some(text) => self.doing.insert(key, text.clone()),
+                None => self.doing.remove(&key),
+            };
+            if was != state.text {
+                push_new(&mut changed.accounts, state.account);
+            }
+        }
+        changed
+    }
+
+    /// How many of the game accounts that say what they do in words are
+    /// ones of a friend in a game: those show.
+    pub fn doing_shown(&self) -> usize {
+        let playing = self.playing();
+        let shown = |(program, number): &(u32, u64)| {
+            playing.iter().any(|(_, game, of)| of == program && game.low == *number)
+        };
+        self.doing.keys().filter(|key| shown(key)).count()
+    }
+
+    /// How many game accounts say what they do in words, and how long each
+    /// text is, with its spaces: for seeing that they come. Not what they
+    /// say, nor whose they are.
+    pub fn doing_shapes(&self) -> Vec<(u32, usize, usize)> {
+        let mut shapes: Vec<(u32, usize, usize)> = self
+            .doing
+            .iter()
+            .map(|((program, _), text)| {
+                let (length, spaces) = text_size(text);
+                (*program, length, spaces)
+            })
+            .collect();
+        shapes.sort_unstable();
+        shapes
     }
 
     /// How the fields of game accounts are used, by program, group and
@@ -597,6 +721,7 @@ impl Presences {
             .map(|entry| Game {
                 program: program(entry),
                 rich_presence: entry.1.and_then(|fields| fields.rich_presence),
+                doing: self.doing.get(&(program(entry), entry.0.low)).cloned(),
             })
             .collect();
         let mobile = online.iter().all(|entry| program(entry) == MOBILE_APP);
@@ -863,7 +988,7 @@ mod tests {
             ])]))
             .unwrap();
         assert_eq!(changed, Changed { accounts: vec![FRIEND], new_game_accounts: vec![] });
-        let game = presences.get(FRIEND).unwrap().games[0];
+        let game = presences.get(FRIEND).unwrap().games[0].clone();
         let expected = RichPresence { program: fourcc(b"WoW"), stream: 5, id: 12 };
         assert_eq!(game.rich_presence, Some(expected));
     }
@@ -891,34 +1016,6 @@ mod tests {
     }
 
     #[test]
-    fn asking_for_fields_by_key_tells_their_shape_and_not_what_they_hold() {
-        let wow = game_account(b"WoW", 7);
-        let field = |number: u32, value: Writer| {
-            let key = write_key((key::BATTLE_NET, 2, number));
-            Writer::new().message(1, key).message(2, value)
-        };
-        let rich = Writer::new().fixed32(1, 1).fixed32(2, 2).number(3, 3).bytes(4, b"two words");
-        let answer = Writer::new()
-            .message(2, field(18, Writer::new().bytes(5, b"A place - Realm")))
-            .message(2, field(8, Writer::new().message(7, rich)));
-        let mut server = FakeServer::answering([answer.finish()]);
-        let keys = [(key::BATTLE_NET, 2, 8), (key::BATTLE_NET, 2, 18)];
-        let shapes = query_shapes(&mut server, wow, &keys).unwrap();
-        assert_eq!(shapes[0].field, 18);
-        assert_eq!((shapes[0].kinds.as_slice(), shapes[0].text), ([5].as_slice(), Some((15, 3))));
-        assert_eq!(shapes[1].kinds, [7]);
-        let inner = [(1, None), (2, None), (3, None), (4, Some((9, 1)))];
-        assert_eq!(shapes[1].inner, inner);
-        // The entity, then each key.
-        let (service, method, body) = &server.asked[0];
-        assert_eq!((*service, *method), (SERVICE, method::QUERY));
-        let expected = keys
-            .iter()
-            .fold(Writer::new().message(1, wow.write()), |all, key| all.message(2, write_key(*key)));
-        assert_eq!(*body, expected.finish());
-    }
-
-    #[test]
     fn the_second_service_is_asked_for_an_account_with_all_its_game_accounts() {
         assert_eq!(SERVICE_V2, proto::service("bnet.protocol.presence.v2.client.PresenceService"));
         let field = |title: u32, number: u32, value: Writer| {
@@ -941,6 +1038,74 @@ mod tests {
         let (service, method, body) = &server.asked[0];
         assert_eq!((*service, *method), (SERVICE_V2, 5));
         assert_eq!(*body, Writer::new().number(1, FRIEND).number(2, 2).finish());
+    }
+
+    /// A call of the second version's listener: what a game account does.
+    fn doing(account: u64, game: EntityId, field: u32, value: Option<&str>) -> ServerCall {
+        let key = write_key((key::BATTLE_NET, key::GAME_ACCOUNT, field));
+        let mut written = Writer::new().message(1, key);
+        written = match value {
+            Some(text) => written.message(2, Writer::new().bytes(4, text.as_bytes())),
+            None => written.number(3, 1),
+        };
+        let handle = Writer::new().number(1, game.low).number(2, game.high & 0xffff_ffff);
+        let state = Writer::new().number(1, account).message(2, handle).message(3, written);
+        let body = Writer::new().number(1, 9).message(2, state);
+        ServerCall { service: LISTENER_V2, method: ON_STATE_UPDATED_V2, body: body.finish() }
+    }
+
+    #[test]
+    fn what_a_friend_does_in_a_game_comes_in_words_from_the_second_service() {
+        let mut presences = Presences::new();
+        let (wow, launcher) = (game_account(b"WoW", 7), game_account(b"App", 8));
+        presences.apply(&friend(vec![online(1, wow), online(2, launcher)]));
+        assert_eq!(presences.get(FRIEND).unwrap().games[0].doing, None);
+
+        let changed = presences.apply(&doing(FRIEND, wow, key::GAME_DOING, Some("A Place - Realm")));
+        assert_eq!(changed.unwrap().accounts, vec![FRIEND]);
+        // The launcher's words are kept and not shown: it is no game.
+        presences.apply(&doing(FRIEND, launcher, key::GAME_DOING, Some("In App")));
+        let games = presences.get(FRIEND).unwrap().games;
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].doing.as_deref(), Some("A Place - Realm"));
+        assert_eq!(presences.doing_shapes(), vec![(fourcc(b"App"), 6, 1), (fourcc(b"WoW"), 15, 3)]);
+        assert_eq!(presences.doing_shown(), 1);
+
+        // The same again changes nothing; another field is not the words.
+        let same = presences.apply(&doing(FRIEND, wow, key::GAME_DOING, Some("A Place - Realm")));
+        assert_eq!(same.unwrap().accounts, Vec::<u64>::new());
+        let other = presences.apply(&doing(FRIEND, wow, 21, Some("WoW")));
+        assert_eq!(other.unwrap().accounts, Vec::<u64>::new());
+        assert_eq!(presences.get(FRIEND).unwrap().games[0].doing.as_deref(), Some("A Place - Realm"));
+
+        // On one line, and gone when the server takes it away.
+        presences.apply(&doing(FRIEND, wow, key::GAME_DOING, Some(" Two\nLines\t ")));
+        assert_eq!(presences.get(FRIEND).unwrap().games[0].doing.as_deref(), Some("Two Lines"));
+        let gone = presences.apply(&doing(FRIEND, wow, key::GAME_DOING, None));
+        assert_eq!(gone.unwrap().accounts, vec![FRIEND]);
+        assert_eq!(presences.get(FRIEND).unwrap().games[0].doing, None);
+        // Words that say nothing are none.
+        presences.apply(&doing(FRIEND, wow, key::GAME_DOING, Some("  ")));
+        assert_eq!(presences.get(FRIEND).unwrap().games[0].doing, None);
+        // Another call of that listener is taken in and changes nothing.
+        let failure = ServerCall { service: LISTENER_V2, method: 2, body: Vec::new() };
+        assert_eq!(presences.apply(&failure), None);
+    }
+
+    #[test]
+    fn the_second_service_is_asked_for_accounts_packed_and_in_batches() {
+        assert_eq!(LISTENER_V2, proto::service("bnet.protocol.presence.v2.client.PresenceListener"));
+        let mut server = FakeServer::answering([]);
+        let accounts: Vec<u64> = (1..=251).collect();
+        subscribe_texts(&mut server, &accounts).unwrap();
+        unsubscribe_texts(&mut server, &[300, 5]).unwrap();
+        subscribe_texts(&mut server, &[]).unwrap();
+        let methods: Vec<(u32, u32)> = server.asked.iter().map(|call| (call.0, call.1)).collect();
+        assert_eq!(methods, [(SERVICE_V2, 3), (SERVICE_V2, 3), (SERVICE_V2, 4)]);
+        // One field with every number in it: 300 takes two bytes.
+        assert_eq!(server.asked[1].2, [0x0a, 2, 0xfb, 0x01]);
+        assert_eq!(server.asked[2].2, [0x0a, 3, 0xac, 0x02, 5]);
+        assert_eq!(server.asked[0].2.len(), 2 + 1 + 127 + 2 * 123);
     }
 
     #[test]
