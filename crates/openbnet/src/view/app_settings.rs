@@ -166,7 +166,7 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
 pub(super) fn closing<'a>(seconds: u8) -> Element<'a, Message> {
     let scrim = container(space()).width(Fill).height(Fill).style(theme::scrim);
     let stay = button(center(text(t!("Keep Open")).size(12).font(bold())))
-        .width(110)
+        .width(crate::fit::width(110.0, [t!("Keep Open")], 12.0, bold()))
         .height(28)
         .padding(0)
         .style(theme::secondary)

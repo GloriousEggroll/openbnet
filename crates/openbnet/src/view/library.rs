@@ -62,8 +62,11 @@ static GLOW: LazyLock<Handle> = LazyLock::new(|| {
 const GLOW_SIZE: (f32, f32) = (1000.0, 520.0);
 
 pub fn page(app: &App) -> Element<'_, Message> {
+    // Beside a name are its count and the mark of the chosen one.
+    let names = Collection::OWN.iter().chain(&Collection::GENERAL).map(|collection| collection.name());
+    let wide = crate::fit::width(COLUMN - 34.0, names, 11.0, bold()) + 34.0;
     let collections = container(collections(app))
-        .width(COLUMN + 18.0)
+        .width(wide + 18.0)
         .padding(Padding::ZERO.top(17).left(18).bottom(12));
     let glow = image(GLOW.clone())
         .width(GLOW_SIZE.0)

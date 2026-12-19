@@ -1939,6 +1939,13 @@ fn install_snapshots() {
     dialog.folder = "/home/someone/Games/Example Game".into();
     dialog.place = Some(Place { free: Some(652_000_000_000), holds: Holds::Nothing });
     render(&app, "install-ready");
+    app.install.as_mut().unwrap().packs.choices = vec![crate::installer::Choice {
+        pack: crate::installer::tests::pack(true),
+        had: false,
+        wanted: true,
+    }];
+    let _ = app.update(Message::PackSizes { product: "fenris", sizes: Some(vec![75_894_674_367]) });
+    render_sized(&app, "install-packs", SMALL);
     app.menu = Some(Menu::Language);
     render(&app, "install-language");
     app.menu = None;
@@ -1947,6 +1954,47 @@ fn install_snapshots() {
     let place = Place { free: Some(3_000_000_000), holds: Holds::Other };
     app.install.as_mut().unwrap().place = Some(place);
     render_sized(&app, "install-tight", SMALL);
+}
+
+/// Diablo II with its CD key.
+#[test]
+fn classic_snapshots() {
+    use crate::installer::{Facts, Holds, Place};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    with_content(&mut app, "osi", "Diablo II: Resurrected");
+    let _ = app.update(Message::SelectTitle("diablo2r"));
+    render(&app, "classic-remaster");
+    let _ = app.update(Message::SelectVersion("d2"));
+    let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+    let owned = std::mem::take(&mut library.entries);
+    render(&app, "classic-not-owned");
+    let keys = messages(&app, |ui| press(ui, "Show my keys"));
+    let page = |url: &str| url.starts_with("https://account.battle.net/games");
+    assert!(matches!(&keys[..], [Message::Follow(Target::Url(url))] if page(url)), "{keys:?}");
+    app.account.as_mut().unwrap().library.as_mut().unwrap().entries = owned;
+    render(&app, "classic-page");
+    app.menu = Some(Menu::Version);
+    render(&app, "classic-versions");
+    app.menu = None;
+    let _ = app.update(Message::Install("d2"));
+    let facts = Facts::classic(openbnet_core::classic::find("d2").unwrap());
+    let _ = app.update(Message::InstallFacts { product: "d2", result: Ok(facts) });
+    let dialog = app.install.as_mut().unwrap();
+    dialog.folder = "/home/someone/Games/Battle.net/Diablo II".into();
+    dialog.place = Some(Place { free: Some(652_000_000_000), holds: Holds::Nothing });
+    render_sized(&app, "classic-install", SMALL);
+    app.install = None;
+    let typed = "2468BC-DFGHJK".to_owned();
+    app.key_dialog = Some(crate::installer::KeyDialog { product: "d2", typed, wrong: true });
+    render_sized(&app, "classic-key", SMALL);
+    let close = messages(&app, |ui| press(ui, "Cancel"));
+    assert!(matches!(close[..], [Message::CloseKey]), "{close:?}");
+    app.key_dialog = None;
+    app.installs.insert("d2".to_owned(), present("1.14.1.68"));
+    let _ = app.update(Message::OpenGameSettings("d2"));
+    let _ = app.update(Message::UseLaunchOptions("d2", true));
+    render(&app, "classic-settings");
 }
 
 fn press(ui: &mut Simulator<'_, Message>, label: &str) {
@@ -3042,6 +3090,8 @@ fn game_settings(app: &mut App, protons: Vec<String>) {
         let known = crate::backend::GameLanguages {
             installed: Some(Languages { text: "deDE".into(), speech: "enUS".into() }),
             offered: offered.to_vec(),
+            packs: vec![(crate::installer::tests::pack(true), true)],
+            shared: product == "wow",
         };
         app.game_languages.insert(product.to_owned(), known);
     }
@@ -3065,6 +3115,26 @@ fn game_settings(app: &mut App, protons: Vec<String>) {
     app.settings.launch_options.insert("wow".to_owned(), "PROTON_ENABLE_WAYLAND=1".to_owned());
     app.settings.proton_overrides.insert("wow".to_owned(), "GE-Proton9-1".to_owned());
     render(app, "game-settings-wrong");
+    let _ = app.update(Message::Modify("fenris"));
+    render_sized(app, "modify-install", SMALL);
+    let chosen = messages(app, |ui| press(ui, "Detailed Example Textures"));
+    assert!(matches!(chosen[..], [Message::ChoosePack(0, false)]), "{chosen:?}");
+    let _ = app.update(Message::ChoosePack(0, false));
+    let _ = app.update(Message::PackSizes { product: "fenris", sizes: Some(vec![75_894_674_367]) });
+    render(app, "modify-install-changed");
+    let start = messages(app, |ui| press(ui, "Apply Changes"));
+    assert!(matches!(start[..], [Message::StartModify]), "{start:?}");
+    app.modify.as_mut().unwrap().shared = true;
+    app.menu = Some(Menu::ModifyText);
+    render_sized(app, "modify-install-shared", SMALL);
+    let _ = app.update(Message::CloseModify);
+    let _ = app.update(Message::AskRemove("fenris"));
+    render_sized(app, "remove-game", SMALL);
+    let _ = app.update(Message::DeleteFiles(true));
+    render_sized(app, "remove-game-files", SMALL);
+    let remove = messages(app, |ui| press(ui, "Delete Game"));
+    assert!(matches!(remove[..], [Message::Remove]), "{remove:?}");
+    app.remove = None;
 }
 
 /// Settings › App.

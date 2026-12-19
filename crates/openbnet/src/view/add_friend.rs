@@ -65,7 +65,7 @@ pub fn window<'a>(app: &'a App, add: &'a AddFriend) -> Element<'a, Message> {
         .on_submit(Message::AddFriendRequest);
     let ready = !add.target.trim().is_empty() && !add.sending;
     let send = button(center(text(t!("Send Request")).size(12).font(bold())))
-        .width(104)
+        .width(crate::fit::width(104.0, [t!("Send Request")], 12.0, bold()))
         .height(28)
         .padding(0)
         .style(theme::primary)
@@ -196,7 +196,7 @@ fn person<'a>(app: &'a App, add: &'a AddFriend, them: &'a Suggested) -> Element<
     };
     let sent = add.sent.contains(&them.account);
     let action = button(center(text(if sent { t!("Sent") } else { t!("Add") }).size(11).font(bold())))
-        .width(52)
+        .width(crate::fit::width(52.0, [t!("Sent"), t!("Add")], 11.0, bold()))
         .height(20)
         .padding(0)
         .style(theme::secondary)
@@ -280,7 +280,7 @@ fn confirmation<'a>(app: &'a App, add: &'a AddFriend) -> Element<'a, Message> {
     };
     let action = |label, style: fn(&iced::Theme, button::Status) -> button::Style, message| {
         button(center(text(label).size(12).font(bold())))
-            .width(76)
+            .width(crate::fit::width(76.0, [label], 12.0, bold()))
             .height(24)
             .padding(0)
             .style(style)
@@ -331,13 +331,14 @@ fn result<'a>(add: &'a AddFriend) -> Element<'a, Message> {
     let (back, line): (Color, Element<'a, Message>) = match result {
         AddFriendResult::Sent(target) => {
             let (before, after) = crate::tr::around(t!("Friend request sent to {name}!"), "name");
-            let line = row![
-                icon(Icon::Check, 12, SENT_TEXT),
-                Space::new().width(8),
-                text(before).size(11).color(SENT_TEXT),
-                text(target.as_str()).size(11).color(SENT_NAME),
-                text(after).size(11).color(SENT_TEXT),
+            let words: text::Rich<'a, (), Message> = iced::widget::rich_text![
+                iced::widget::span(before).color(SENT_TEXT),
+                iced::widget::span(target.as_str()).color(SENT_NAME),
+                iced::widget::span(after).color(SENT_TEXT),
             ]
+            .size(11);
+            let line = row![icon(Icon::Check, 12, SENT_TEXT), words]
+            .spacing(8)
             .align_y(Alignment::Center);
             (SENT_BACK, line.into())
         }
@@ -354,8 +355,7 @@ fn result<'a>(add: &'a AddFriend) -> Element<'a, Message> {
     };
     container(line)
         .width(Fill)
-        .height(28)
-        .padding([0, 14])
+        .padding([7, 14])
         .align_y(Alignment::Center)
         .style(move |_| container::Style {
             background: Some(back.into()),

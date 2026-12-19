@@ -221,7 +221,7 @@ pub fn diablo4_refused_login(exe: &Path, since: SystemTime) -> bool {
 }
 
 /// An absolute path as Windows programs under Wine see it.
-pub(crate) fn windows_path(path: &Path) -> String {
+pub fn windows_path(path: &Path) -> String {
     format!("Z:{}", path.to_string_lossy().replace('/', "\\"))
 }
 
@@ -245,6 +245,7 @@ mod tests {
             args: vec!["-launcherlogin".into()],
             proton: "GE-Proton".into(),
             game_id: "umu-wowf".into(),
+            apart: false,
             log: None,
             options: crate::options::Options::parse("A=1 %command% -windowed").unwrap(),
         };

@@ -11,7 +11,9 @@ authors.workspace = true
 openbnet-core.workspace = true
 openbnet-tact.workspace = true
 
+flate2 = "1.1"
 rustix = { version = "1", features = ["fs"] }
+sha1 = "0.11"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

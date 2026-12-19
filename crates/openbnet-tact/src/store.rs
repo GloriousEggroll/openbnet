@@ -33,6 +33,8 @@ const ENTRY: usize = 18;
 /// What precedes every object in a data file.
 const HEADER: usize = 30;
 /// Every data file starts with one header without an object for each bucket.
+/// The smallest piece worth giving back to the disk.
+const HOLE: u64 = 1 << 20;
 const PREFIX: u32 = (BUCKETS * HEADER) as u32;
 /// Of a data file. Positions have 30 bits for the offset in one.
 const ARCHIVE_SIZE: u32 = 1 << 30;
@@ -619,6 +621,9 @@ impl Store {
             work.doomed = state.doomed.clone();
         }
         let done = self.write_work(&work);
+        if done.is_ok() {
+            self.give_back(&work.released);
+        }
 
         let mut state = self.state();
         match done {
@@ -644,6 +649,33 @@ impl Store {
                 state.unsynced.extend(work.unsynced);
                 state.released.extend(work.released);
                 Err(error)
+            }
+        }
+    }
+
+    /// Lets the disk have the space that nothing names any more. It stays part
+    /// of the data files, where new objects can go. Only larger pieces: many
+    /// small holes would make the files slow. Not every disk can do this, and
+    /// nothing depends on it.
+    fn give_back(&self, released: &[Extent]) {
+        use rustix::fs::{FallocateFlags, fallocate};
+        let mut pieces: Vec<(u16, u64, u64)> = Vec::new();
+        let mut sorted = released.to_vec();
+        sorted.sort_unstable();
+        for free in sorted {
+            match pieces.last_mut() {
+                Some((archive, _, end)) if *archive == free.archive && *end == u64::from(free.offset) => {
+                    *end = free.end();
+                }
+                _ => pieces.push((free.archive, free.offset.into(), free.end())),
+            }
+        }
+        for (archive, start, end) in pieces.into_iter().filter(|(_, start, end)| end - start >= HOLE) {
+            let path = archive_path(&self.dir, archive);
+            let Ok(file) = fs::OpenOptions::new().write(true).open(path) else { continue };
+            let how = FallocateFlags::PUNCH_HOLE | FallocateFlags::KEEP_SIZE;
+            if fallocate(&file, how, start, end - start).is_err() {
+                return;
             }
         }
     }

@@ -12,9 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openbnet_core::cdn::fetch_product_config;
-use openbnet_core::install::{Install, unfinished};
-use openbnet_core::product_config::ProductConfig;
-use openbnet_core::ribbit::Ribbit;
+use openbnet_core::install::{Install, unfinished, with_packs};
+use openbnet_core::product_config::{Pack, ProductConfig};
+use openbnet_core::ribbit::{Region, Ribbit};
 use openbnet_core::transport::Transport;
 use openbnet_tact::Key;
 use openbnet_tact::blte::{self, ChunkInfo};
@@ -75,7 +75,13 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
         Some(wanted) => wanted.applied_to(&tags),
         None => tags,
     };
+    let chosen = order.packs.as_ref();
+    let tags = chosen.map_or(tags.clone(), |packs| with_packs(&tags, packs));
     let query = TagQuery::parse(&tags);
+    let declined = chosen.filter(|packs| packs.values().any(|wanted| !wanted)).map(|packs| {
+        let all = packs.keys().map(|tag| (tag.clone(), true)).collect();
+        TagQuery::parse(&with_packs(&tags, &all))
+    });
     let data = root.join(&config.data_dir);
     let objects_dir = data.join("data");
     if !config.containerless && store::is_in_use(&objects_dir) {
@@ -84,7 +90,7 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
 
     check(counters)?;
     let encoding = cdn.encoding_table(&build)?;
-    let contents = plan::contents(&cdn, &build, &encoding, &config, &query)?;
+    let contents = plan::contents(&cdn, &build, &encoding, &config, &query, declined.as_ref())?;
     drop(encoding);
     check(counters)?;
 
@@ -160,6 +166,9 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     if let Some(old) = old_build.filter(|old| *old != version.build_config) {
         let _ = remove_old_files(root, &cdn, &old, &config, &query, &contents.files);
     }
+    if let Some(all) = &declined {
+        let _ = remove_old_files(root, &cdn, &version.build_config, &config, all, &contents.files);
+    }
     if let Some(store) = &store {
         // Other products in the folder may need objects this one does not.
         let alone = installed.is_none_or(|install| install.builds.len() <= 1);
@@ -171,7 +180,32 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     fs::remove_file(&note).map_err(|error| Error::write(&note, error))
 }
 
-fn check(counters: &Counters) -> Result<(), Error> {
+/// How many bytes each of `packs` takes, the optional parts of the product
+/// that is, or is to be, in `root`.
+pub fn pack_sizes(
+    root: Option<&Path>,
+    product: &str,
+    packs: &[Pack],
+    region: Region,
+    transport: &dyn Transport,
+) -> Result<Vec<u64>, Error> {
+    let ribbit = Ribbit::new(transport, region);
+    let (version, record) = (ribbit.version(product)?, ribbit.cdn(product)?);
+    let config = fetch_product_config(&transport, &record, &version.product_config)?;
+    let cdn = Cdn::new(transport, record)?;
+    let build = cdn.build_config(&Key::parse(&version.build_config, "BuildConfig")?)?;
+    let installed = root.map(Install::detect).transpose()?.flatten();
+    let tags = installed
+        .as_ref()
+        .and_then(|install| install.build(product))
+        .filter(|build| !build.tags.is_empty())
+        .map(|build| build.tags.clone())
+        .unwrap_or_else(|| plan::tags(&config, region, &plan::locale(&config, "enUS")));
+    let download = cdn.download_manifest(&build, &cdn.encoding_table(&build)?)?;
+    Ok(plan::pack_sizes(&download, &tags, packs))
+}
+
+pub(crate) fn check(counters: &Counters) -> Result<(), Error> {
     if counters.is_stopped() { Err(Error::Stopped) } else { Ok(()) }
 }
 
@@ -632,7 +666,7 @@ fn remove_old_files(
     Ok(())
 }
 
-fn bytes(count: u64) -> String {
+pub(crate) fn bytes(count: u64) -> String {
     format!("{:.1} GB", count as f64 / 1e9)
 }
 

@@ -75,6 +75,21 @@ pub fn merged(existing: Option<&str>, row: &Row<'_>) -> String {
     lines.join("\n")
 }
 
+/// The table without the row of `product`, which has the CDN path `family`.
+pub fn without(existing: &str, product: &str, family: &str) -> String {
+    let table = Table::parse(existing).ok();
+    let others = table.iter().flat_map(Table::rows);
+    let others = others.filter(|row| {
+        let name = row.get("Product").unwrap_or_default();
+        name != product && !(name.is_empty() && row.get("CDN Path") == Some(family))
+    });
+    let cells = |row: openbnet_core::bpsv::Row<'_>| {
+        COLUMNS.map(|(name, _)| clean(row.get(name).unwrap_or_default())).join("|")
+    };
+    let lines = [header()].into_iter().chain(others.map(cells)).chain([String::new()]);
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 fn header() -> String {
     COLUMNS.map(|(name, kind)| format!("{name}!{kind}")).join("|")
 }

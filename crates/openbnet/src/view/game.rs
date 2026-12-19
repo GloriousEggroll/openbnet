@@ -19,6 +19,7 @@ use super::icons::{Icon, icon};
 use super::{
     bold, caption, menu, picture, press_message, retry, rounded_picture, semibold, tip,
 };
+use openbnet_core::classic;
 use crate::app::{self, App, Menu, Message, Page as ShownPage, WebPage};
 use crate::downloads::Kind;
 use crate::home;
@@ -167,7 +168,26 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     }
     panel = panel.push(play(app));
     panel = panel.push(status(app));
+    let is_there = matches!(app.current_install(), Some(Installed::Present { .. }));
+    let has_key = || app.has_classic(app.product()) == Some(true);
+    if classic::find(app.product()).is_some() && !is_there && !has_key() {
+        panel = panel.push(cd_key(11));
+    }
     panel.into()
+}
+
+/// Says that a game asks for a CD key, with a link to the account's.
+pub fn cd_key<'a>(size: u32) -> Element<'a, Message> {
+    let page = Target::Url(classic::KEYS_PAGE.to_owned());
+    row![
+        text(t!("You need a CD key.")).size(size).color(theme::TEXT_SOFT),
+        button(text(t!("Show my keys")).size(size))
+            .padding(0)
+            .style(theme::strong_link)
+            .on_press(Message::Follow(page)),
+    ]
+    .spacing(6)
+    .into()
 }
 
 /// What the publisher offers to those without the game. The shop's page
@@ -314,6 +334,11 @@ fn play(app: &App) -> Element<'_, Message> {
         actions.push((t!("Locate the game…"), Message::Locate));
     }
     let entry = app.downloads.get(app.product());
+    let is_there = matches!(installed, Some(Installed::Present { .. }));
+    let anew = !is_there && primary.press.is_some() && app.installer_of(app.product()).is_some();
+    if anew {
+        actions.push((t!("Download again"), Message::InstallAfresh(app.product())));
+    }
     if let Some(entry) = entry {
         let label = match entry.kind() {
             Kind::Install => t!("Cancel the installation"),
@@ -324,9 +349,16 @@ fn play(app: &App) -> Element<'_, Message> {
     if matches!(installed, Some(Installed::Present { .. })) {
         actions.push((t!("Game Settings"), Message::OpenGameSettings(app.product())));
     }
+    if app.may_modify(app.product()) {
+        actions.push((t!("Modify Install"), Message::Modify(app.product())));
+    }
+    let may_remove = app.may_remove(app.product());
+    if may_remove {
+        actions.push((t!("Remove Game…"), Message::AskRemove(app.product())));
+    }
     // Locating a game that is not installed has a link below the button.
     let has_options = !actions.is_empty()
-        && (entry.is_some() || matches!(installed, Some(Installed::Present { .. })));
+        && (entry.is_some() || anew || is_there || may_remove);
     let corners = Radius::default().left(2).right(if has_options { 0 } else { 2 });
     let start = start.style(theme::primary_part(corners));
     let hint = app.button_hint(app.product());

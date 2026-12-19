@@ -97,9 +97,10 @@ fn locale() -> &'static str {
     openbnet_core::locale::current().code
 }
 
-/// An English text in the chosen language.
+/// An English text in the chosen language. What follows a `|` in it is not
+/// shown: it tells apart what other languages have two words for.
 pub fn text(english: &'static str) -> &'static str {
-    known(english).unwrap_or(english)
+    known(english).unwrap_or_else(|| english.split('|').next().unwrap_or(english))
 }
 
 /// The same for a text from elsewhere, such as a refusal's, if it is one

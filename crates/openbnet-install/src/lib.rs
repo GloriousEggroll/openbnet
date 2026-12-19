@@ -5,6 +5,7 @@
 //! updating and continuing after a pause are the same thing: what is already
 //! there and intact is kept, the rest is downloaded.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -17,14 +18,16 @@ use openbnet_core::ribbit::Region;
 use openbnet_core::transport::Transport;
 
 mod build_info;
+pub mod classic;
 mod disk;
 mod job;
 mod plan;
 mod pool;
 mod progress;
+pub mod remove;
 
 pub use disk::free_space;
-pub use job::tidy;
+pub use job::{pack_sizes, tidy};
 pub use progress::{Progress, State};
 
 use progress::Counters;
@@ -71,6 +74,9 @@ pub struct Order {
     pub locale: String,
     /// The languages to change an existing installation to.
     pub languages: Option<openbnet_core::install::Languages>,
+    /// Tags of optional parts, and whether they are to be there. An existing
+    /// installation keeps its own without this.
+    pub packs: Option<BTreeMap<String, bool>>,
 }
 
 /// An install or update that is running in the background.
@@ -87,7 +93,10 @@ impl Job {
         thread::spawn(move || {
             // A panic must not leave a download that never ends.
             let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-                job::run(&order, &*transport, &counted)
+                match openbnet_core::classic::find(&order.product) {
+                    Some(game) => classic::run(game, &order, &*transport, &counted),
+                    None => job::run(&order, &*transport, &counted),
+                }
             }));
             counted.set(match outcome {
                 Ok(Ok(())) => State::Done,

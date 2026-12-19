@@ -82,6 +82,18 @@ const fn original(product: &'static str, label: &'static str) -> Variant {
     }
 }
 
+/// A game of old that is not on the version service (see [`crate::classic`]),
+/// listed with its remaster under its own name.
+const fn classic(product: &'static str, label: &'static str) -> Variant {
+    Variant {
+        product,
+        label,
+        home: Some("diablo2r"),
+        group: 2,
+        test: false,
+    }
+}
+
 /// Label of the variant that is simply the game.
 pub const LIVE: &str = "Live";
 
@@ -246,7 +258,12 @@ pub static TITLES: &[Title] = &[
         summary: "Remaster of Diablo II and its expansion.",
         free_to_play: false,
         library_id: "diablo2r",
-        variants: &[test_realm("osit"), live("osi")],
+        variants: &[
+            test_realm("osit"),
+            live("osi"),
+            classic("d2", "Diablo II"),
+            classic("d2lod", "Diablo II: Lord of Destruction"),
+        ],
         default: "osi",
     },
     Title {
@@ -459,11 +476,11 @@ mod tests {
             ("starcraft2", "s2t", "s2"),
             ("starcraft", "s1t", "s1"),
             ("heroes", "herot", "hero"),
-            ("diablo2r", "osit", "osi"),
         ] {
             assert_eq!(listed(id), [(test, 0), (live, 1)]);
             assert_eq!(super::title(id).unwrap().default, live);
         }
+        assert_eq!(listed("diablo2r"), [("osit", 0), ("osi", 1), ("d2", 2), ("d2lod", 2)]);
         assert_eq!(listed("warcraft3"), [("w3t", 0), ("w3-legacy-tft", 1), ("w3", 1)]);
         for title in TITLES {
             assert!(!title.default_variant().test, "{}", title.id);

@@ -7,6 +7,7 @@
 //! it keeps is the resulting session cookies, which are a credential and are
 //! stored readable by the owner only.
 
+use openbnet_core::classic::{CdKey, Classic};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -143,6 +144,9 @@ pub struct Owned {
     pub region: Option<String>,
 }
 
+/// What [`Library::skipped`] calls the list of games registered with a key.
+const CLASSIC_GAMES: &str = "classic games";
+
 /// The account's games, as of `fetched_at`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Library {
@@ -244,6 +248,15 @@ impl Library {
         self.licenses
             .iter()
             .filter(move |license| license.program == program)
+    }
+
+    /// Whether a game registered with a key fits `is_it`, going by its name.
+    /// `None` if the site did not give the list of those.
+    pub fn has_key_for(&self, is_it: impl Fn(&str) -> bool) -> Option<bool> {
+        let mut classics =
+            self.entries.iter().filter(|entry| entry.evidence == Evidence::ClassicGame);
+        let is_known = !self.skipped.iter().any(|part| part.starts_with(CLASSIC_GAMES));
+        is_known.then(|| classics.any(|entry| is_it(&entry.name)))
     }
 
     /// Whether any entry is the catalog title `title_id`.
@@ -535,6 +548,13 @@ impl Account {
     ) -> Result<HashMap<String, ShopCard>, Error> {
         let session = self.store().quiet().session()?.ok_or(Error::NotSignedIn)?;
         shop::cards(&session.cookies, ids, products)
+    }
+
+    /// The CD key that the account has for `classic`, if any. Not for
+    /// showing, logging or saving: only for the game's own files.
+    pub fn cd_key(&self, classic: &Classic) -> Result<Option<CdKey>, Error> {
+        let mut session = self.store().quiet().session()?.ok_or(Error::NotSignedIn)?;
+        site::cd_key(&UreqHttp, &mut session.cookies, classic)
     }
 
     /// A token that signs the game with program code `program` (`WoW`) in as

@@ -127,7 +127,7 @@ pub fn question(app: &App) -> Option<Element<'_, Message>> {
     let words = text(words).size(13).color(theme::TEXT).width(Fill);
     let button_of = |label: &'static str, primary: bool, yes: bool| {
         button(center(text(label).size(12).font(bold())))
-            .width(90)
+            .width(crate::fit::width(90.0, [label], 12.0, bold()))
             .height(26)
             .padding(0)
             .style(if primary { theme::primary } else { theme::secondary })

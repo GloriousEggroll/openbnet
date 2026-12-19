@@ -17,18 +17,22 @@ use iced::futures::channel::oneshot;
 use openbnet_account::{Account, GameToken, Library, Profile, ShopCard};
 use openbnet_content::{Catalog, Content, Game, Home, HomeCard, Period, Presentation};
 use openbnet_core::catalog::{TITLES, Title};
+use openbnet_core::classic::{self, CdKey, Classic};
 use openbnet_core::cdn::fetch_product_config;
-use openbnet_core::install::{Install, Languages, unfinished};
+use openbnet_core::install::{Install, Languages, has_pack, unfinished};
+use openbnet_core::product_config::Pack;
 use openbnet_core::ribbit::{Region, Ribbit};
 use openbnet_core::transport::HttpTransport;
+use openbnet_runner::login::windows_path;
 use openbnet_runner::options::Options;
-use openbnet_runner::{Umu, UmuSource};
+use openbnet_runner::prefix::{outside, registry_texts};
+use openbnet_runner::{Launch, Umu, UmuSource};
 
 use crate::events::{self, Event};
 use crate::handoff::{self, Game as Running, Handoff, Login};
 use crate::installer::{Facts, Holds, Place};
 use crate::media::{self, Key, Picture};
-use crate::model::{self, AccountError, Installed, Located, PlanError, Surface};
+use crate::model::{self, AccountError, FoundVersion, Installed, Located, PlanError, Surface};
 use crate::shelf;
 
 /// Runs `job` on the blocking pool. A job that panics becomes an error
@@ -183,8 +187,25 @@ pub fn live_version(
 }
 
 pub fn locate(dir: &Path, title: &Title, product: &str) -> Result<Located, String> {
+    if classic::find(product).is_some() {
+        return Ok(locate_classic(dir, product));
+    }
     let install = Install::locate(dir).map_err(|error| error.to_string())?;
     Ok(model::interpret_locate(install.as_ref(), title, product))
+}
+
+/// The expansion is in the game's folder, so one look finds both.
+fn locate_classic(dir: &Path, product: &str) -> Located {
+    let versions: Vec<FoundVersion> = classic::ALL
+        .iter()
+        .filter_map(|classic| {
+            Some(FoundVersion { product: classic.product, version: classic.version_in(dir)? })
+        })
+        .collect();
+    match versions.iter().find(|found| found.product == product) {
+        Some(found) => Located::Found { root: dir.to_owned(), show: found.product, versions },
+        None => Located::Nothing,
+    }
 }
 
 /// Re-reads remembered installations, so one that disappeared since the
@@ -193,6 +214,9 @@ pub fn revalidate(installs: Vec<(String, PathBuf)>) -> Vec<(String, Installed)> 
     installs
         .into_iter()
         .map(|(product, root)| {
+            if let Some(classic) = classic::find(&product) {
+                return (product, classic_state(classic, root));
+            }
             let state = match Install::detect(&root) {
                 Ok(Some(install)) => match install.build(&product) {
                     Some(build) => Installed::Present {
@@ -209,12 +233,22 @@ pub fn revalidate(installs: Vec<(String, PathBuf)>) -> Vec<(String, Installed)> 
         .collect()
 }
 
+fn classic_state(classic: &Classic, root: PathBuf) -> Installed {
+    match classic.version_in(&root) {
+        Some(version) => Installed::Present { root, version, unfinished: None },
+        None => Installed::Missing { root },
+    }
+}
+
 /// What the publisher says about installing `product`.
 pub fn install_facts(
     transport: &HttpTransport,
     product: &str,
     region: Region,
 ) -> Result<Facts, String> {
+    if let Some(classic) = classic::find(product) {
+        return Ok(Facts::classic(classic));
+    }
     let ribbit = Ribbit::new(transport.clone(), region);
     let config = ribbit.version(product).and_then(|version| {
         let cdn = ribbit.cdn(product)?;
@@ -230,6 +264,10 @@ pub struct GameLanguages {
     pub installed: Option<Languages>,
     /// Empty when the publisher could not be asked.
     pub offered: Vec<String>,
+    /// Optional parts of the game, and whether they are installed.
+    pub packs: Vec<(Pack, bool)>,
+    /// Other products are in the same folder.
+    pub shared: bool,
 }
 
 pub fn game_languages(
@@ -238,23 +276,42 @@ pub fn game_languages(
     root: &Path,
     region: Region,
 ) -> GameLanguages {
+    // Their language is that of their installer.
+    if classic::find(product).is_some() {
+        return GameLanguages::default();
+    }
     let install = Install::detect(root).ok().flatten();
     let build = install.as_ref().and_then(|install| install.build(product));
+    let (offered, packs) = install_facts(transport, product, region).map_or_else(
+        |error| {
+            eprintln!("openbnet: the languages of {product} are not known: {error}");
+            Default::default()
+        },
+        |facts| (facts.locales, facts.packs),
+    );
+    let has = |pack: &Pack| build.is_some_and(|build| has_pack(&build.tags, &pack.tags));
     GameLanguages {
         installed: build.and_then(|build| build.languages()),
-        offered: install_facts(transport, product, region).map_or_else(
-            |error| {
-                eprintln!("openbnet: the languages of {product} are not known: {error}");
-                Vec::new()
-            },
-            |facts| facts.locales,
-        ),
+        offered,
+        packs: packs
+            .into_iter()
+            .map(|pack| {
+                let has = has(&pack);
+                (pack, has)
+            })
+            .collect(),
+        shared: install.as_ref().is_some_and(|install| install.builds.len() > 1),
     }
 }
 
 /// Looks at a folder that a game may be installed to.
 pub fn look_at_place(folder: &Path, product: &str) -> Place {
+    // What is left of an earlier download is used again.
+    let classic = classic::find(product);
+    let is_download = classic.is_some() && folder.join(classic::DOWNLOAD).exists();
     let holds = match Install::detect(folder) {
+        _ if is_download => Holds::Nothing,
+        _ if classic.is_some_and(|classic| classic.version_in(folder).is_some()) => Holds::Game,
         Ok(Some(install)) if install.build(product).is_some() => Holds::Game,
         Ok(Some(_)) => Holds::Other,
         _ => {
@@ -389,6 +446,19 @@ pub struct LaunchRequest {
 /// Looks up how the installed product is started and starts it through umu.
 pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Running, LaunchError> {
     let options = Options::parse(&request.launch_options)?;
+    if let Some(classic) = classic::find(&request.product) {
+        let exe = classic::file_in(&request.root, classic::PROGRAM)
+            .filter(|_| classic.version_in(&request.root).is_some())
+            .ok_or_else(|| LaunchError::NotInstalled(request.root.clone()))?;
+        let launch = classic_launch(exe, &request, options);
+        let umu = Umu::resolve(&request.data_dir)?;
+        // In a new prefix, or after the game was moved.
+        if launch.prefix().is_none_or(|prefix| !is_registered(&prefix, &request.root)) {
+            let file = request.data_dir.join("launch/diablo2.reg");
+            umu.import_registry(&launch, &registration(&request.root), &file)?;
+        }
+        return Ok(handoff::start(&umu, launch, &request.product, &request.root, &request.data_dir, None, None)?);
+    }
     let install = Install::detect(&request.root)?
         .filter(|install| install.build(&request.product).is_some())
         .ok_or_else(|| LaunchError::NotInstalled(request.root.clone()))?;
@@ -413,12 +483,131 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
     let umu = Umu::resolve(&request.data_dir)?;
     let languages = install.build(&request.product).and_then(|build| build.languages());
     let languages = languages.as_ref();
-    Ok(handoff::start(&umu, launch, &request.product, &request.data_dir, languages, request.login)?)
+    let LaunchRequest { product, root, data_dir, login, .. } = &request;
+    Ok(handoff::start(&umu, launch, product, root, data_dir, languages, login.clone())?)
+}
+
+fn classic_launch(exe: PathBuf, request: &LaunchRequest, options: Options) -> Launch {
+    Launch {
+        exe,
+        args: Vec::new(),
+        proton: openbnet_runner::proton::proton_path(
+            request.own_proton.as_deref(),
+            request.proton.as_deref(),
+        ),
+        game_id: openbnet_runner::game_id(classic::PREFIX),
+        apart: true,
+        log: Some(model::log_path(&request.data_dir, request.title)),
+        options,
+    }
+}
+
+/// The account's CD key for a game. `None` if it has none or cannot be asked.
+pub fn account_key(account: &Account, classic: &Classic) -> Option<CdKey> {
+    account.cd_key(classic).unwrap_or_else(|error| {
+        eprintln!("openbnet: the account's CD key could not be read: {error}");
+        None
+    })
+}
+
+/// Unpacks a downloaded game into its folder, with the user's CD key.
+pub fn set_up(classic: &Classic, root: PathBuf, cd_key: &CdKey) -> Result<Installed, String> {
+    // Battle.net shows it to whoever else uses the key meanwhile.
+    const OWNER: &str = "Player";
+    openbnet_install::classic::set_up(classic, &root, cd_key.reveal(), OWNER)
+        .map_err(|error| error.to_string())?;
+    Ok(classic_state(classic, root))
+}
+
+/// Whether the prefix's registry says that the game is in `root`.
+fn is_registered(prefix: &Path, root: &Path) -> bool {
+    let root = std::fs::canonicalize(root);
+    registry_texts(prefix, classic::REGISTRY_KEY, classic::REGISTRY_VALUE)
+        .iter()
+        .filter_map(|place| std::fs::canonicalize(outside(prefix, place)?).ok())
+        .any(|place| root.as_ref().is_ok_and(|root| place == *root))
+}
+
+/// What the game's installer writes to the registry: where the game is, and
+/// to show it with Direct3D, which else a test of the graphics decides.
+fn registration(root: &Path) -> String {
+    let folder = windows_path(root).replace('\\', "\\\\");
+    let mut text = "Windows Registry Editor Version 5.00\r\n".to_owned();
+    for hive in ["HKEY_LOCAL_MACHINE\\Software\\Wow6432Node", "HKEY_CURRENT_USER\\Software"] {
+        let key = format!("{hive}\\{}", classic::REGISTRY_KEY);
+        text += &format!(
+            "\r\n[{key}]\r\n\"{}\"=\"{folder}\\\\\"\r\n\"GamePath\"=\"{folder}\\\\{}\"\r\n",
+            classic::REGISTRY_VALUE,
+            classic::PROGRAM,
+        );
+    }
+    text += &format!("\r\n[HKEY_CURRENT_USER\\Software\\{}\\VideoConfig]\r\n", classic::REGISTRY_KEY);
+    for (name, value) in
+        [("DeviceDDraw", 0), ("DirectDrawDevice0", 1), ("dwFlags", 667), ("Render", 1)]
+    {
+        text += &format!("\"{name}\"=dword:{value:08x}\r\n");
+    }
+    text + "\"DeviceName\"=\"\"\r\n"
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Starts the game in `OPENBNET_CLASSIC_DIR` the way Play does, and waits
+    /// for the end of it. `WINEPREFIX` says where, so that it can be a new one.
+    #[test]
+    #[ignore = "needs an installed game, umu and a display"]
+    fn a_classic_game_is_started() {
+        let root = PathBuf::from(std::env::var_os("OPENBNET_CLASSIC_DIR").unwrap());
+        let prefix = PathBuf::from(std::env::var_os("WINEPREFIX").unwrap());
+        let product = std::env::var("OPENBNET_CLASSIC").unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let request = LaunchRequest {
+            title: openbnet_core::catalog::title_for_product(&product).unwrap().0,
+            product,
+            region: Region::Us,
+            root: root.clone(),
+            data_dir: data.path().to_owned(),
+            own_proton: None,
+            proton: std::env::var("PROTONPATH").ok(),
+            launch_options: String::new(),
+            login: None,
+        };
+        assert!(!is_registered(&prefix, &root));
+        let running = launch(&HttpTransport::default(), request).unwrap();
+        assert!(is_registered(&prefix, &root));
+        println!("{:?}", running.wait().0);
+    }
+
+    #[test]
+    fn the_classic_games_are_found_by_their_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path();
+        let game = prefix.join("drive_c/Games/Old");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir(prefix.join("dosdevices")).unwrap();
+        std::os::unix::fs::symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
+        let registry = "[Software\\\\Wow6432Node\\\\Blizzard Entertainment\\\\Diablo II] 1\n\
+             \"InstallPath\"=\"C:\\\\Games\\\\Old\\\\\"\n";
+        std::fs::write(prefix.join("system.reg"), registry).unwrap();
+        for file in ["Diablo II.exe", "Game.exe", "d2data.mpq"] {
+            std::fs::write(game.join(file), "").unwrap();
+        }
+        assert!(is_registered(prefix, &game));
+        assert!(!is_registered(prefix, prefix));
+        let text = registration(Path::new("/games/Diablo II"));
+        assert!(text.contains("\"InstallPath\"=\"Z:\\\\games\\\\Diablo II\\\\\"\r\n"), "{text}");
+        assert!(text.contains("\"dwFlags\"=dword:0000029b\r\n"));
+        let root = game;
+        let title = openbnet_core::catalog::title("diablo2r").unwrap();
+        assert_eq!(locate(&root, title, "d2lod"), Ok(Located::Nothing));
+        assert!(matches!(locate(&root, title, "d2"), Ok(Located::Found { show: "d2", .. })));
+        let holds = |product| look_at_place(&root, product).holds;
+        assert_eq!(holds("d2"), Holds::Game);
+        std::fs::create_dir(root.join(classic::DOWNLOAD)).unwrap();
+        assert_eq!(holds("d2"), Holds::Nothing);
+    }
 
     #[test]
     fn detached_jobs_report_back_even_when_they_panic() {

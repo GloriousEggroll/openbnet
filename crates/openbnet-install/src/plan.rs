@@ -5,11 +5,13 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use openbnet_core::product_config::ProductConfig;
+use openbnet_core::install::with_packs;
+use openbnet_core::product_config::{Pack, ProductConfig};
 use openbnet_core::ribbit::Region;
 use openbnet_core::transport::Transport;
 use openbnet_tact::Key;
 use openbnet_tact::config::{BuildConfig, CdnConfig};
+use openbnet_tact::download::DownloadManifest;
 use openbnet_tact::encoding::EncodingTable;
 use openbnet_tact::fetch::Cdn;
 use openbnet_tact::index::ArchiveIndex;
@@ -45,14 +47,15 @@ pub struct Contents {
     pub files: Vec<PlainFile>,
     /// What the storage has to hold. Empty for a game without one.
     pub objects: Vec<(Key, Group)>,
-    /// All objects of the build, also those that are not installed.
+    /// All objects of the build, also those that are not installed, but not
+    /// those of packs that the user has just declined.
     pub known: HashSet<[u8; 9]>,
 }
 
 /// The tags of a new installation, in the form of `.build.info`.
 pub fn tags(config: &ProductConfig, region: Region, locale: &str) -> String {
     let mut words = config.tags.clone();
-    words.extend(config.optional_tags.iter().map(|tag| format!("{tag}?")));
+    words.extend(config.default_tags().map(|tag| format!("{tag}?")));
     words.push(format!("{}?", region.code().to_ascii_uppercase()));
     words.push(locale.to_owned());
     let words = words.join(" ");
@@ -75,6 +78,7 @@ pub fn contents<T: Transport>(
     encoding: &EncodingTable,
     config: &ProductConfig,
     query: &TagQuery,
+    declined: Option<&TagQuery>,
 ) -> Result<Contents, Error> {
     let files = plain_files(cdn, build, encoding, config, query)?;
     let mut contents = Contents { files, objects: Vec::new(), known: HashSet::new() };
@@ -94,8 +98,25 @@ pub fn contents<T: Transport>(
     let group = |priority: i8| priority.clamp(0, 2) as Group;
     download.wanted(query).for_each(|entry| add(entry.key, group(entry.priority)));
     contents.known = download.entries().iter().map(|entry| short(&entry.key)).collect();
+    for entry in declined.into_iter().flat_map(|query| download.wanted(query)) {
+        contents.known.remove(&short(&entry.key));
+    }
     contents.known.extend(contents.objects.iter().map(|(key, _)| short(key)));
     Ok(contents)
+}
+
+/// How many bytes each of `packs` adds to the installation `tags` describes.
+pub fn pack_sizes(
+    download: &DownloadManifest,
+    tags: &str,
+    packs: &[Pack],
+) -> Vec<u64> {
+    let size = |all: bool, pack: &Pack| {
+        let chosen = pack.tags.iter().map(|tag| (tag.clone(), all)).collect();
+        let query = TagQuery::parse(&with_packs(tags, &chosen));
+        download.wanted(&query).map(|entry| entry.size).sum::<u64>()
+    };
+    packs.iter().map(|pack| size(true, pack).saturating_sub(size(false, pack))).collect()
 }
 
 /// The files of `build` that `query` selects, with their places.

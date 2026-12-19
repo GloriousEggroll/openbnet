@@ -32,6 +32,7 @@ Every service you connect to sees your IP address.
 
 - Blizzard: for sign-in, friends, chats, games, the shop, news and pictures. Blizzard's privacy policy applies: https://www.blizzard.com/privacy
 - Companies that deliver Blizzard's files and pictures for it, such as Akamai.
+- The classic Diablo II games come from the same servers, partly over a connection that is not encrypted, as Blizzard offers no other. OpenBattlenet reads their CD key from your account page when it installs them, or asks you for it, and writes it, encrypted as the game expects it, into the game's own files. It is not kept anywhere else, not logged and not sent to anyone. The game itself sends it to Battle.net when you sign in there.
 - GIPHY: when you open the GIF list, search for a GIF or use /giphy, GIPHY gets your search words and language. When a chat shows a GIF, it is loaded from GIPHY. You can turn that off under Settings, Friends & Chat. GIPHY's privacy policy applies: https://giphy.com/privacy
 - umu-launcher and Proton: umu may download Proton and its other parts from their own servers when you start a game.
 

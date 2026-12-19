@@ -24,6 +24,8 @@ const WIDTH: f32 = 700.0;
 const HEIGHT: f32 = 500.0;
 /// The pages down the left side.
 const SIDE: f32 = 170.0;
+/// What an entry has around its name: padding, symbol and mark.
+const BESIDE_NAMES: f32 = 48.0;
 const LIST_SIZE: (f32, f32) = (300.0, 250.0);
 const LIST_BACK: Color = Color::from_rgb8(0x2b, 0x31, 0x40);
 /// Official: a result notification, rgba(84, 168, 0, 12%) over the page,
@@ -109,8 +111,9 @@ fn side(app: &App) -> Element<'_, Message> {
     };
     let pages = column(SettingsPage::ALL.into_iter().map(|page| entry(page).into())).spacing(2);
     let version = text(env!("CARGO_PKG_VERSION")).size(11).color(theme::TEXT_MUTED);
+    let names = SettingsPage::ALL.into_iter().map(SettingsPage::name);
     column![pages, Space::new().height(Fill), version]
-        .width(SIDE)
+        .width(crate::fit::width(SIDE - BESIDE_NAMES, names, 12.0, iced::Font::DEFAULT) + BESIDE_NAMES)
         .padding(Padding::new(10.0).bottom(14.0).left(10.0))
         .into()
 }
@@ -127,7 +130,7 @@ fn page_of(app: &App) -> Element<'_, Message> {
         SettingsPage::About => about(app),
     };
     let done = button(center(text(t!("Done")).size(12).font(bold())))
-        .width(80)
+        .width(crate::fit::width(80.0, [t!("Done")], 12.0, bold()))
         .height(28)
         .padding(0)
         .style(theme::primary)
@@ -135,7 +138,7 @@ fn page_of(app: &App) -> Element<'_, Message> {
     // Official: "Game Settings" has no such button.
     let reset = (app.settings_page != SettingsPage::GameSettings).then(|| {
         button(center(text(t!("Reset to Defaults")).size(12).font(bold())))
-            .width(134)
+            .width(crate::fit::width(134.0, [t!("Reset to Defaults")], 12.0, bold()))
             .height(28)
             .padding(0)
             .style(theme::secondary)

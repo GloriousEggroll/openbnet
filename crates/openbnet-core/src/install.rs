@@ -12,6 +12,7 @@
 //! (`tpr/<family>`) names the product family; both are used to work out what
 //! an unlabelled row holds.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -113,6 +114,26 @@ impl Languages {
             group(text, "text", &self.text)
         )
     }
+}
+
+/// Whether the tags of `.build.info` have all of `pack`, the tags of an
+/// optional part.
+pub fn has_pack(tags: &str, pack: &[String]) -> bool {
+    pack.iter().all(|tag| tags.split([' ', ':']).any(|word| plain(word) == tag))
+}
+
+/// `tags` with those in `packs` that are to be there, and without the others.
+pub fn with_packs(tags: &str, packs: &BTreeMap<String, bool>) -> String {
+    let group = |words: &str| {
+        let kept = words.split_whitespace().filter(|word| !packs.contains_key(plain(word)));
+        let mut words: Vec<String> = kept.map(str::to_owned).collect();
+        // After the platform, where the official client has them.
+        let place = words.iter().position(|word| word.ends_with('?')).unwrap_or(words.len());
+        let wanted = packs.iter().filter(|(_, wanted)| **wanted).map(|(tag, _)| format!("{tag}?"));
+        words.splice(place..place, wanted);
+        words.join(" ")
+    };
+    tags.split(':').map(group).collect::<Vec<_>>().join(":")
 }
 
 /// A word of the tags without the `?` of those that need not be known.
@@ -468,6 +489,19 @@ us|1|bbbb90b0e794a715ab3cb605fd964645|a5bee1bb8d8c1d424b443a4a22437d02|||tpr/wow
         assert_eq!(install.builds[0].product, "");
         assert_eq!(install.builds[0].version, "1.2.3");
         assert!(install.build("w3").is_none());
+    }
+
+    #[test]
+    fn packs_are_chosen_by_their_tags() {
+        let with = "Windows hires? US? enUS speech?:Windows hires? US? enUS text?";
+        let without = "Windows US? enUS speech?:Windows US? enUS text?";
+        let packs = |wanted| BTreeMap::from([("hires".to_owned(), wanted)]);
+        for tags in [with, without] {
+            assert_eq!(with_packs(tags, &packs(true)), with);
+            assert_eq!(with_packs(tags, &packs(false)), without);
+        }
+        let pack = ["hires".to_owned()];
+        assert!(has_pack(with, &pack) && !has_pack(without, &pack));
     }
 
     #[test]

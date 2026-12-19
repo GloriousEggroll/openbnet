@@ -3,6 +3,7 @@
 //! others wait for it.
 
 use openbnet_core::install::Languages;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -40,6 +41,9 @@ pub struct Saved {
     /// The languages an update changes the game to.
     #[serde(default)]
     pub languages: Option<Languages>,
+    /// Tags of optional parts, and whether the user wants them.
+    #[serde(default)]
+    pub packs: Option<BTreeMap<String, bool>>,
     pub kind: Kind,
     #[serde(default)]
     pub downloaded: u64,
@@ -61,6 +65,7 @@ impl Saved {
             root,
             locale,
             languages: None,
+            packs: None,
             kind,
             downloaded: 0,
             download_total: 0,
@@ -149,6 +154,11 @@ impl Entry {
     /// The languages this changes the game to, if it does.
     pub fn languages(&self) -> Option<&Languages> {
         self.saved.languages.as_ref()
+    }
+
+    /// Whether the official client began it, and openbnet did nothing yet.
+    pub fn is_foreign(&self) -> bool {
+        self.foreign
     }
 
     pub fn stage(&self) -> Stage {
@@ -352,6 +362,7 @@ impl Downloads {
         self.entries.retain(|entry| {
             entry.saved.kind == Kind::Install
                 || entry.saved.languages.is_some()
+                || entry.saved.packs.is_some()
                 || entry.job.is_some()
                 || !needless(&entry.saved.product)
         });
@@ -399,6 +410,7 @@ impl Downloads {
                     root: saved.root.clone(),
                     locale: saved.locale.clone(),
                     languages: saved.languages.clone(),
+                    packs: saved.packs.clone(),
                 };
                 let job = self.begin(order, transport);
                 self.entries[index].job = Some(job);

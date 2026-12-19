@@ -19,7 +19,15 @@ Early. What works today:
   installed product and version from `.build.info`.
 - Launching through umu with the executable and arguments the build's own
   product config specifies. Each version of a game has its own umu id, such as
-  `umu-fenris`, and so its own Wine prefix.
+  `umu-fenris`. All are started with `STORE=battlenet`, for which umu keeps
+  one Wine prefix, `~/Games/battlenet`. `WINEPREFIX=/some/folder %command%` in
+  a game's launch options gives it another one. Diablo II and Lord of
+  Destruction share one of their own, `~/Games/umu/umu-d2`.
+  While something already runs in the prefix, such as the official client, the
+  game is started with `PROTON_VERB=run`, as Proton would otherwise wait for
+  that to end. Both must use the same Proton version then.
+  A game counts as ended once none of its own programs run, even if others in
+  the prefix still do.
 - Resolving a build's content metadata (build config, encoding table, install
   manifest) with every object hash-verified.
 - Showing which installed games have an update (checked every half hour).
@@ -243,11 +251,32 @@ gear next to Play), with its text and spoken language, its folder, and:
   the game. Without `%command%`, everything is an argument.
 
 ```
-PROTON_ENABLE_WAYLAND=1 mangohud %command% -windowed
+PROTON_LOG=1 mangohud %command% -option
 ```
 
 Quotation marks keep words with spaces together. Unlike in Steam, no shell
 reads the line, so `~` and `$HOME` are not replaced.
+
+## Diablo II and Lord of Destruction
+
+The version menu of Diablo II: Resurrected also has the two classic games,
+which the official client does not offer. They can only be installed if your
+account has a CD key for them: Resurrected alone is not enough. Install
+downloads the game in one of its nine languages (German, English US and EU,
+Spanish, French, Italian, Korean, Polish, Traditional Chinese) and then does
+what Blizzard's installer would do, without starting it. The CD key is read
+from your account at that moment; if that fails, you are asked for it. It is
+written only
+into the game's own files, encrypted as the game expects it. Whether it is
+valid only shows when you sign in to Battle.net in the game.
+
+Lord of Destruction is installed into the folder of Diablo II, which it needs,
+and starts out with the same language. The download is deleted once the game
+is installed.
+
+They have no updates here and no sign-in: `Diablo II.exe` starts as it is.
+Before the first start, the game's folder is written to the registry of its
+Wine prefix, as Blizzard's installer does. A copy that you already have can be added with "Locate the game".
 
 ## Finding your way
 
@@ -272,6 +301,20 @@ reads the line, so `~` and `$HOME` are not replaced.
   A click on a game asks the shop whether you have it now.
   After a visit to the shop, openbnet looks at your account again, and once
   more a minute or two later, so that what you bought shows.
+- **Modify Install** in the gear beside Play, and in Settings → Game Settings,
+  changes an installed game's languages and optional parts, as the official
+  client does. Which parts there are is the publisher's list: today the
+  high-resolution assets of Diablo IV and the high-resolution textures of World
+  of Warcraft Classic. The dialog says how much is downloaded or freed. What is
+  no longer wanted is deleted, and its space goes back to the disk, unless
+  other versions of the game are in the same folder. Install offers the same
+  parts.
+- **Remove Game…** in the same places takes a game off the list of installed
+  games. Its files stay unless you tick "Also delete the game's files". Then
+  openbnet deletes what the publisher's own list for uninstalling names, inside
+  the game's folder only. What else is there, such as replays, stays, and so
+  does the Wine prefix. For World of Warcraft the list has its settings (`WTF`). Versions that share a folder leave each other
+  alone; Diablo II and Lord of Destruction are deleted together.
 - **Favorites** are the icons below the tabs. The bar starts out with your
   games and is yours from then on: "+" adds one, a right click removes one,
   and icons can be dragged into another order.

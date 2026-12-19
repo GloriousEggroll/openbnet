@@ -114,10 +114,12 @@ pub fn client(app: &App) -> Element<'_, Message> {
     let body = stack![body, corner];
     let body = crate::tour::spotlight(body, app.tour.map(|shown| (shown, tour::card(shown))));
 
-    let dialog = app
-        .settings_open
-        .then(|| settings::dialog(app));
+    // Also from the settings, which stay open below them.
+    let dialog = app.modify.as_ref().map(|dialog| install::modify_dialog(app, dialog));
+    let dialog = dialog.or_else(|| Some(install::remove_dialog(app, app.remove.as_ref()?)));
+    let dialog = dialog.or_else(|| app.settings_open.then(|| settings::dialog(app)));
     let dialog = dialog.or_else(|| Some(install::dialog(app, app.install.as_ref()?)));
+    let dialog = dialog.or_else(|| Some(install::key_dialog(app, app.key_dialog.as_ref()?)));
     let dialog = dialog.or_else(|| Some(game::phone(app, app.phone()?)));
     // Over the friends list, wherever it is.
     let dialog = dialog.or_else(|| {

@@ -3222,11 +3222,13 @@ dependencies = [
 name = "openbnet-install"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "openbnet-core",
  "openbnet-tact",
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -3251,6 +3253,7 @@ name = "openbnet-runner"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "rustix 1.1.6",
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
@@ -3272,6 +3275,7 @@ dependencies = [
  "hex",
  "md-5",
  "openbnet-core",
+ "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",
 ]

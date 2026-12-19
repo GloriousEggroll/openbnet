@@ -11,6 +11,8 @@ use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, layout, mouse, o
 use iced::keyboard::{self, key};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Theme, Vector, touch, window};
 
+use crate::fit::Lacking;
+
 /// Space between the control and its menu, and between the menu and the
 /// window's edge.
 const GAP: f32 = 4.0;
@@ -319,7 +321,17 @@ impl<Message: Clone> Overlay<Message, Theme, iced::Renderer> for Menu<'_, '_, Me
             _ => room(self.anchor, bounds),
         };
         let limits = layout::Limits::new(Size::new(width, 0.0), Size::new(width, height));
-        let node = self.menu.as_widget_mut().layout(self.tree, renderer, &limits);
+        let mut node = self.menu.as_widget_mut().layout(self.tree, renderer, &limits);
+        if !matches!(self.width, Width::Anchor | Width::Beside(_)) && Lacking::is_needed() {
+            let mut lacking = Lacking::default();
+            let menu = self.menu.as_widget_mut();
+            menu.operate(self.tree, Layout::new(&node), renderer, &mut lacking);
+            let wider = lacking.wider(width).min(bounds.width - 2.0 * GAP);
+            if wider > width {
+                let limits = layout::Limits::new(Size::new(wider, 0.0), Size::new(wider, height));
+                node = menu.layout(self.tree, renderer, &limits);
+            }
+        }
         let position = place(self.anchor, node.size(), bounds, self.width);
         node.move_to(position)
     }

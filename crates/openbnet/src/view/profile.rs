@@ -143,7 +143,7 @@ pub fn sent_requests<'a>(app: &'a App, sent: &'a SentRequests) -> Element<'a, Me
                     line.push_str(&format!(" {}", t!("from {name}", name = from)));
                 }
                 let cancel = button(center(text(t!("Cancel")).size(11).font(bold())))
-                    .width(62)
+                    .width(crate::fit::width(62.0, [t!("Cancel")], 11.0, bold()))
                     .height(20)
                     .padding(0)
                     .style(theme::social_button)
@@ -254,7 +254,7 @@ pub fn window<'a>(app: &'a App, profile: &'a ProfileWindow) -> Element<'a, Messa
     let banner = stack![svg(glow()).width(Fill).height(BANNER), head];
 
     let about = section(
-        t!("ABOUT"),
+        t!("ABOUT|person"),
         None,
         text(t!("No information to show")).size(12).color(theme::TEXT_SOFT).into(),
     );
@@ -325,7 +325,7 @@ fn mutual<'a>(app: &'a App, profile: &'a ProfileWindow, friend: &'a Friend) -> E
 fn actions<'a>(app: &App, profile: &ProfileWindow, friend: &Friend) -> Element<'a, Message> {
     let id = friend.id.clone();
     let chat = button(center(text(t!("Start Chat")).size(11).font(bold())))
-        .width(80)
+        .width(crate::fit::width(80.0, [t!("Start Chat")], 11.0, bold()))
         .height(20)
         .padding(0)
         .style(theme::secondary)
@@ -478,7 +478,7 @@ fn person<'a>(
         let sent = of.sent.contains(&account);
         let label = if sent { t!("Sent") } else { t!("Add") };
         button(center(text(label).size(11).font(bold())))
-            .width(52)
+            .width(crate::fit::width(52.0, [t!("Sent"), t!("Add")], 11.0, bold()))
             .height(20)
             .padding(0)
             .style(theme::secondary)

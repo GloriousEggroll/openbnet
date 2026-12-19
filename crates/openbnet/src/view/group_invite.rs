@@ -6,7 +6,7 @@
 //! own.
 
 use iced::widget::{Space, button, center, column, container, row, svg, text};
-use iced::{Alignment, Color, Element, Fill, Padding};
+use iced::{Alignment, Color, Element, Fill, Padding, Shrink};
 
 use super::bold;
 use super::group::frame;
@@ -164,11 +164,13 @@ pub(super) fn dialog(app: &App, invitation: u64) -> Option<Element<'_, Message>>
     // Official: an `hr` between the group and what it is about.
     let about = column![super::group::rule(), description, led_by].spacing(10);
     let accept = button(center(text(t!("Accept")).size(13).font(bold())))
+        .width(Shrink)
         .height(32)
         .padding([0, 26])
         .style(theme::primary)
         .on_press(Message::AnswerGroupInvite { invitation, accept: true });
     let decline = button(center(text(t!("Decline")).size(13).font(bold())))
+        .width(Shrink)
         .height(32)
         .padding([0, 26])
         .style(theme::social_button)

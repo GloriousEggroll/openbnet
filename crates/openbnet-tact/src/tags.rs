@@ -15,6 +15,9 @@
 //! Tags of the kind [`EXTRA`] are different: they mark what is left out
 //! unless asked for, such as high resolution textures, and asking for them
 //! does not limit the rest.
+//!
+//! Diablo IV does the same in another way: everything is marked [`FULL`], and
+//! [`REDUCED`] is what an installation without those textures has.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -24,6 +27,10 @@ use crate::install::Tag;
 /// The kind of tags for optional extras. That the official client leaves
 /// them out was seen in an installation of World of Warcraft.
 pub const EXTRA: u16 = 0x4000;
+
+pub const FULL: &str = "hires";
+/// Stands for [`FULL`] in an installation that does not name either.
+pub const REDUCED: &str = "lowres";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TagQuery {
@@ -86,6 +93,13 @@ impl TagQuery {
             }
             let extras = kinds.entry(EXTRA).or_insert_with(|| vec![0; length]);
             combine(extras, &marked, |a, b| a | !b);
+
+            if let Some(full) = tags.iter().find(|tag| tag.name == FULL)
+                && let Some(reduced) = tags.iter().find(|tag| tag.name == REDUCED)
+                && full.kind == reduced.kind
+            {
+                kinds.entry(full.kind).or_insert_with(|| reduced.bits().to_vec());
+            }
 
             let mut all = vec![0xff; length];
             for kind in kinds.values() {

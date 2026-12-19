@@ -26,6 +26,12 @@ pub trait Transport: Send + Sync {
     fn get_page(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
         self.get(url, limit)
     }
+
+    /// Like [`Transport::get`], with a cookie that the file's server asks
+    /// for. A transport without cookies fetches it plainly.
+    fn get_with_cookie(&self, url: &str, _cookie: &str, limit: u64) -> Result<Vec<u8>> {
+        self.get(url, limit)
+    }
 }
 
 /// The position after the last byte of a range.
@@ -57,6 +63,10 @@ impl<T: Transport + ?Sized> Transport for &T {
     fn get_page(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
         (**self).get_page(url, limit)
     }
+
+    fn get_with_cookie(&self, url: &str, cookie: &str, limit: u64) -> Result<Vec<u8>> {
+        (**self).get_with_cookie(url, cookie, limit)
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for Arc<T> {
@@ -70,6 +80,10 @@ impl<T: Transport + ?Sized> Transport for Arc<T> {
 
     fn get_page(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
         (**self).get_page(url, limit)
+    }
+
+    fn get_with_cookie(&self, url: &str, cookie: &str, limit: u64) -> Result<Vec<u8>> {
+        (**self).get_with_cookie(url, cookie, limit)
     }
 }
 
@@ -180,6 +194,19 @@ impl Transport for HttpTransport {
                 .map_err(|error| failed(&at, error.to_string()));
         }
         Err(failed(url, "sent elsewhere too often".to_owned()))
+    }
+
+    fn get_with_cookie(&self, url: &str, cookie: &str, limit: u64) -> Result<Vec<u8>> {
+        let failed = |message: String| Error::Http { url: url.to_owned(), message };
+        // A redirect could take the cookie elsewhere.
+        let request = self.agent.get(url).header("Cookie", cookie);
+        let request = request.config().max_redirects(0).build();
+        let mut response = request.call().map_err(|error| failed(error.to_string()))?;
+        if response.status().as_u16() != 200 {
+            return Err(failed(format!("HTTP {}", response.status())));
+        }
+        let body = response.body_mut().with_config().limit(limit.saturating_add(1));
+        body.read_to_vec().map_err(|error| failed(error.to_string()))
     }
 
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {

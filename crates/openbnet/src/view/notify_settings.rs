@@ -80,7 +80,7 @@ fn indent<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
 fn global(app: &App) -> Element<'_, Message> {
     let notify = &app.settings.notify;
     let position = combo(&Position::ALL[..], Some(notify.position), Message::NotifyPosition)
-        .width(POSITION_WIDTH);
+        .width(crate::fit::width(POSITION_WIDTH - 22.0, Position::ALL.map(Position::name), 12.0, iced::Font::DEFAULT) + 22.0);
     // Official: "Monitor %1 (Primary)", then "Monitor %1". Where toasts are
     // the desktop's notifications, the desktop places them; only the
     // primary monitor is offered.
@@ -88,7 +88,7 @@ fn global(app: &App) -> Element<'_, Message> {
     let monitor = combo(&MONITORS[..], Some(Monitor(notify.monitor.min(0))), |m: Monitor| {
         Message::NotifyMonitor(m.0)
     })
-    .width(MONITOR_WIDTH);
+    .width(crate::fit::width(MONITOR_WIDTH - 22.0, [Monitor(0).to_string().as_str()], 12.0, iced::Font::DEFAULT) + 22.0);
     let toasts = column![
         check(
             t!("Show OpenBattlenet notification toasts"),
@@ -341,13 +341,13 @@ pub(super) fn reset_dialog<'a>() -> Element<'a, Message> {
     .size(12)
     .color(theme::TEXT);
     let reset = button(center(text(t!("Reset")).size(12).font(bold())))
-        .width(80)
+        .width(crate::fit::width(80.0, [t!("Reset")], 12.0, bold()))
         .height(26)
         .padding(0)
         .style(theme::primary)
         .on_press(Message::ConfirmReset(true));
     let cancel = button(center(text(t!("Cancel")).size(12).font(bold())))
-        .width(80)
+        .width(crate::fit::width(80.0, [t!("Cancel")], 12.0, bold()))
         .height(26)
         .padding(0)
         .style(theme::secondary)

@@ -44,6 +44,9 @@ with or endorsed by them.
 |---|---|---|
 | Versions, download servers, product settings | Blizzard's public version service and download servers | Public servers |
 | Download formats (TACT, BLTE) | wowdev.wiki and the cascette documentation, checked against real downloads | Public documentation |
+| Installers of Diablo II and Lord of Destruction | Blizzard's public download page and the downloaders it gives out: the BitTorrent description and cookie attached to them are read as data, and their code is neither run nor taken apart. What goes where in the game's folder: the installer's own file list | Public servers, own files |
+| Archives of those games (MPQ) | The public description "The MoPaQ File Format", checked against the games' own archives | Public documentation, own files |
+| How those games keep their CD key | The open-source project D2Vita (GPL-3.0), <https://github.com/Franckrst/D2Vita>, which describes the scheme and gives an example made by the game; written anew here | Open-source project |
 | Game storage (CASC) | The same, checked read-only against installed games | Public documentation, own files |
 | Game catalog, artwork, news, What's New | Blizzard's public catalog and content service | Public servers |
 | Notices about maintenance and outages | Blizzard's public breaking-news service; address from the official client's logs and the catalog | Public servers |
@@ -57,6 +60,7 @@ with or endorsed by them.
 | One sign-in for the client and the games | Blizzard's login server. The messages as published by the open-source projects TrinityCore and Experimental-BGS-Emulator (names and numbers only, no code); its address and the order of steps from the official client's logs; the address that opens the account site from a text search | Public projects, own log files, text search |
 | Pages of the account menu (Redeem Code, My Gifts) | Blizzard's public redirection service (Nydus); the paths from a text search of the official client, where they lead from asking the service | Public servers, text search |
 | Change BattleTag | The shop's page, which the account site's public list of its links (`/api/location/url`) names | Public servers |
+| Modify Install and deleting a game | The public product configs: `install_packages` (optional parts and their texts) and `uninstall` (what to delete); the tags `HighRes`, `hires` and `lowres` of the public manifests | Public servers |
 | Account Settings, signed in, in the browser | Blizzard's account site; the address that signs a browser in is the one openbnet already uses for its own pages | Web pages |
 | Account avatars | Which avatar an account chose: a number in its status from Blizzard's login server (which field is not confirmed yet; see `presence::key::AVATAR`). Which picture each number is: Blizzard's public manifest `https://blzprofile.akamaized.net/static/avatar/account/manifest.json`, read at run time; the pictures from `https://blzprofile.akamaized.net/static/avatar/hashed/<hash>.jpg`, kept in the cache by hash. No picture is in the repository | Public servers |
 | Look and behaviour | Screenshots and recordings of the official client | Watching the client |

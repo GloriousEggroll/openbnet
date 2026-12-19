@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the dialog before an install shows and asks.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use openbnet_core::product_config::ProductConfig;
+use openbnet_core::classic::{self, Classic};
+use openbnet_core::install::Languages;
+use openbnet_core::product_config::{Pack, ProductConfig};
 
 pub const DEFAULT_LOCALE: &str = "enUS";
 
@@ -18,15 +21,28 @@ pub struct Facts {
     /// It lives in one folder with others, such as the versions of World of
     /// Warcraft.
     pub shared: bool,
+    /// Optional parts.
+    pub packs: Vec<Pack>,
 }
 
 impl Facts {
+    pub fn classic(classic: &Classic) -> Facts {
+        Facts {
+            dirname: Some(classic.folder.to_owned()),
+            locales: classic::LOCALES.map(str::to_owned).into(),
+            required: Some(classic.space),
+            shared: classic.needs.is_some(),
+            packs: Vec::new(),
+        }
+    }
+
     pub fn new(config: ProductConfig) -> Facts {
         Facts {
             dirname: config.install_dir_name.filter(|name| is_folder_name(name)),
             locales: config.supported_locales,
             required: config.required_space,
             shared: config.shared_subfolder.is_some(),
+            packs: config.packs,
         }
     }
 }
@@ -61,6 +77,95 @@ pub struct Dialog {
     pub locale: String,
     /// `None` while looking at the folder.
     pub place: Option<Place>,
+    /// The optional parts of the game.
+    pub packs: Packs,
+}
+
+/// Optional parts of a game, as the user ticks them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Packs {
+    pub choices: Vec<Choice>,
+    /// `None` while they are being worked out.
+    pub sizes: Option<Vec<u64>>,
+    /// They could not be.
+    pub sizes_failed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub pack: Pack,
+    /// Whether it is installed.
+    pub had: bool,
+    pub wanted: bool,
+}
+
+impl Packs {
+    /// For a game to be installed.
+    fn offered(packs: &[Pack]) -> Packs {
+        let choice = |pack: &Pack| Choice { pack: pack.clone(), had: false, wanted: pack.is_default };
+        Packs { choices: packs.iter().map(choice).collect(), ..Packs::default() }
+    }
+
+    pub fn choose(&mut self, index: usize, wanted: bool) {
+        if let Some(choice) = self.choices.get_mut(index) {
+            choice.wanted = wanted;
+        }
+    }
+
+    pub fn sized(&mut self, sizes: Option<Vec<u64>>) {
+        self.sizes_failed = sizes.is_none();
+        self.sizes = sizes;
+    }
+
+    pub fn is_changed(&self) -> bool {
+        self.choices.iter().any(|choice| choice.had != choice.wanted)
+    }
+
+    /// In the form of an order. `None` if there is nothing to choose.
+    pub fn tags(&self) -> Option<BTreeMap<String, bool>> {
+        let tags = self.choices.iter().flat_map(|choice| {
+            choice.pack.tags.iter().map(|tag| (tag.clone(), choice.wanted))
+        });
+        Some(tags.collect()).filter(|tags: &BTreeMap<_, _>| !tags.is_empty())
+    }
+
+    /// Bytes that the changes add and free.
+    pub fn change(&self) -> (u64, u64) {
+        let sizes = self.sizes.iter().flatten().zip(&self.choices);
+        sizes.fold((0, 0), |(added, freed), (size, choice)| match (choice.had, choice.wanted) {
+            (false, true) => (added + size, freed),
+            (true, false) => (added, freed + size),
+            _ => (added, freed),
+        })
+    }
+}
+
+/// "Modify Install": changes the languages and optional parts of an installed
+/// game.
+pub struct ModifyDialog {
+    pub product: &'static str,
+    pub had: Option<Languages>,
+    pub languages: Option<Languages>,
+    /// Languages there are.
+    pub offered: Vec<String>,
+    pub packs: Packs,
+    /// Other products are in the folder, so that nothing can be freed.
+    pub shared: bool,
+}
+
+impl ModifyDialog {
+    pub fn is_changed(&self) -> bool {
+        self.had != self.languages || self.packs.is_changed()
+    }
+}
+
+/// Asks whether to take a game off the list, and its files with it.
+pub struct RemoveDialog {
+    pub product: &'static str,
+    pub root: PathBuf,
+    /// Its folder is there, so that its files can be deleted.
+    pub is_there: bool,
+    pub delete: bool,
 }
 
 impl Dialog {
@@ -72,11 +177,18 @@ impl Dialog {
             fixed: false,
             locale: DEFAULT_LOCALE.to_owned(),
             place: None,
+            packs: Packs::default(),
         }
     }
 
     pub fn facts(&self) -> Option<&Facts> {
         self.facts.as_ref()?.as_ref().ok()
+    }
+
+    /// What the publisher answered.
+    pub fn answered(&mut self, facts: Result<Facts, String>) {
+        self.packs = facts.as_ref().map_or_else(|_| Packs::default(), |it| Packs::offered(&it.packs));
+        self.facts = Some(facts);
     }
 
     pub fn can_start(&self) -> bool {
@@ -105,6 +217,15 @@ impl Dialog {
             ),
         }
     }
+}
+
+/// Asks for the CD key of a game that was downloaded.
+pub struct KeyDialog {
+    pub product: &'static str,
+    /// As the user types it. It is kept nowhere but here and in the game.
+    pub typed: String,
+    /// The last one was none.
+    pub wrong: bool,
 }
 
 /// The folder for a game in the one the user picked: a folder of its own,
@@ -188,6 +309,18 @@ pub mod tests {
             locales: ["enUS", "deDE", "ptBR"].map(str::to_owned).into(),
             required: Some(30_000_000_000),
             shared,
+            packs: Vec::new(),
+        }
+    }
+
+    /// Made-up textures, which are as large as `sizes` in other tests.
+    pub fn pack(is_default: bool) -> Pack {
+        let text = |text: &str| [("default".to_owned(), text.to_owned())].into();
+        Pack {
+            tags: vec!["hires".to_owned()],
+            is_default,
+            titles: text("Detailed Example Textures"),
+            blurbs: text("For large screens with many pixels, on computers that can show them."),
         }
     }
 
@@ -202,6 +335,19 @@ pub mod tests {
         assert_eq!(choose(&["C", "C.UTF-8"]), "enUS");
         assert_eq!(choose_locale(&["koKR".to_owned()], []), "koKR");
         assert_eq!(choose_locale(&[], ["frFR"]), "enUS");
+    }
+
+    #[test]
+    fn the_classic_games_have_nine_languages() {
+        for classic in &classic::ALL {
+            let offered = Facts::classic(classic).locales;
+            for (wish, chosen) in [
+                ("koKR", "koKR"), ("esMX", "esES"), ("zhCN", "zhTW"), ("en_GB.UTF-8", "enGB"),
+                ("de_AT.UTF-8", "deDE"), ("ptBR", "enUS"), ("ruRU", "enUS"), ("jaJP", "enUS"),
+            ] {
+                assert_eq!(choose_locale(&offered, [wish]), chosen);
+            }
+        }
     }
 
     #[test]

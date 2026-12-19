@@ -24,8 +24,10 @@ pub struct ProductConfig {
     pub containerless: bool,
     /// Tags of the files a 64-bit Windows computer needs.
     pub tags: Vec<String>,
-    /// Tags of optional parts that are installed unless the user declines.
-    pub optional_tags: Vec<String>,
+    /// Optional parts that the user can choose, such as better textures.
+    pub packs: Vec<Pack>,
+    /// What an uninstallation deletes, in this order.
+    pub deletions: Vec<Deletion>,
     /// What the publisher says the game needs, in bytes.
     pub required_space: Option<u64>,
     /// Windows binaries by role (`game`, `editor`, ...).
@@ -37,6 +39,45 @@ pub struct Binary {
     /// Path relative to the product folder; 64-bit build when both exist.
     pub relative_path: PathBuf,
     pub launch_arguments: Vec<String>,
+}
+
+/// An optional part of a game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pack {
+    /// Of the files that belong to it.
+    pub tags: Vec<String>,
+    /// Whether it is installed unless the user declines.
+    pub is_default: bool,
+    /// By language, such as `deDE`, and `default`.
+    pub titles: BTreeMap<String, String>,
+    pub blurbs: BTreeMap<String, String>,
+}
+
+impl Pack {
+    /// Its name in the language `locale`.
+    pub fn title(&self, locale: &str) -> &str {
+        in_language(&self.titles, locale).unwrap_or(&self.tags[0])
+    }
+
+    /// What to know before choosing it.
+    pub fn about(&self, locale: &str) -> Option<&str> {
+        in_language(&self.blurbs, locale)
+    }
+}
+
+fn in_language<'a>(texts: &'a BTreeMap<String, String>, locale: &str) -> Option<&'a str> {
+    texts.get(locale).or_else(|| texts.get("default")).map(String::as_str)
+}
+
+/// A file or folder to delete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deletion {
+    /// Below the product's own folder, not that of the whole installation.
+    pub of_game: bool,
+    /// The last part may have `*` for anything.
+    pub path: PathBuf,
+    /// What is to stay of the folder.
+    pub kept: Vec<PathBuf>,
 }
 
 impl ProductConfig {
@@ -73,13 +114,24 @@ impl ProductConfig {
         let mut tags = strings(&win["tags"]);
         tags.extend(strings(&win["tags_64bit"]));
         let packages = &all["opaque_complex_data"]["tags_config_uri"]["install_packages"];
-        let optional_tags = packages
+        let packs = packages
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|package| package["default_checked"] == true)
-            .flat_map(|package| strings(&package["tags"]))
+            .filter(|package| package["required"] != true)
+            .map(|package| Pack {
+                // They are written to a list of words.
+                tags: strings(&package["tags"])
+                    .into_iter()
+                    .filter(|tag| !tag.is_empty() && !tag.contains([' ', ':', '?', '|', '\n']))
+                    .collect(),
+                is_default: package["default_checked"] == true,
+                titles: texts(&package["title_string"]),
+                blurbs: texts(&package["more_info_blurb_string"]),
+            })
+            .filter(|pack| !pack.tags.is_empty())
             .collect();
+        let deletions = win["uninstall"].as_array().into_iter().flatten().flat_map(deletions).collect();
         // Some documents have it as a floating-point number.
         let space = &win["form"]["game_dir"]["required_space"];
         let required_space = space.as_u64().or_else(|| space.as_f64().map(|size| size as u64));
@@ -109,10 +161,17 @@ impl ProductConfig {
             data_dir,
             containerless,
             tags,
-            optional_tags,
+            packs,
+            deletions,
             required_space,
             binaries,
         })
+    }
+
+    /// Tags of the packs that are installed unless the user declines.
+    pub fn default_tags(&self) -> impl Iterator<Item = &str> {
+        let packs = self.packs.iter().filter(|pack| pack.is_default);
+        packs.flat_map(|pack| &pack.tags).map(String::as_str)
     }
 
     /// The binary the Play button starts.
@@ -140,6 +199,37 @@ fn strings(value: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn texts(value: &Value) -> BTreeMap<String, String> {
+    let texts = value.as_object().into_iter().flatten();
+    texts.filter_map(|(name, text)| Some((name.clone(), text.as_str()?.to_owned()))).collect()
+}
+
+/// Of one step of an uninstallation, what is in the game's folder. Others are
+/// about Windows.
+fn deletions(step: &Value) -> Vec<Deletion> {
+    let lists = ["delete_folder", "delete_file"].iter().filter_map(|kind| step.get(kind));
+    let mut found = Vec::new();
+    for list in lists {
+        let of_game = match list["root"].as_str() {
+            Some("%game%") => true,
+            Some("%titlepath%") => false,
+            _ => continue,
+        };
+        let paths = |value| -> Vec<PathBuf> {
+            strings(value).iter().filter_map(|path| safe_relative(path).ok()).collect()
+        };
+        let kept = paths(&list["exclusions"]);
+        let is_usable = |path: &PathBuf| {
+            let parent = path.parent().map(|parent| parent.to_string_lossy().contains('*'));
+            // Never all there is.
+            parent == Some(false) && path.to_str().is_some_and(|path| path.trim_matches('*') != "")
+        };
+        let paths = paths(&list["relative_paths"]).into_iter().filter(is_usable);
+        found.extend(paths.map(|path| Deletion { of_game, path, kept: kept.clone() }));
+    }
+    found
 }
 
 /// Whether `name` is a single folder, not a path that leads elsewhere.
@@ -190,7 +280,7 @@ mod tests {
     fn reads_what_an_install_needs() {
         let plain = ProductConfig::parse(&config("{}", "")).unwrap();
         assert_eq!(plain.data_dir, PathBuf::from("Data"));
-        assert!(!plain.containerless && plain.tags.is_empty() && plain.optional_tags.is_empty());
+        assert!(!plain.containerless && plain.tags.is_empty() && plain.packs.is_empty());
         assert_eq!(plain.required_space, None);
 
         let bytes = serde_json::json!({
@@ -198,12 +288,20 @@ mod tests {
                 "product": "demo", "data_dir": "Demo\\Files", "update_method": "containerless ngdp",
                 "form": {"game_dir": {"dirname": "Demo Game"}},
                 "opaque_complex_data": {"tags_config_uri": {"install_packages": [
-                    {"default_checked": true, "tags": ["HighRes"]},
+                    {"required": true, "title_string": {"default": "Base"}},
+                    {"default_checked": true, "tags": ["HighRes"],
+                     "title_string": {"default": "Textures", "deDE": "Texturen"}},
                     {"default_checked": false, "tags": ["Extra"]},
                 ]}},
             }},
             "platform": {"win": {"config": {
                 "tags": ["Windows"], "tags_64bit": ["x86_64"],
+                "uninstall": [
+                    {"delete_registry_key_list": {"root": "%game%"}},
+                    {"delete_folder": {"root": "%game%", "relative_paths": ["Data", "..", "*", "a*/b", "/etc"]}},
+                    {"delete_file": {"root": "%game%", "relative_paths": ["Demo*.exe"]}},
+                    {"delete_folder": {"root": "%localappdata%Demo", "relative_paths": ["Data"]}},
+                ],
                 "form": {"game_dir": {"required_space": 1.5e9}},
             }}},
         });
@@ -211,7 +309,12 @@ mod tests {
         assert_eq!(full.data_dir, PathBuf::from("Demo/Files"));
         assert!(full.containerless);
         assert_eq!(full.tags, ["Windows", "x86_64"]);
-        assert_eq!(full.optional_tags, ["HighRes"]);
+        assert_eq!(full.default_tags().collect::<Vec<_>>(), ["HighRes"]);
+        assert_eq!(full.packs.len(), 2);
+        let pack = &full.packs[0];
+        assert_eq!((pack.title("deDE"), pack.title("frFR"), pack.about("frFR")), ("Texturen", "Textures", None));
+        let paths: Vec<_> = full.deletions.iter().map(|it| it.path.to_str().unwrap()).collect();
+        assert_eq!(paths, ["Data", "Demo*.exe"]);
         assert_eq!(full.required_space, Some(1_500_000_000));
         assert_eq!(full.install_dir_name.as_deref(), Some("Demo Game"));
 

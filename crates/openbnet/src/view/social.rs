@@ -1067,7 +1067,7 @@ pub fn friend_dialog<'a>(app: &'a App, dialog: &'a FriendDialog) -> Element<'a, 
     let heading = |words| text(words).size(15).font(bold()).color(theme::TEXT);
     let button_of = |label, style: fn(&iced::Theme, button::Status) -> button::Style, message| {
         button(center(text(label).size(12).font(bold())))
-            .width(78)
+            .width(crate::fit::width(78.0, [label], 12.0, bold()))
             .height(26)
             .padding(0)
             .style(style)

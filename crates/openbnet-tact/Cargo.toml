@@ -17,6 +17,7 @@ openbnet-core.workspace = true
 flate2 = "1.1"
 hex.workspace = true
 md-5.workspace = true
+rustix = { version = "1", features = ["fs"] }
 thiserror.workspace = true
 
 [dev-dependencies]

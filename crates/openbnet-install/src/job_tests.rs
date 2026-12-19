@@ -45,6 +45,8 @@ struct Build {
     objects: Vec<(Vec<u8>, bool)>,
     containerless: bool,
     subfolder: &'static str,
+    /// Objects of a pack, after the others.
+    pack: Vec<Vec<u8>>,
 }
 
 fn noise(size: usize, seed: u32) -> Vec<u8> {
@@ -79,7 +81,7 @@ impl Server {
 
     fn publish(&mut self, build: &Build) {
         let contents: Vec<&Vec<u8>> =
-            build.files.iter().map(|f| &f.1).chain(build.objects.iter().map(|o| &o.0)).collect();
+            build.files.iter().map(|f| &f.1).chain(build.objects.iter().map(|o| &o.0)).chain(&build.pack).collect();
         let (mut archive, mut entries, mut known, mut downloads) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for content in contents {
@@ -98,7 +100,10 @@ impl Server {
         self.files.insert(format!("{path}.index"), index.bytes().to_vec());
 
         let windows: Vec<usize> = (0..downloads.len())
-            .filter(|n| *n < build.files.len() || build.objects[n - build.files.len()].1)
+            .filter(|n| {
+                let object = n.checked_sub(build.files.len()).and_then(|n| build.objects.get(n));
+                object.is_none_or(|object| object.1)
+            })
             .collect();
         let listed: Vec<_> = build
             .files
@@ -107,7 +112,9 @@ impl Server {
             .collect();
         let all: Vec<usize> = (0..listed.len()).collect();
         let install = install::fixtures::manifest(&[("Windows", 1, &all)], &listed);
-        let download = download::fixtures::manifest(3, &downloads, &windows);
+        let pack: Vec<usize> = (build.files.len() + build.objects.len()..downloads.len()).collect();
+        let tags = [("Windows", 1, &windows[..]), ("HighRes", 0x4000, &pack[..])];
+        let download = download::fixtures::tagged(3, &downloads, &tags);
         let install = self.table(&install);
         let download = self.table(&download);
         let vfs = self.table(b"where everything is");
@@ -130,8 +137,12 @@ impl Server {
         let method = if build.containerless { "containerless ngdp" } else { "ngdp" };
         let product = format!(
             r#"{{"all":{{"config":{{"product":"demo","data_dir":"Data/","update_method":"{method}",
+            "opaque_complex_data":{{"tags_config_uri":{{"install_packages":[
+                {{"default_checked":false,"tags":["HighRes"]}}]}}}},
             "supported_locales":["enUS"],"shared_container_default_subfolder":"{}"}}}},
-            "platform":{{"win":{{"config":{{"tags":["Windows"]}}}}}}}}"#,
+            "platform":{{"win":{{"config":{{"tags":["Windows"],"uninstall":[
+                {{"delete_folder":{{"root":"%titlepath%","relative_paths":["Data"]}}}},
+                {{"delete_file":{{"root":"%game%","relative_paths":["Demo.exe"]}}}}]}}}}}}}}"#,
             build.subfolder
         );
         let product_key = Key::md5(product.as_bytes());
@@ -168,6 +179,7 @@ fn first() -> Build {
         objects: vec![(noise(9000, 4), true), (noise(800, 5), true), (noise(900, 6), false)],
         containerless: false,
         subfolder: "",
+        pack: Vec::new(),
     }
 }
 
@@ -187,6 +199,7 @@ fn order(root: &Path) -> Order {
         root: root.to_owned(),
         locale: "enUS".into(),
         languages: None,
+        packs: None,
     }
 }
 
@@ -344,4 +357,81 @@ fn a_game_is_changed_to_other_languages() {
     server.publish(&second());
     run(&order(root), &server, &Counters::new()).unwrap();
     assert_eq!(languages(), wanted);
+}
+
+/// `size` bytes on the disk, which can be fewer than a file seems to have.
+fn used(folder: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let files = fs::read_dir(folder).unwrap().flatten();
+    files.map(|file| file.metadata().unwrap().blocks() * 512).sum()
+}
+
+#[test]
+fn a_pack_is_added_and_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut server = Server::default();
+    let large = noise(3 << 20, 30);
+    server.publish(&Build { pack: vec![large.clone(), noise(600, 31)], ..first() });
+    run(&order(root), &server, &Counters::new()).unwrap();
+    let data = root.join("Data/data");
+    let has = |content: &[u8]| Store::open(&data).unwrap().contains(&key_of(content));
+    let tags = || Install::detect(root).unwrap().unwrap().build("demo").unwrap().tags.clone();
+    assert!(!has(&large) && !tags().contains("HighRes"));
+
+    let pack = {
+        let ribbit = Ribbit::new(&server as &dyn Transport, Region::Us);
+        let version = ribbit.version("demo").unwrap();
+        let record = ribbit.cdn("demo").unwrap();
+        let transport = &server as &dyn Transport;
+        fetch_product_config(&transport, &record, &version.product_config).unwrap().packs[0].clone()
+    };
+    let size = |content: &[u8]| encoded(content).len() as u64;
+    let sizes = pack_sizes(Some(root), "demo", &[pack], Region::Us, &server).unwrap();
+    assert_eq!(sizes, [size(&large) + size(&noise(600, 31))]);
+
+    let change = |wanted| Order {
+        packs: Some([("HighRes".to_owned(), wanted)].into()),
+        ..order(root)
+    };
+    let before = used(&data);
+    let counters = Counters::new();
+    run(&change(true), &server, &counters).unwrap();
+    assert!(has(&large) && has(&noise(9000, 4)) && tags().contains("Windows HighRes? US?"));
+    assert!(used(&data) > before + (3 << 20) - (64 << 10));
+    // It stays without being asked for again.
+    run(&order(root), &server, &Counters::new()).unwrap();
+    assert!(has(&large));
+
+    run(&change(false), &server, &Counters::new()).unwrap();
+    assert!(!has(&large) && has(&noise(9000, 4)) && !tags().contains("HighRes"));
+    assert!(used(&data) < before + (64 << 10), "{} {before}", used(&data));
+}
+
+#[test]
+fn a_game_is_removed_with_its_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Demo");
+    let mut server = Server::default();
+    server.publish(&first());
+    run(&order(&root), &server, &Counters::new()).unwrap();
+    // Not named by the publisher, as if it were the player's.
+    assert!(crate::remove::remove(&root, "demo", Region::Us, &server).unwrap());
+    assert!(!root.join("Demo.exe").exists() && !root.join("Data").exists());
+    assert!(root.join("Support/Big.bin").exists() && installed(&root).is_none());
+    assert!(crate::remove::remove(&root, "demo", Region::Us, &server).is_err());
+}
+
+#[test]
+#[ignore = "asks the publisher"]
+fn the_real_packs_have_a_size() {
+    let transport = openbnet_core::transport::HttpTransport::new();
+    for product in ["fenris", "wow_classic"] {
+        let ribbit = Ribbit::new(&transport as &dyn Transport, Region::Us);
+        let (version, record) = (ribbit.version(product).unwrap(), ribbit.cdn(product).unwrap());
+        let config = fetch_product_config(&transport, &record, &version.product_config).unwrap();
+        let sizes = pack_sizes(None, product, &config.packs, Region::Us, &transport).unwrap();
+        println!("{product}: {} {:?} {sizes:?}", config.packs[0].title("deDE"), config.packs[0].tags);
+        assert!(sizes[0] > 1 << 30);
+    }
 }

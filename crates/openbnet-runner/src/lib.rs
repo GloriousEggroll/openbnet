@@ -18,7 +18,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sha2::{Digest, Sha256};
 
 pub mod login;
+pub mod running;
 pub mod options;
+pub mod prefix;
 pub mod proton;
 
 /// Where a distribution package installs `umu-run`.
@@ -29,6 +31,10 @@ pub const DEFAULT_PROTON: &str = proton::LATEST_GE;
 
 /// `GAMEID` umu uses for a game it has no specific fixes for.
 pub const DEFAULT_GAME_ID: &str = "umu-default";
+
+/// `STORE` of everything started here. umu keeps one Wine prefix for a store,
+/// `~/Games/battlenet`.
+pub const STORE: &str = "battlenet";
 
 /// The umu id of a product: `umu-` and its version-service code, so every
 /// game and version has its own, such as `umu-fenris`.
@@ -86,9 +92,11 @@ pub struct Launch {
     /// `PROTONPATH`: a Proton directory, or a name umu resolves itself such
     /// as [`DEFAULT_PROTON`].
     pub proton: String,
-    /// `GAMEID`, see [`game_id`]. umu keeps a Wine prefix for each id,
-    /// `~/Games/umu/<id>`.
+    /// `GAMEID`, see [`game_id`]. With it and [`STORE`], umu finds the fixes
+    /// for a game.
     pub game_id: String,
+    /// Whether it gets a prefix of its own instead of the one of [`STORE`].
+    pub apart: bool,
     /// File that receives the combined output of umu and the game. Inherits
     /// the launcher's own output when `None`.
     pub log: Option<PathBuf>,
@@ -148,16 +156,8 @@ impl Umu {
             }
             None => Command::new(&self.path),
         };
-        command
-            .arg(&exe)
-            .args(&launch.args)
-            .args(&launch.options.args)
-            .env("PROTONPATH", &launch.proton)
-            .env("GAMEID", &launch.game_id)
-            .env("UMU_ID", &launch.game_id)
-            // Last, so that the user has the final say.
-            .envs(launch.options.env.iter().map(|(name, value)| (name, value)))
-            .stdin(Stdio::null());
+        command.arg(&exe).args(&launch.args).args(&launch.options.args);
+        surround(&mut command, launch);
         // Many games look for their data relative to the working directory.
         if let Some(dir) = exe.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             command.current_dir(dir);
@@ -168,6 +168,29 @@ impl Umu {
     /// Starts the game and returns the running `umu-run` process.
     pub fn launch(&self, launch: &Launch) -> Result<Child, Error> {
         self.launch_with_path(launch, std::env::var_os("PATH").as_deref())
+    }
+
+    /// Writes `text`, which is like what Windows' registry editor saves, to
+    /// the registry of the prefix that `launch` will run in, and waits for
+    /// the end of that. It is kept in `file`.
+    pub fn import_registry(&self, launch: &Launch, text: &str, file: &Path) -> Result<(), Error> {
+        let prepare = |source| Error::Prepare { path: file.to_owned(), source };
+        let utf16 = std::iter::once(0xfeff).chain(text.encode_utf16());
+        let bytes: Vec<u8> = utf16.flat_map(u16::to_le_bytes).collect();
+        if let Some(dir) = file.parent() {
+            fs::create_dir_all(dir).map_err(prepare)?;
+        }
+        fs::write(file, bytes).map_err(prepare)?;
+        let mut command = Command::new(&self.path);
+        command.args(["regedit.exe", "/S", &login::windows_path(file)]);
+        surround(&mut command, launch);
+        join(&mut command, launch);
+        if let Some(log) = &launch.log {
+            let (stdout, stderr) = open_log(log)?;
+            command.stdout(stdout).stderr(stderr);
+        }
+        let spawned = command.status();
+        spawned.map(drop).map_err(|source| Error::Spawn { program: self.path.clone(), source })
     }
 
     /// Like [`Umu::launch`], handing `login` to the game first. The process
@@ -209,6 +232,7 @@ impl Umu {
         }
 
         let mut command = self.command(launch);
+        join(&mut command, launch);
         if let Some(log) = &launch.log {
             let (stdout, stderr) = open_log(log)?;
             command.stdout(stdout).stderr(stderr);
@@ -218,6 +242,28 @@ impl Umu {
             program: launch.options.wrapper.first().map_or(self.path.clone(), PathBuf::from),
             source,
         })
+    }
+}
+
+/// What umu is told about a game by variables.
+fn surround(command: &mut Command, launch: &Launch) {
+    command
+        .env("PROTONPATH", &launch.proton)
+        .env("GAMEID", &launch.game_id)
+        .env("UMU_ID", &launch.game_id)
+        .env("STORE", STORE)
+        .envs(launch.own_prefix().map(|prefix| ("WINEPREFIX", prefix)))
+        // Last, so that the user has the final say.
+        .envs(launch.options.env.iter().map(|(name, value)| (name, value)))
+        .stdin(Stdio::null());
+}
+
+/// All games share a prefix, often with the official client. Proton would
+/// wait for the end of whatever runs there, and show nothing.
+fn join(command: &mut Command, launch: &Launch) {
+    let is_set = launch.options.env.iter().any(|(name, _)| name == "PROTON_VERB");
+    if !is_set && launch.prefix().is_some_and(|prefix| prefix::is_in_use(&prefix)) {
+        command.env("PROTON_VERB", "run");
     }
 }
 
@@ -548,6 +594,7 @@ mod tests {
             ],
             proton: DEFAULT_PROTON.to_owned(),
             game_id: DEFAULT_GAME_ID.to_owned(),
+            apart: false,
             log: Some(root.join("logs").join("wow.log")),
             options: options::Options::default(),
         }
@@ -582,6 +629,7 @@ mod tests {
             [
                 (OsStr::new("GAMEID"), Some(OsStr::new("umu-default"))),
                 (OsStr::new("PROTONPATH"), Some(OsStr::new("GE-Proton"))),
+                (OsStr::new("STORE"), Some(OsStr::new("battlenet"))),
                 (OsStr::new("UMU_ID"), Some(OsStr::new("umu-default"))),
             ]
         );
@@ -680,6 +728,23 @@ exit 3
         ];
         let lines: Vec<&str> = log.lines().collect();
         assert_eq!(lines, expected, "log was:\n{log}");
+    }
+
+    #[test]
+    fn the_registry_is_imported_by_the_editor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let fake = root.join("fake-umu-run");
+        write_mode(&fake, FAKE_UMU.as_bytes(), 0o755);
+        let umu = Umu { source: UmuSource::System, path: fake };
+        let (launch, file) = (sample_launch(root), root.join("x/a.reg"));
+        // Another test may hold the new program open for a moment.
+        while let Err(Error::Spawn { source, .. }) = umu.import_registry(&launch, "é", &file) {
+            assert_eq!(source.kind(), io::ErrorKind::ExecutableFileBusy);
+        }
+        assert_eq!(fs::read(&file).unwrap(), [0xff, 0xfe, 0xe9, 0]);
+        let log = fs::read_to_string(launch.log.unwrap()).unwrap();
+        assert!(log.contains("ARG=[regedit.exe]\nARG=[/S]\nARG=[Z:\\"), "{log}");
     }
 
     #[test]

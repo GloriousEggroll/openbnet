@@ -7,6 +7,8 @@ use std::path::Path;
 use openbnet_weblogin::Cookie;
 use serde_json::Value;
 
+use openbnet_core::classic::{CdKey, Classic};
+
 use crate::http::{Http, Reply};
 use crate::parse::{self, ApiState};
 use crate::store::{self, Session};
@@ -129,7 +131,7 @@ pub(crate) fn library_entries(
     let classics = match fetch_json(http, cookies, CLASSIC_URL, "classic-games", dump) {
         Ok(value) => parse::classic_games(&value),
         Err(error) => {
-            failures.push(format!("classic games: {error}"));
+            failures.push(format!("{}: {error}", crate::CLASSIC_GAMES));
             Vec::new()
         }
     };
@@ -156,6 +158,16 @@ pub(crate) fn library_entries(
         licenses: library::licenses(&accounts),
         skipped: failures,
     })
+}
+
+/// The account's CD key for `classic`. The answer is never written down.
+pub(crate) fn cd_key(
+    http: &dyn Http,
+    cookies: &mut Vec<Cookie>,
+    classic: &Classic,
+) -> Result<Option<CdKey>, Error> {
+    let games = fetch_json(http, cookies, CLASSIC_URL, "classic-games", None)?;
+    Ok(parse::cd_key(&games, classic))
 }
 
 /// Writes a raw response body for diagnosing parsers. Failures to dump are

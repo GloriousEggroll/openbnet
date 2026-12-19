@@ -9,6 +9,7 @@ use std::process::Child;
 use std::time::SystemTime;
 
 use openbnet_account::{Account, GameToken, License};
+use openbnet_runner::running;
 use openbnet_runner::login::{self, GameLogin};
 use openbnet_runner::{Launch, Umu};
 
@@ -223,16 +224,19 @@ impl Login {
 pub struct Game {
     child: Child,
     exe: PathBuf,
+    /// Its programs are in there.
+    folder: PathBuf,
     started: SystemTime,
     login: Option<Login>,
 }
 
 /// Starts `product` as `launch` says, signed in with `login`. `languages` are
-/// those it is installed in.
+/// those it is installed in, and `root` is its folder.
 pub fn start(
     umu: &Umu,
     mut launch: Launch,
     product: &str,
+    root: &Path,
     data_dir: &Path,
     languages: Option<&Languages>,
     login: Option<Login>,
@@ -252,6 +256,7 @@ pub fn start(
     };
     Ok(Game {
         child,
+        folder: running::folder_of(root, &launch.exe),
         exe: launch.exe,
         started,
         login,
@@ -261,10 +266,10 @@ pub fn start(
 impl Game {
     /// Waits until the game ends and returns its exit status, and whose login
     /// was not accepted, if so.
-    pub fn wait(mut self) -> (Result<i32, String>, Option<Handoff>) {
-        let status = self.child.wait();
+    pub fn wait(self) -> (Result<i32, String>, Option<Handoff>) {
+        let status = running::wait(self.child, &self.folder);
         let status = status
-            .map(|status| status.code().unwrap_or(-1))
+            .map(|status| status.map_or(0, |status| status.code().unwrap_or(-1)))
             .map_err(|error| error.to_string());
         let handoff = self.login.map(|login| login.handoff);
         let refused = handoff.filter(|handoff| handoff.refused(&self.exe, self.started));
@@ -328,13 +333,14 @@ pub mod tests {
             args: vec!["-from-the-config".to_owned()],
             proton: "GE-Proton".to_owned(),
             game_id: "umu-wow".to_owned(),
+            apart: false,
             log: None,
             options: Default::default(),
         };
         fs::write(&launch.exe, "").unwrap();
         let data_dir = dir.join("data");
         let languages = Languages { text: "deDE".into(), speech: "frFR".into() };
-        let game = start(&fake_umu(dir, log), launch, "wow", &data_dir, Some(&languages), login).unwrap();
+        let game = start(&fake_umu(dir, log), launch, "wow", dir, &data_dir, Some(&languages), login).unwrap();
         game.wait()
     }
 

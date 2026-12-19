@@ -383,13 +383,13 @@ fn notice<'a>(app: &'a App, shown: &'a Notification, now: u64) -> Element<'a, Me
     };
     let label = |words| text(words).size(10).font(bold());
     let first = button(center(label(first.0)))
-        .width(54)
+        .width(crate::fit::width(54.0, [first.0], 10.0, bold()))
         .height(22)
         .padding(0)
         .style(theme::primary)
         .on_press(first.1);
     let second = button(center(label(second.0)))
-        .width(68)
+        .width(crate::fit::width(68.0, [second.0], 10.0, bold()))
         .height(22)
         .padding(0)
         .style(theme::notice_button)

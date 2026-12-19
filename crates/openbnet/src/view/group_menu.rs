@@ -264,7 +264,7 @@ fn faded(color: Color, enabled: bool) -> Color {
 }
 
 /// A round choice: a faint circle, with a blue dot when chosen.
-fn radio<'a>(chosen: bool, press: Option<Message>) -> Element<'a, Message> {
+fn radio<'a>(chosen: bool, press: Option<Message>, width: f32) -> Element<'a, Message> {
     let enabled = press.is_some();
     let dot = chosen.then(|| {
         container(Space::new().width(7).height(7)).style(move |_| container::Style {
@@ -289,7 +289,7 @@ fn radio<'a>(chosen: bool, press: Option<Message>) -> Element<'a, Message> {
             ..button::Style::default()
         })
         .on_press_maybe(press);
-    container(mark).width(CHOICE_COLUMN).center_x(CHOICE_COLUMN).into()
+    container(mark).center_x(width).into()
 }
 
 /// "Notification Settings for <group>": whether the group notifies at all,
@@ -303,13 +303,15 @@ fn notifications<'a>(group: &'a Group, settings: &'a Notifications, busy: bool) 
         .spacing(8)
         .on_toggle(Message::NotificationsEnabled);
     // The headings set every channel at once, as in the official client.
+    let column_width =
+        crate::fit::width(CHOICE_COLUMN, Notify::ALL.map(Notify::name), 13.0, iced::Font::DEFAULT);
     let heading_of = |notify: Notify| -> Element<'a, Message> {
         let words = text(notify.name()).size(13).color(theme::TEXT);
         let words = button(words)
             .padding([0, 4])
             .style(theme::bare)
             .on_press_maybe(enabled.then_some(Message::ChannelNotify(None, notify)));
-        container(words).width(CHOICE_COLUMN).center_x(CHOICE_COLUMN).into()
+        container(words).center_x(column_width).into()
     };
     let shade = faded(theme::TEXT, enabled);
     let underlined = |content: Element<'a, Message>| -> Element<'a, Message> {
@@ -329,13 +331,13 @@ fn notifications<'a>(group: &'a Group, settings: &'a Notifications, busy: bool) 
         let mut line = row![text(&channel.name).size(12).color(shade).width(CHANNEL_COLUMN)];
         for notify in Notify::ALL {
             let press = enabled.then_some(Message::ChannelNotify(Some(channel.id), notify));
-            line = line.push(radio(shown == notify, press));
+            line = line.push(radio(shown == notify, press, column_width));
         }
         table = table.push(underlined(
             container(line.align_y(Alignment::Center)).height(30).align_y(Alignment::Center).into(),
         ));
     }
-    let table = container(table).width(CHANNEL_COLUMN + 3.0 * CHOICE_COLUMN);
+    let table = container(table).width(CHANNEL_COLUMN + 3.0 * column_width);
     let content = column![
         heading(t!("Notification Settings for {name}", name = group.name)),
         column![check, scrollable(table).style(theme::scroll_bar).height(Fill)].spacing(8),

@@ -100,10 +100,19 @@ pub mod fixtures {
     /// A manifest of entries (key, size, priority) with one tag of kind 1,
     /// `Windows`, on the entries listed.
     pub fn manifest(version: u8, entries: &[(Key, u64, i8)], windows: &[usize]) -> Vec<u8> {
+        tagged(version, entries, &[("Windows", 1, windows)])
+    }
+
+    /// The same with tags of any name and kind.
+    pub fn tagged(
+        version: u8,
+        entries: &[(Key, u64, i8)],
+        tags: &[(&str, u16, &[usize])],
+    ) -> Vec<u8> {
         // Version 1 with checksums, 2 and 3 with flags.
         let mut out = vec![b'D', b'L', version, 16, u8::from(version == 1)];
         out.extend_from_slice(&(entries.len() as u32).to_be_bytes());
-        out.extend_from_slice(&1u16.to_be_bytes());
+        out.extend_from_slice(&(tags.len() as u16).to_be_bytes());
         if version >= 2 {
             out.push(1);
         }
@@ -116,12 +125,16 @@ pub mod fixtures {
             out.push(*priority as u8);
             out.extend_from_slice(if version == 1 { &[1, 2, 3, 4] } else { &[0] });
         }
-        out.extend_from_slice(b"Windows\0\0\x01");
-        let mut bits = vec![0; entries.len().div_ceil(8)];
-        for index in windows {
-            bits[index / 8] |= 0x80 >> (index % 8);
+        for (name, kind, tagged) in tags {
+            out.extend_from_slice(name.as_bytes());
+            out.push(0);
+            out.extend_from_slice(&kind.to_be_bytes());
+            let mut bits = vec![0; entries.len().div_ceil(8)];
+            for index in *tagged {
+                bits[index / 8] |= 0x80 >> (index % 8);
+            }
+            out.extend(bits);
         }
-        out.extend(bits);
         out
     }
 }

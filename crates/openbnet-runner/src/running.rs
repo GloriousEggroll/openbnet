@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tells when a game has ended. umu ends only after every program in the
+//! prefix has, so the official client in the same one would keep a game
+//! "running" for hours.
+
+use std::fs;
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, ExitStatus};
+use std::time::{Duration, Instant};
+
+const PAUSE: Duration = Duration::from_secs(1);
+/// How long none of a game's programs may run before it counts as ended: its
+/// launcher, the game and its updater start each other. In a prefix of its
+/// own umu ends before that, and tells how the game did.
+const GRACE: Duration = Duration::from_secs(6);
+
+/// Waits until umu has ended, or the game in `folder`. `None` is for a game
+/// that has ended in a way only umu will know, later.
+pub fn wait(child: Child, folder: &Path) -> io::Result<Option<ExitStatus>> {
+    wait_with(child, PAUSE, GRACE, || runs_in(folder, Path::new("/proc")))
+}
+
+fn wait_with(
+    mut child: Child,
+    pause: Duration,
+    grace: Duration,
+    is_running: impl Fn() -> bool,
+) -> io::Result<Option<ExitStatus>> {
+    // Until it was seen, only umu can tell.
+    let mut last_seen: Option<Instant> = None;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if is_running() {
+            last_seen = Some(Instant::now());
+        } else if last_seen.is_some_and(|seen| seen.elapsed() >= grace) {
+            // Ended by nobody: other programs may depend on what it started.
+            std::thread::spawn(move || child.wait());
+            return Ok(None);
+        }
+        std::thread::sleep(pause);
+    }
+}
+
+/// The folder whose programs are the game started by `exe`: that of the whole
+/// installation in `root`, or of one version where several share it, such as
+/// World of Warcraft's `_retail_`.
+pub fn folder_of(root: &Path, exe: &Path) -> PathBuf {
+    let version = exe.strip_prefix(root).ok().and_then(|inside| inside.components().next());
+    match version {
+        Some(Component::Normal(name)) if name.as_bytes().starts_with(b"_") => root.join(name),
+        _ => root.to_owned(),
+    }
+}
+
+/// Whether one of the user's Windows programs is from `folder`.
+fn runs_in(folder: &Path, processes: &Path) -> bool {
+    let Ok(folder) = fs::canonicalize(folder) else {
+        return false;
+    };
+    let user = rustix::process::getuid().as_raw();
+    let Ok(entries) = fs::read_dir(processes) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let is_process = entry.file_name().as_bytes().iter().all(u8::is_ascii_digit);
+        is_process
+            && entry.metadata().is_ok_and(|it| it.uid() == user)
+            && is_from(&entry.path(), &folder)
+    })
+}
+
+fn is_from(process: &Path, folder: &Path) -> bool {
+    let Ok(command) = fs::read(process.join("cmdline")) else {
+        return false;
+    };
+    let command = String::from_utf8_lossy(&command);
+    let program = command.split('\0').next().unwrap_or_default();
+    if !program.to_ascii_lowercase().contains(".exe") {
+        return false;
+    }
+    if is_windows_path_in(program, folder) {
+        return true;
+    }
+    // Wine maps a program's file, however it was called.
+    let Ok(maps) = fs::read(process.join("maps")) else {
+        return false;
+    };
+    String::from_utf8_lossy(&maps).lines().any(|line| {
+        let path = line.find('/').map(|start| Path::new(&line[start..]));
+        path.is_some_and(|path| {
+            let is_program = path.extension().is_some_and(|it| it.eq_ignore_ascii_case("exe"));
+            is_program && path.starts_with(folder)
+        })
+    })
+}
+
+/// Whether `program`, such as `X:\Games\Example\Game.exe`, is in `folder`, of
+/// which the drive may be any part: `/home/pat/Games/Example`.
+fn is_windows_path_in(program: &str, folder: &Path) -> bool {
+    let Some((_, inside)) = program.split_once(':') else {
+        return false;
+    };
+    let inside = inside.replace('\\', "/").to_lowercase();
+    let folder = folder.to_string_lossy().to_lowercase();
+    folder.match_indices('/').any(|(at, _)| {
+        inside.strip_prefix(&folder[at..]).is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::process::Command;
+
+    use super::*;
+
+    #[test]
+    fn the_game_ends_before_umu_or_with_it() {
+        let wait = |script: &str, seen: &[bool]| {
+            let child = Command::new("sh").args(["-c", script]).spawn().unwrap();
+            let looks = Cell::new(0);
+            let is_running = || {
+                let look = looks.replace(looks.get() + 1);
+                seen.get(look).copied().unwrap_or(false)
+            };
+            wait_with(child, Duration::from_millis(5), Duration::from_millis(60), is_running)
+                .unwrap()
+                .map(|status| status.code())
+        };
+        // An updater runs between the game and the game.
+        assert_eq!(wait("sleep 5", &[false, true, false, false, true]), None);
+        assert_eq!(wait("exit 3", &[]), Some(Some(3)));
+        // Never seen: umu is waited for.
+        assert_eq!(wait("sleep 0.3; exit 4", &[]), Some(Some(4)));
+    }
+
+    /// Starts `OPENBNET_GAME_EXE`, which is to end by itself, where another
+    /// program keeps the prefix busy.
+    #[test]
+    #[ignore = "needs umu and a program"]
+    fn a_real_game_ends_before_umu() {
+        let exe = PathBuf::from(std::env::var_os("OPENBNET_GAME_EXE").unwrap());
+        let folder = exe.parent().unwrap().to_owned();
+        let launch = crate::Launch {
+            exe,
+            args: ["-n", "12", "127.0.0.1"].map(str::to_owned).into(),
+            proton: std::env::var("PROTONPATH").unwrap(),
+            game_id: "umu-d2".to_owned(),
+            apart: false,
+            log: None,
+            options: Default::default(),
+        };
+        let umu = crate::Umu::resolve(Path::new("/nowhere")).unwrap();
+        let start = Instant::now();
+        let status = wait(umu.launch(&launch).unwrap(), &folder).unwrap();
+        println!("{status:?} after {:?}", start.elapsed());
+        assert_eq!(status, None);
+    }
+
+    #[test]
+    fn a_games_programs_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = fs::canonicalize(dir.path()).unwrap().join("Games/Old Game");
+        fs::create_dir_all(&folder).unwrap();
+        let processes = dir.path().join("proc");
+        let process = processes.join("12");
+        fs::create_dir_all(&process).unwrap();
+        let runs = |command: &str, maps: &str| {
+            fs::write(process.join("cmdline"), command).unwrap();
+            fs::write(process.join("maps"), maps).unwrap();
+            runs_in(&folder, &processes)
+        };
+        let inside = folder.join("x64/Game.exe");
+        let mapped = format!("7000-8000 r--p 00000000 00:26 252834345      {}\n", inside.display());
+        assert!(runs("X:\\games\\Old Game\\Game.exe\0-x", ""));
+        assert!(runs("Game.exe", &mapped));
+        assert!(!runs("X:\\Games\\Old Game 2\\Game.exe", ""));
+        assert!(!runs("C:\\windows\\explorer.exe\0/desktop", "7000-8000 r--p 0 00:26 1 /other/Game.exe\n"));
+        // umu itself, which has the path as an argument.
+        assert!(!runs(&format!("c:\\windows\\system32\\umu.exe\0{}", inside.display()), ""));
+        assert!(!runs("/usr/bin/python3\0umu-run", &mapped));
+    }
+
+    #[test]
+    fn versions_in_one_folder_are_told_apart() {
+        let folder = |exe| folder_of(Path::new("/g"), Path::new(exe));
+        assert_eq!(folder("/g/_retail_/Wow.exe"), Path::new("/g/_retail_"));
+        assert_eq!(folder("/g/Support64/Switcher.exe"), Path::new("/g"));
+        assert_eq!(folder("/g/Game.exe"), Path::new("/g"));
+        assert_eq!(folder("/elsewhere/Game.exe"), Path::new("/g"));
+    }
+}

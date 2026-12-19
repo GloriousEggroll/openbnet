@@ -9,6 +9,7 @@ pub mod locale;
 pub mod bpsv;
 pub mod catalog;
 pub mod cdn;
+pub mod classic;
 pub mod error;
 pub mod install;
 pub mod product_config;

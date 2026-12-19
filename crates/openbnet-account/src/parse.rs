@@ -7,6 +7,7 @@
 //! level down, unknown fields are ignored, and an entry missing what is
 //! needed is skipped rather than failing the whole response.
 
+use openbnet_core::classic::{self, CdKey, Classic};
 use openbnet_core::catalog::{self, Title};
 use serde_json::{Map, Value};
 
@@ -145,6 +146,26 @@ pub(crate) fn classic_games(value: &Value) -> Vec<String> {
         .filter_map(Value::as_object)
         .filter_map(|entry| text(entry, "localizedGameName"))
         .collect()
+}
+
+/// The first CD key listed for `classic`. Only what can be one counts, in
+/// whatever way the site wraps it.
+pub(crate) fn cd_key(value: &Value, classic: &Classic) -> Option<CdKey> {
+    fn find(value: &Value) -> Option<CdKey> {
+        match value {
+            Value::String(text) => classic::cd_key(text),
+            Value::Array(values) => values.iter().find_map(find),
+            Value::Object(fields) => fields.values().find_map(find),
+            _ => None,
+        }
+    }
+    find_array(value, "classicGames")?
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|entry| {
+            text(entry, "localizedGameName").and_then(|name| classic::named(&name)) == Some(classic)
+        })
+        .find_map(|entry| ["cdKeys", "cdKey"].iter().find_map(|field| find(entry.get(*field)?)))
 }
 
 /// Purchases; an absent array means none.
@@ -416,6 +437,21 @@ mod tests {
             ));
         }
         assert!(game_accounts(&json!({"gameAccounts": []})).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cd_keys_are_found_for_the_right_game() {
+        let (game, expansion) = ("2468BCDFGHJKMNPRTVWXZ24678", "8642BCDFGHJKMNPRTVWXZ24678");
+        let value = json!({"classicGames": [
+            {"localizedGameName": "Diablo\u{ae}\u{a0}II: Lord of Destruction\u{ae}", "cdKeys": [{"key": expansion}]},
+            {"localizedGameName": "Diablo\u{ae}\u{a0}II", "displayOrder": 1, "cdKeys": ["not one", game]},
+        ]});
+        let key = |value: &Value, product: &str| cd_key(value, classic::find(product).unwrap());
+        assert_eq!(key(&value, "d2").unwrap().reveal(), game);
+        assert_eq!(key(&value, "d2lod").unwrap().reveal(), expansion);
+        for other in [json!({}), json!({"classicGames": [{"localizedGameName": "Diablo II"}]})] {
+            assert_eq!(key(&other, "d2"), None);
+        }
     }
 
     #[test]

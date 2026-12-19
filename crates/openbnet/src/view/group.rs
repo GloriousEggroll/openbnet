@@ -85,7 +85,7 @@ pub(super) fn empty_page<'a>() -> Element<'a, Message> {
             container(said).height(140),
             container(
                 button(center(text(label).size(13).font(bold())))
-                    .width(155)
+                    .width(crate::fit::width(155.0, [label], 13.0, bold()))
                     .height(34)
                     .padding(0)
                     .style(theme::primary)
@@ -432,7 +432,7 @@ pub(super) fn foot_with<'a>(
         .style(theme::primary)
         .on_press_maybe(press);
     let cancel = button(center(text(t!("Cancel")).size(13).font(bold())))
-        .width(100)
+        .width(crate::fit::width(100.0, [t!("Cancel")], 13.0, bold()))
         .height(32)
         .padding(0)
         .style(theme::social_button)
@@ -797,7 +797,7 @@ fn invite_link<'a>(
     };
     let shown = text_input("", &url).size(11).padding([8, 8]).style(box_field);
     let copy = button(center(text(t!("Copy")).size(13).font(bold())))
-        .width(88)
+        .width(crate::fit::width(88.0, [t!("Copy")], 13.0, bold()))
         .height(38)
         .padding(0)
         .style(theme::primary)
@@ -1074,7 +1074,7 @@ fn suggest_note<'a>(app: &'a App, name: &'a str, busy: bool, error: Option<&'a s
         .style(theme::primary)
         .on_press_maybe((!busy).then_some(Message::SubmitSuggestNote));
     let cancel = button(center(text(t!("Cancel")).size(13).font(bold())))
-        .width(100)
+        .width(crate::fit::width(100.0, [t!("Cancel")], 13.0, bold()))
         .height(32)
         .padding(0)
         .style(theme::social_button)

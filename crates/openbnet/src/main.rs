@@ -15,6 +15,7 @@ mod downloads;
 mod elastic;
 mod emoji;
 mod events;
+mod fit;
 mod frame;
 mod giphy;
 mod friends;

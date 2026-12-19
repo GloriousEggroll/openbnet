@@ -278,7 +278,7 @@ fn members<'a>(app: &'a App, found: &'a Group, settings: &'a GroupSettings) -> E
     .spacing(8);
     let side = container(side).width(LIST_WIDTH).padding(Padding::ZERO.top(20.0));
     let names = |names: Vec<String>| -> Element<'a, Message> {
-        let mut rows = column![heading(t!("Name")), Space::new().height(12), line()];
+        let mut rows = column![heading(t!("Name|person")), Space::new().height(12), line()];
         for name in names {
             rows = rows.push(container(text(name).size(12).color(MEMBER_NAME)).padding([12, 0]));
             rows = rows.push(line());
@@ -300,7 +300,7 @@ fn members<'a>(app: &'a App, found: &'a Group, settings: &'a GroupSettings) -> E
 /// Members › Ban: each banned account with the reason under its name
 /// (`.ban-column`), and "Remove Ban" for those who may lift bans.
 fn banned<'a>(app: &'a App, found: &'a Group, bans: &'a [crate::chat::BanRow]) -> Element<'a, Message> {
-    let mut rows = column![heading(t!("Name")), Space::new().height(12), line()];
+    let mut rows = column![heading(t!("Name|person")), Space::new().height(12), line()];
     for ban in bans {
         let name = super::chat::friend(app, ban.account)
             .and_then(|friend| super::social::real_name(app, friend))
@@ -352,7 +352,7 @@ const NOTE_CHARS: usize = 22;
 fn suggested<'a>(app: &'a App, found: &'a Group) -> Element<'a, Message> {
     let mut rows = column![
         row![
-            container(heading(t!("Name"))).width(NAME_COLUMN),
+            container(heading(t!("Name|person"))).width(NAME_COLUMN),
             container(heading(t!("Note"))).width(Fill),
         ],
         Space::new().height(12),
@@ -430,7 +430,7 @@ fn sort_arrow<'a>(descending: bool) -> Element<'a, Message> {
 /// may change.
 fn all_members<'a>(app: &'a App, found: &'a Group, settings: &'a GroupSettings) -> Element<'a, Message> {
     let sort = button(
-        row![heading(t!("Name")), sort_arrow(settings.descending)]
+        row![heading(t!("Name|person")), sort_arrow(settings.descending)]
             .spacing(6)
             .align_y(Alignment::Center),
     )

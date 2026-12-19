@@ -75,6 +75,9 @@ pub struct Settings {
     pub cleared_news: BTreeSet<String>,
     /// Games being installed and updated.
     pub downloads: Vec<Saved>,
+    /// What was downloaded of the games in `openbnet_core::classic`, by
+    /// product code.
+    pub installers: BTreeMap<String, Installer>,
     /// Language of the game installed last, such as `enUS`.
     pub locale: Option<String>,
     /// Expansions the account has that change how their game looks
@@ -93,6 +96,14 @@ pub struct Settings {
     pub friends_undocked: bool,
     /// Settings › Notifications.
     pub notify: crate::alerts::Settings,
+}
+
+/// A downloaded game that has an installer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Installer {
+    /// The game's folder.
+    pub root: PathBuf,
+    pub locale: String,
 }
 
 /// Settings › App, as in the official client.

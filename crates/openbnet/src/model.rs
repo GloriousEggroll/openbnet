@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use openbnet_account::{Library, License, Profile};
 use openbnet_core::catalog::{self, LIVE, Title, Variant};
+use openbnet_core::classic;
 use openbnet_core::install::{Install, Unfinished};
 use openbnet_core::product_config::ProductConfig;
 use openbnet_core::ribbit::Region;
@@ -50,7 +51,11 @@ pub enum Launching {
     SigningIn(Handoff),
     /// Fetching the product config and starting umu.
     Starting,
+    /// The game's own installer is open.
+    Installing,
     Running,
+    /// Its files are being deleted.
+    Removing,
 }
 
 /// What pressing the big button does.
@@ -80,6 +85,8 @@ pub fn primary(
     let (label, press) = match (launching, installed) {
         (Launching::Running, _) => (t!("Playing"), None),
         (Launching::SigningIn(handoff), _) => (handoff.prompt(), None),
+        (Launching::Installing, _) => (t!("Installing"), None),
+        (Launching::Removing, _) => (t!("Deleting"), None),
         (Launching::Starting, _) => (t!("Launching…"), None),
         (Launching::Idle, Some(Installed::Present { .. })) => {
             if update_available(installed, live) {
@@ -400,6 +407,12 @@ pub fn product_name(product: &str) -> String {
     }
 }
 
+/// What the Proton and launch options of `product` are kept under: the
+/// title, as its versions are one game, or the product if it is another.
+pub fn settings_id<'a>(title: &'a Title, product: &'a str) -> &'a str {
+    if classic::find(product).is_some() { product } else { title.id }
+}
+
 /// The message shown after "Locate the game" did not find the wanted product.
 /// `name` gives the name of a product.
 pub fn locate_message(
@@ -407,8 +420,12 @@ pub fn locate_message(
     wanted: &str,
     name: impl Fn(&str) -> String,
 ) -> Option<String> {
+    let is_classic = classic::find(wanted).is_some();
     let wanted = name(wanted);
     match located {
+        Located::Nothing if is_classic => {
+            Some(t!("{wanted} was not found there. Pick the folder that contains Diablo II.exe.", wanted = wanted))
+        }
         Located::Found { .. } => None,
         Located::OtherProducts(products) if products.is_empty() => Some(t!("That folder has a .build.info, but it does not say which game it holds, \
              so it cannot be used for {wanted}.", wanted = wanted)),
@@ -452,6 +469,7 @@ pub fn plan_launch(
         args: game.launch_arguments.clone(),
         proton: proton.to_owned(),
         game_id: openbnet_runner::game_id(product),
+        apart: false,
         log: Some(log_path(data_dir, title)),
         options: Options::default(),
     })
@@ -1080,6 +1098,9 @@ eu|1|1.0|zzz
         assert_eq!(product_name("wow_anniversary"), "Burning Crusade Anniversary");
         assert_eq!(product_name("w3t"), "Warcraft III: Reforged (Public Test Realm)");
         assert_eq!(product_name("nope"), "nope");
+        assert_eq!(product_name("osi"), "Diablo II: Resurrected");
+        assert_eq!(product_name("d2"), "Diablo II");
+        assert_eq!(product_name("d2lod"), "Diablo II: Lord of Destruction");
     }
 
     #[test]
@@ -1281,7 +1302,8 @@ eu|1|1.0|zzz
             data_dir: "Data".into(),
             containerless: false,
             tags: Vec::new(),
-            optional_tags: Vec::new(),
+            packs: Vec::new(),
+            deletions: Vec::new(),
             required_space: None,
             binaries,
         }

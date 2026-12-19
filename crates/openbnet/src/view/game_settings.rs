@@ -5,9 +5,10 @@
 use super::icons::{Icon, icon};
 use super::settings::{explain, pick, proton};
 use super::{bold, caption, title_icon};
+use openbnet_core::classic;
 use crate::app::{App, InstalledGame, Message, SettingList};
 use crate::installer::locale_label;
-use crate::model::MenuEntry;
+use crate::model::{MenuEntry, settings_id};
 use crate::settings::{missing_proton, override_choices, short_name};
 use crate::theme;
 
@@ -105,11 +106,12 @@ fn contents<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
         ]
         .spacing(6)
     };
-    let languages = row![
+    // The classic games have the language of their installer.
+    let languages = classic::find(product).is_none().then(|| row![
         list(t!("TEXT LANGUAGE"), SettingList::Text(product), false),
         list(t!("SPOKEN LANGUAGE"), SettingList::Speech(product), true),
     ]
-    .spacing(8);
+    .spacing(8));
     let changing = app
         .downloads
         .get(product)
@@ -146,14 +148,26 @@ fn contents<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
     ]
     .spacing(6);
 
-    column![languages, changing, place, proton_of(app, game), arguments(app, game)]
+    let action = |label: &'static str, message: Message, enabled: bool| {
+        button(text(label).size(12).font(bold()))
+            .padding([8, 14])
+            .style(theme::secondary)
+            .on_press_maybe(enabled.then_some(message))
+    };
+    let modify = app
+        .is_modifiable(product)
+        .then(|| action(t!("Modify Install"), Message::Modify(product), app.may_modify(product)));
+    let remove = action(t!("Remove Game…"), Message::AskRemove(product), app.may_remove(product));
+    let actions = row![modify, remove].spacing(8);
+
+    column![languages, changing, place, proton_of(app, game), arguments(app, game), actions]
         .spacing(18)
         .into()
 }
 
 /// The game's own Proton.
 fn proton_of<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
-    let title = game.title.id;
+    let title = settings_id(game.title, game.product);
     let global = app.settings.proton.as_deref();
     let own = app.settings.proton_overrides.get(title).map(String::as_str);
     let installed = app.protons.as_deref();
@@ -190,8 +204,8 @@ fn proton_of<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
 /// "Additional command line arguments": openbnet's launch options, with
 /// variables and programs around the game as in Steam.
 fn arguments<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
-    let title = game.title.id;
-    let line = app.launch_options(game.title);
+    let title = settings_id(game.title, game.product);
+    let line = app.launch_options(title);
     let on = !line.is_empty() || app.options_on.contains(title);
     let box_ = checkbox(on)
         .label(t!("Additional command line arguments"))
@@ -200,7 +214,7 @@ fn arguments<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
         .spacing(10)
         .on_toggle(move |on| Message::UseLaunchOptions(title, on));
     let field = on.then(|| {
-        text_input("PROTON_LOG=1 mangohud %command%", line)
+        text_input("PROTON_LOG=1 mangohud %command% -option", line)
             .size(12)
             .width(WIDE)
             .padding([0, 8])
