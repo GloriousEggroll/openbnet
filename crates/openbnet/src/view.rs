@@ -49,6 +49,7 @@ mod icons;
 mod install;
 mod library;
 mod panels;
+pub mod safety;
 mod notify_settings;
 mod settings;
 mod setup;

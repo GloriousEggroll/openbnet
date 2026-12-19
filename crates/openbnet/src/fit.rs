@@ -46,6 +46,16 @@ pub fn width<'a>(width: f32, labels: impl IntoIterator<Item = &'a str>, size: f3
     labels.into_iter().map(|words| measure(words, size, font) + BESIDE).fold(width, f32::max)
 }
 
+/// How much of a row of such entries one named `name` gets, which wraps at its
+/// spaces: the same for all in English.
+pub fn share(name: &str, size: f32, font: Font) -> u16 {
+    if english() {
+        return 1;
+    }
+    let longest = name.split(' ').map(|word| measure(word, size, font)).fold(24.0, f32::max);
+    (longest + BESIDE) as u16
+}
+
 /// Looks through a menu that was laid out for how much wider its labels
 /// would have it.
 #[derive(Default)]

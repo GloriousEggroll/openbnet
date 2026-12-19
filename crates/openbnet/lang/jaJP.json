@@ -94,8 +94,7 @@
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.netおよびすべてのゲーム名、アートワーク、ロゴは、Blizzard Entertainmentまたはその他の各権利者に帰属します。",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "{game}の起動プログラムがBattle.netから示されないため、OpenBattlenetでは起動できません",
   "BattleTag or email": "BattleTagまたはメールアドレス",
-  "Blizzard's license agreement does not allow third-party programs to connect this way, and Blizzard can tell that OpenBattlenet is not the official app. Your account could be suspended or closed. This is at your own risk.": "Blizzardの使用許諾契約は、サードパーティ製プログラムがこの方法で接続することを認めていません。また、BlizzardはOpenBattlenetが公式アプリではないことを判別できます。アカウントが停止または閉鎖される可能性があります。ご自身の責任でご利用ください。",
-  "Blizzard's license agreement does not allow third-party programs to connect this way. Turning this on could get your account suspended or closed.": "Blizzardの使用許諾契約は、サードパーティ製プログラムがこの方法で接続することを認めていません。オンにすると、アカウントが停止または閉鎖される可能性があります。",
+  "Blizzard's license agreement does not permit usage of these features outside of the official client, and as such third-party programs are not officially permitted. Turning this on could get your account suspended or banned. This generally applies with any third-party software not officially approved by any vendor, and by enabling this you understand the risk involved, and that OpenBattlenet will not be responsible for your choice.": "Blizzardの使用許諾契約は、公式クライアント以外でのこれらの機能の使用を認めていません。そのため、サードパーティ製プログラムは公式には許可されていません。オンにすると、アカウントが停止またはBANされる可能性があります。これは一般に、提供元が公式に承認していないすべてのサードパーティ製ソフトウェアに当てはまります。有効にすることで、伴うリスクを理解し、OpenBattlenetがあなたの選択に責任を負わないことに同意したものとみなされます。",
   "Blizzard's own web pages, shown inside OpenBattlenet": "Blizzard公式のウェブページ（OpenBattlenet内に表示）",
   "Block": "ブロック",
   "Block List": "ブロックリスト",
@@ -947,5 +946,15 @@
   "This window changes with your choice, so you can see its colors.": "選択に合わせてこのウィンドウも変わるので、色を確認できます。",
   "Voice chat could not be turned on. You can try again in Settings › Voice Chat.": "ボイスチャットをオンにできませんでした。設定 › ボイスチャット でもう一度お試しください。",
   "Collapse Sidebar": "サイドバーを折りたたむ",
-  "Expand Sidebar": "サイドバーを展開"
+  "Expand Sidebar": "サイドバーを展開",
+  "Every game starts through umu and Proton, with the game's own unmodified program. That is the same with and without auto-login.": "すべてのゲームは、umuとProtonを通じて、ゲーム自身の改変されていないプログラムで起動します。自動ログインの有無にかかわらず同じです。",
+  "Without auto-login, the game gets the launch arguments from Blizzard's own configuration for it, if there are any, and those you added yourself.": "自動ログインなしの場合、ゲームにはBlizzard自身の設定にある起動引数(ある場合)と、自分で追加した引数が渡されます。",
+  "With auto-login, it gets the same arguments and -uid with the code of the game's version. World of Warcraft also gets -launcherlogin. The official app adds these too.": "自動ログインありの場合、同じ引数に加えて、ゲームのバージョンを示すコード付きの -uid が渡されます。World of Warcraftには -launcherlogin も渡されます。公式アプリも同じものを追加します。",
+  "Before that, a small helper program puts a sign-in token for this one start into the registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "その前に、小さな補助プログラムが、この起動専用のログイントークンを暗号化し、ゲームが参照するProtonプレフィックスのレジストリに置きます。トークンはゲームの終了時に削除されます。",
+  "Nothing is injected into the game, and neither its program nor its files are changed to sign you in.": "ゲームには何も注入されず、ログインのためにプログラムやファイルが変更されることもありません。",
+  "How Games Are Started": "ゲームの起動方法",
+  "Auto-login starts the game's own unmodified program and hands it a sign-in token. Nothing is injected into the game, and its files are not changed.": "自動ログインは、ゲーム自身の改変されていないプログラムを起動し、ログイントークンを渡します。ゲームには何も注入されず、ファイルも変更されません。",
+  "Safety": "安全性",
+  "Account Safety Guide": "アカウント安全ガイド",
+  "The guide is only available in English.": "このガイドは英語版のみです。"
 }

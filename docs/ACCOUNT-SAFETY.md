@@ -84,6 +84,127 @@ Both are stored in your desktop's keyring (GNOME Keyring, KDE Wallet and
 others). If you have no keyring, they are in files only your user can read.
 Signing out deletes them. More detail is in [PRIVACY.md](PRIVACY.md).
 
+## How games are started, and what auto-login adds
+
+**The short version:** with or without auto-login, the same unmodified game
+program is started the same way, through umu and Proton. Auto-login leaves a
+sign-in token where the game looks for one and adds one or two launch
+arguments. Nothing is injected into the game, and no game file is changed to
+sign you in.
+
+This is about the games that have auto-login. The classic Diablo II and Lord of
+Destruction do not; what setting them up does is [further
+down](#your-cd-key-for-the-classic-diablo-ii-games).
+
+### What is the same either way
+
+- **Every game runs through [umu](https://github.com/Open-Wine-Components/umu-launcher)
+  and Proton.** Proton is what lets Windows programs run on Linux, the same as
+  in Steam. OpenBattlenet has no other way of starting a game.
+- **The program is the game's own.** OpenBattlenet asks Blizzard's public
+  configuration for the game which program to start, such as `WoW.exe`, and
+  starts that file from the game's folder. It does not patch, wrap or replace
+  it. (For StarCraft II and Heroes of the Storm, Blizzard names its own small
+  starter program, which then starts the game.)
+- **The same configuration lists the game's launch arguments.** OpenBattlenet
+  passes them on as they are.
+- **Your own launch options** are added after those, if you entered any in the
+  game's settings.
+
+### What auto-login adds
+
+| | Without auto-login | With auto-login |
+| --- | --- | --- |
+| Started through umu and Proton | Yes | Yes |
+| Program that runs as the game | The game's own | The same one |
+| Blizzard's arguments for the game | Yes | Yes, the same |
+| Added for World of Warcraft | Nothing | `-launcherlogin -uid <version>` |
+| Added for other games | Nothing | `-uid <version>` |
+| Program that umu starts first | The game | `openbnet-gamelogin.exe`, which starts the game |
+| Sign-in token in the Proton prefix | No | Yes, until the game ends |
+| You sign in | In the game | Not needed |
+
+`<version>` is Blizzard's code for the version of the game, such as `wow`,
+`wow_classic` or `fenris` (Diablo IV). It only says which version this is. The
+official app adds these arguments too.
+
+Some examples, with Blizzard's configuration as it was on December 19, 2026:
+
+| Game | Without auto-login | With auto-login |
+| --- | --- | --- |
+| World of Warcraft | `WoW.exe` | `WoW.exe -launcherlogin -uid wow` |
+| Diablo IV | `Diablo IV.exe -nostreamline -sso -launch` | `Diablo IV.exe -nostreamline -sso -launch -uid fenris` |
+| Hearthstone | `Hearthstone.exe -launch` | `Hearthstone.exe -launch -uid hsb` |
+| Overwatch | `Overwatch.exe` | `Overwatch.exe -uid pro` |
+
+The token is **never** in the launch arguments, where other programs could see
+it.
+
+### Auto-login step by step
+
+1. You press Play. OpenBattlenet asks Battle.net's login server for a token
+   for this one start of this game.
+2. It writes the token and the launch arguments to a file only your user can
+   read, and has umu start `openbnet-gamelogin.exe`, a small program of ours
+   whose source is in `crates/openbnet-gamelogin`.
+3. That program reads the file and deletes it at once. It puts the token,
+   encrypted, into the **Windows registry of the game's Proton prefix**, under
+   `HKEY_CURRENT_USER\Software\Blizzard Entertainment\Battle.net\Launch
+   Options`, with a few plain settings beside it: the region, the game account,
+   the language and the time. This is where Blizzard's games look for the
+   official app's sign-in.
+4. It starts the game's own program as any program starts another, and waits.
+   It does not touch the game while that runs.
+5. When the game ends, it deletes the token.
+
+If OpenBattlenet cannot get a token, it says so and does not start the game. If
+the game does not accept the token, it shows its own sign-in screen. "Play
+without signing in", in the menu beside Play, skips all of it and starts the
+game directly.
+
+### What is not done
+
+- **No injection.** OpenBattlenet loads no library into the game and does not
+  read or write its memory. To know whether a game still runs, it looks at
+  Linux's list of processes and the program files they have open.
+- **No changed programs.** It never edits a game's program. It downloads games
+  from Blizzard's own servers and checks them against Blizzard's checksums.
+- **No changed files for signing in.** The token goes into the Proton prefix,
+  not into the game's folder.
+
+### What does get written
+
+- Installing, updating or removing a game writes the game's files, of course,
+  and Blizzard's own record of what is installed (`.build.info`).
+- Proton and umu bring their own versions of Windows' system files, and may
+  apply fixes of their own for a game to the prefix. Those are theirs, not
+  OpenBattlenet's.
+
+This describes what OpenBattlenet does. It is not a promise about how Blizzard
+sees it: the token comes over the connection that the license agreement does
+not allow, see [The honest part](#the-honest-part).
+
+## Your CD key for the classic Diablo II games
+
+This has nothing to do with auto-login, which Diablo II (2000) and Lord of
+Destruction do not have. It is about installing them, which needs a CD key.
+
+Blizzard's own retail installer asks for your CD key and writes it, encrypted,
+into the game's data files, where the game reads it. OpenBattlenet does the
+same thing during setup. The one difference is that you do not have to look the
+key up: OpenBattlenet reads it from your Battle.net account and fills it in for
+you, so that you need not visit the account page and type it in yourself. If it
+cannot be read from there, you are asked for it.
+
+- The key goes **only into the game's own files**. OpenBattlenet does not keep
+  it anywhere else, log it, show it or send it to anyone. The game itself sends
+  it to Battle.net when you sign in there.
+- As the installer does, setup also writes a player name ("Player") beside the
+  key, and the game's folder and video settings into the registry of its Proton
+  prefix.
+- The game's program, `Diablo II.exe`, is Blizzard's and is not changed. It
+  starts through umu and Proton like every other game.
+
 ## How it talks to Battle.net
 
 **With the services off**, OpenBattlenet talks to Blizzard's websites and
@@ -110,7 +231,9 @@ These are promises you can check in the source code:
 - It **never hides its name.** Its own requests say `openbattlenet`. It
   contains none of Blizzard's keys or secrets. With the services on, it does
   use the official app's entry on the login server, as described above.
-- It **never modifies a running game or automates play.** No cheats, no bots.
+- It **never modifies a running game or automates play.** No cheats, no bots,
+  nothing injected. See [how games are
+  started](#how-games-are-started-and-what-auto-login-adds).
 - It **never bypasses Blizzard's security**, and Blizzard's software was never
   disassembled to build it (see [SOURCES.md](SOURCES.md)).
 

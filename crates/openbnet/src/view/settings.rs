@@ -93,6 +93,7 @@ fn symbol(page: SettingsPage) -> Icon {
         SettingsPage::FriendsChat => Icon::People,
         SettingsPage::VoiceChat => Icon::Microphone,
         SettingsPage::Notifications => Icon::Bell,
+        SettingsPage::Safety => Icon::Shield,
         SettingsPage::Privacy => Icon::Lock,
         SettingsPage::About => Icon::Info,
     }
@@ -110,7 +111,7 @@ fn tabs(app: &App) -> Element<'_, Message> {
         .spacing(6)
         .align_x(Alignment::Center);
         button(center(label))
-            .width(Fill)
+            .width(FillPortion(crate::fit::share(page.name(), 11.0, semibold())))
             .height(58)
             .padding([0, 4])
             .style(theme::side_item(chosen))
@@ -164,6 +165,7 @@ fn page_of(app: &App) -> Element<'_, Message> {
         SettingsPage::FriendsChat => friends_chat(app),
         SettingsPage::VoiceChat => super::voice_settings::page(app),
         SettingsPage::Notifications => super::notify_settings::page(app),
+        SettingsPage::Safety => super::safety::page(app),
         SettingsPage::Privacy => privacy(),
         SettingsPage::About => about(app),
     };
@@ -181,7 +183,10 @@ fn page_of(app: &App) -> Element<'_, Message> {
             .padding(0)
             .style(theme::secondary)
             .on_press_maybe(
-                (!matches!(app.settings_page, SettingsPage::Privacy | SettingsPage::About))
+                (!matches!(
+                    app.settings_page,
+                    SettingsPage::Safety | SettingsPage::Privacy | SettingsPage::About
+                ))
                     .then_some(Message::ResetSettings),
             )
     });
@@ -524,7 +529,7 @@ fn scroll<'a>(content: impl Into<Element<'a, Message>>, margin: f32) -> Element<
         .into()
 }
 
-fn line<'a>() -> Element<'a, Message> {
+pub(super) fn line<'a>() -> Element<'a, Message> {
     container(Space::new().width(Fill).height(1)).style(theme::hairline).into()
 }
 

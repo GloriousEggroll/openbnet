@@ -23,8 +23,11 @@ pub(super) const SERVICES: &str = mark!("Turns on friends, chat, groups, notific
     sign-in to games. While this is off, OpenBattlenet never connects to Battle.net's login server, \
     and you sign in to games in-game.");
 /// And what that may cost.
-pub(super) const SERVICES_RISK: &str = mark!("Blizzard's license agreement does not allow third-party programs \
-    to connect this way. Turning this on could get your account suspended or closed.");
+pub(super) const SERVICES_RISK: &str = mark!("Blizzard's license agreement does not permit usage of these \
+    features outside of the official client, and as such third-party programs are not officially \
+    permitted. Turning this on could get your account suspended or banned. This generally applies \
+    with any third-party software not officially approved by any vendor, and by enabling this you \
+    understand the risk involved, and that OpenBattlenet will not be responsible for your choice.");
 
 fn check<'a>(
     label: &'a str,
@@ -237,10 +240,12 @@ pub(super) fn services_dialog<'a>() -> Element<'a, Message> {
             theme::TEXT_SOFT,
         ),
         words(
-            t!("Blizzard's license agreement does not allow third-party programs to connect this \
-                way, and Blizzard can tell that OpenBattlenet is not the official app. Your account \
-                could be suspended or closed. This is at your own risk."),
+            crate::tr::text(SERVICES_RISK),
             theme::WARNING,
+        ),
+        words(
+            t!("OpenBattlenet gives its own name when it connects, so Blizzard can tell that you use it."),
+            theme::TEXT_SOFT,
         ),
         words(
             t!("You may be asked to sign in again. You can turn this off at any time."),

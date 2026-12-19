@@ -94,8 +94,7 @@
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net ตลอดจนชื่อเกม งานศิลป์ และโลโก้ทั้งหมดเป็นของ Blizzard Entertainment และเจ้าของสิทธิ์รายอื่นที่เกี่ยวข้อง",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net ไม่ได้ระบุว่า {game} เริ่มด้วยโปรแกรมใด OpenBattlenet จึงเริ่มเกมนี้ไม่ได้",
   "BattleTag or email": "BattleTag หรืออีเมล",
-  "Blizzard's license agreement does not allow third-party programs to connect this way, and Blizzard can tell that OpenBattlenet is not the official app. Your account could be suspended or closed. This is at your own risk.": "ข้อตกลงสิทธิ์การใช้งานของ Blizzard ไม่อนุญาตให้โปรแกรมของบุคคลที่สามเชื่อมต่อด้วยวิธีนี้ และ Blizzard สามารถรู้ได้ว่า OpenBattlenet ไม่ใช่แอปทางการ บัญชีของคุณอาจถูกระงับหรือปิด คุณต้องรับความเสี่ยงเอง",
-  "Blizzard's license agreement does not allow third-party programs to connect this way. Turning this on could get your account suspended or closed.": "ข้อตกลงสิทธิ์การใช้งานของ Blizzard ไม่อนุญาตให้โปรแกรมของบุคคลที่สามเชื่อมต่อด้วยวิธีนี้ การเปิดใช้อาจทำให้บัญชีของคุณถูกระงับหรือปิด",
+  "Blizzard's license agreement does not permit usage of these features outside of the official client, and as such third-party programs are not officially permitted. Turning this on could get your account suspended or banned. This generally applies with any third-party software not officially approved by any vendor, and by enabling this you understand the risk involved, and that OpenBattlenet will not be responsible for your choice.": "ข้อตกลงสิทธิ์การใช้งานของ Blizzard ไม่อนุญาตให้ใช้ฟีเจอร์เหล่านี้นอกไคลเอนต์ทางการ ดังนั้นโปรแกรมของบุคคลที่สามจึงไม่ได้รับอนุญาตอย่างเป็นทางการ การเปิดใช้อาจทำให้บัญชีของคุณถูกระงับหรือถูกแบน โดยทั่วไปข้อนี้ใช้กับซอฟต์แวร์ของบุคคลที่สามทุกชนิดที่ผู้ให้บริการไม่ได้อนุมัติอย่างเป็นทางการ เมื่อเปิดใช้ ถือว่าคุณเข้าใจความเสี่ยงที่เกี่ยวข้อง และเข้าใจว่า OpenBattlenet จะไม่รับผิดชอบต่อการเลือกของคุณ",
   "Blizzard's own web pages, shown inside OpenBattlenet": "หน้าเว็บของ Blizzard เองที่แสดงภายใน OpenBattlenet",
   "Block": "บล็อก",
   "Block List": "รายชื่อที่บล็อก",
@@ -947,5 +946,15 @@
   "This window changes with your choice, so you can see its colors.": "หน้าต่างนี้เปลี่ยนตามที่คุณเลือก เพื่อให้คุณเห็นสี",
   "Voice chat could not be turned on. You can try again in Settings › Voice Chat.": "เปิดแชทเสียงไม่ได้ คุณลองอีกครั้งได้ที่ การตั้งค่า › แชทเสียง",
   "Collapse Sidebar": "ยุบแถบด้านข้าง",
-  "Expand Sidebar": "ขยายแถบด้านข้าง"
+  "Expand Sidebar": "ขยายแถบด้านข้าง",
+  "Every game starts through umu and Proton, with the game's own unmodified program. That is the same with and without auto-login.": "ทุกเกมเริ่มผ่าน umu และ Proton ด้วยโปรแกรมของเกมเองที่ไม่ได้ดัดแปลง ไม่ว่าจะใช้การเข้าสู่ระบบอัตโนมัติหรือไม่ก็เหมือนกัน",
+  "Without auto-login, the game gets the launch arguments from Blizzard's own configuration for it, if there are any, and those you added yourself.": "หากไม่ใช้การเข้าสู่ระบบอัตโนมัติ เกมจะได้รับอาร์กิวเมนต์เริ่มเกมจากการกำหนดค่าของ Blizzard เอง (ถ้ามี) และอาร์กิวเมนต์ที่คุณเพิ่มเอง",
+  "With auto-login, it gets the same arguments and -uid with the code of the game's version. World of Warcraft also gets -launcherlogin. The official app adds these too.": "หากใช้การเข้าสู่ระบบอัตโนมัติ เกมจะได้รับอาร์กิวเมนต์เดิมและ -uid พร้อมรหัสเวอร์ชันของเกม World of Warcraft จะได้รับ -launcherlogin ด้วย แอปอย่างเป็นทางการก็เพิ่มสิ่งเหล่านี้เช่นกัน",
+  "Before that, a small helper program puts a sign-in token for this one start into the registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "ก่อนหน้านั้น โปรแกรมช่วยขนาดเล็กจะใส่โทเค็นเข้าสู่ระบบสำหรับการเริ่มครั้งนี้ครั้งเดียวแบบเข้ารหัสไว้ในรีจิสทรีของ Proton prefix ของเกม ซึ่งเป็นที่ที่เกมมองหา โทเค็นจะถูกลบเมื่อเกมจบลง",
+  "Nothing is injected into the game, and neither its program nor its files are changed to sign you in.": "ไม่มีการแทรกสิ่งใดเข้าไปในเกม และไม่มีการเปลี่ยนโปรแกรมหรือไฟล์ของเกมเพื่อเข้าสู่ระบบให้คุณ",
+  "How Games Are Started": "วิธีเริ่มเกม",
+  "Auto-login starts the game's own unmodified program and hands it a sign-in token. Nothing is injected into the game, and its files are not changed.": "การเข้าสู่ระบบอัตโนมัติจะเริ่มโปรแกรมของเกมเองที่ไม่ได้ดัดแปลงและส่งโทเค็นเข้าสู่ระบบให้ ไม่มีการแทรกสิ่งใดเข้าไปในเกม และไฟล์ของเกมไม่ถูกเปลี่ยนแปลง",
+  "Safety": "ความปลอดภัย",
+  "Account Safety Guide": "คู่มือความปลอดภัยของบัญชี",
+  "The guide is only available in English.": "คู่มือมีเฉพาะภาษาอังกฤษ"
 }

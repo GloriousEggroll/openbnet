@@ -123,6 +123,8 @@ pub enum Icon {
     Speaker,
     SpeakerOff,
     SpeakerLoud,
+    /// A shield with a tick: the account safety guide.
+    Shield,
     /// A padlock: the privacy policy.
     Lock,
 }
@@ -130,6 +132,7 @@ pub enum Icon {
 /// On a 16 by 16 grid. The colour is replaced when drawing.
 fn shape(icon: Icon) -> &'static str {
     match icon {
+        Icon::Shield => r#"<path d="M8 1.8l5 1.9v4c0 3.200-2.100 5.400-5 6.500-2.900-1.100-5-3.300-5-6.500v-4z"/><path d="M5.800 8l1.600 1.600 3-3.200"/>"#,
         Icon::Lock => r#"<rect x="3" y="7" width="10" height="7" rx="1.2"/><path d="M5.2 7V4.8a2.8 2.8 0 0 1 5.6 0V7"/>"#,
         Icon::ChevronDown => r#"<path d="M4 6l4 4 4-4"/>"#,
         Icon::ChevronUp => r#"<path d="M4 10l4-4 4 4"/>"#,

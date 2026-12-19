@@ -3137,15 +3137,15 @@ fn services_snapshots() {
     // panel that there is nobody to list.
     assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
     render(&app, "services-off");
-    let open = messages(&app, |ui| press(ui, "Open Settings"));
+    let open = messages(&app, |ui| press(ui, t!("Open Settings")));
     assert!(matches!(&open[..], [Message::OpenAppSettings]), "{open:?}");
-    let chats = messages(&app, |ui| press(ui, "Chats and Groups"));
+    let chats = messages(&app, |ui| press(ui, t!("Chats and Groups")));
     assert!(chats.is_empty(), "{chats:?}");
 
     let _ = app.update(Message::OpenAppSettings);
     assert!(app.settings_open && app.settings_page == app::SettingsPage::App);
     render(&app, "services-setting");
-    let tick = "Connect to Battle.net's social and login services";
+    let tick = t!("Connect to Battle.net's social and login services");
     let asked = messages(&app, |ui| press(ui, tick));
     let on = Message::ClientOption(ClientOption::OnlineServices(true));
     assert!(matches!(&asked[..], [Message::ClientOption(ClientOption::OnlineServices(true))]), "{asked:?}");
@@ -3866,6 +3866,31 @@ fn previews() {
         crate::look::set(look);
         render(&app, &format!("layout-{name}"));
     }
+}
+
+/// Settings › Safety, down to the end of the guide.
+#[test]
+fn safety_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Settings::default());
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::Safety;
+    render(&app, "settings-safety");
+    let online = messages(&app, |ui| press(ui, t!("Open in browser")));
+    assert!(matches!(online[..], [Message::Setup(crate::setup::Event::Safety)]), "{online:?}");
+    for (name, down) in [("guide", 320.0), ("starting", 1500.0), ("table", 2000.0), ("end", 90000.0)] {
+        write_after(client(&app), &format!("settings-safety-{name}"), NORMAL, |ui| {
+            ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+            let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -down };
+            ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+        });
+    }
+
+    let web = crate::setup::SAFETY;
+    let address = super::safety::address;
+    assert_eq!(address("#the-honest-part"), format!("{web}#the-honest-part"));
+    assert_eq!(address("PRIVACY.md"), web.replace("ACCOUNT-SAFETY", "PRIVACY"));
+    assert_eq!(address("https://example.com/a"), "https://example.com/a");
 }
 
 /// The questions of the first start, as they are answered.

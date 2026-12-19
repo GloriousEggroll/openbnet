@@ -19,17 +19,19 @@ use crate::model::{MenuEntry, Window};
 use crate::setup::{Event, Setup, Step};
 use crate::{frame, theme};
 
-pub const SIZE: Size = Size::new(780.0, 700.0);
+pub const SIZE: Size = Size::new(780.0, 756.0);
 const LANGUAGE_WIDTH: f32 = 170.0;
 const BUTTON: f32 = 110.0;
 
 /// What has to be known before choosing.
-const RISKS: [&str; 5] = [
+const RISKS: [&str; 6] = [
     mark!("OpenBattlenet is a third-party app. It is not made, approved or supported by Blizzard Entertainment."),
     app_settings::SERVICES_RISK,
     mark!("OpenBattlenet gives its own name when it connects, so Blizzard can tell that you use it."),
     mark!("Leaving this off lowers the risk, but does not remove it. If you cannot afford to lose your \
            account, use the official Battle.net app."),
+    mark!("Auto-login starts the game's own unmodified program and hands it a sign-in token. Nothing is \
+           injected into the game, and its files are not changed."),
     mark!("You type your password on Blizzard's own sign-in page. OpenBattlenet does not read or keep it."),
 ];
 

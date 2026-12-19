@@ -94,8 +94,7 @@
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net 及所有游戏名称、美术素材和标志均归 Blizzard Entertainment 及其各自所有者所有。",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net 未说明 {game} 由哪个程序启动，因此 OpenBattlenet 无法启动它",
   "BattleTag or email": "BattleTag 或电子邮箱",
-  "Blizzard's license agreement does not allow third-party programs to connect this way, and Blizzard can tell that OpenBattlenet is not the official app. Your account could be suspended or closed. This is at your own risk.": "Blizzard 的许可协议不允许第三方程序以这种方式连接，而且 Blizzard 能够识别出 OpenBattlenet 不是官方应用。你的账号可能会被封停或关闭。使用风险由你自行承担。",
-  "Blizzard's license agreement does not allow third-party programs to connect this way. Turning this on could get your account suspended or closed.": "Blizzard 的许可协议不允许第三方程序以这种方式连接。开启后，你的账号可能会被封停或关闭。",
+  "Blizzard's license agreement does not permit usage of these features outside of the official client, and as such third-party programs are not officially permitted. Turning this on could get your account suspended or banned. This generally applies with any third-party software not officially approved by any vendor, and by enabling this you understand the risk involved, and that OpenBattlenet will not be responsible for your choice.": "Blizzard 的许可协议不允许在官方客户端之外使用这些功能，因此第三方程序未获官方许可。开启后，你的账号可能会被暂停或封禁。这通常适用于任何未经供应商官方批准的第三方软件。启用即表示你了解其中的风险，并了解 OpenBattlenet 不对你的选择负责。",
   "Blizzard's own web pages, shown inside OpenBattlenet": "在 OpenBattlenet 内显示的 Blizzard 官方网页",
   "Block": "屏蔽",
   "Block List": "屏蔽名单",
@@ -947,5 +946,15 @@
   "This window changes with your choice, so you can see its colors.": "此窗口会随你的选择变化,方便你查看颜色。",
   "Voice chat could not be turned on. You can try again in Settings › Voice Chat.": "无法开启语音聊天。你可以在 设置 › 语音聊天 中重试。",
   "Collapse Sidebar": "收起侧边栏",
-  "Expand Sidebar": "展开侧边栏"
+  "Expand Sidebar": "展开侧边栏",
+  "Every game starts through umu and Proton, with the game's own unmodified program. That is the same with and without auto-login.": "所有游戏都通过 umu 和 Proton 启动,使用游戏自身未经修改的程序。无论是否自动登录都一样。",
+  "Without auto-login, the game gets the launch arguments from Blizzard's own configuration for it, if there are any, and those you added yourself.": "不使用自动登录时,游戏会收到 Blizzard 自己的配置中的启动参数(如果有),以及你自己添加的参数。",
+  "With auto-login, it gets the same arguments and -uid with the code of the game's version. World of Warcraft also gets -launcherlogin. The official app adds these too.": "使用自动登录时,游戏会收到相同的参数,以及带有游戏版本代码的 -uid。《魔兽世界》还会收到 -launcherlogin。官方应用也会添加这些参数。",
+  "Before that, a small helper program puts a sign-in token for this one start into the registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "在此之前,一个小型辅助程序会将仅用于本次启动的登录令牌加密后放入游戏 Proton 前缀的注册表,游戏会在那里查找。游戏结束时令牌会被删除。",
+  "Nothing is injected into the game, and neither its program nor its files are changed to sign you in.": "不会向游戏注入任何内容,也不会为了登录而更改游戏的程序或文件。",
+  "How Games Are Started": "游戏的启动方式",
+  "Auto-login starts the game's own unmodified program and hands it a sign-in token. Nothing is injected into the game, and its files are not changed.": "自动登录会启动游戏自身未经修改的程序,并向其提供登录令牌。不会向游戏注入任何内容,也不会更改游戏文件。",
+  "Safety": "安全",
+  "Account Safety Guide": "账号安全指南",
+  "The guide is only available in English.": "本指南仅提供英文版。"
 }

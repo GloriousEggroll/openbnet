@@ -308,6 +308,8 @@ pub enum SettingsPage {
     FriendsChat,
     VoiceChat,
     Notifications,
+    /// What openbnet means for the account; not in the official client.
+    Safety,
     /// The privacy policy; not in the official client.
     Privacy,
     About,
@@ -354,12 +356,13 @@ pub struct InstalledGame {
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 7] = [
+    pub const ALL: [SettingsPage; 8] = [
         SettingsPage::App,
         SettingsPage::GameSettings,
         SettingsPage::FriendsChat,
         SettingsPage::VoiceChat,
         SettingsPage::Notifications,
+        SettingsPage::Safety,
         SettingsPage::Privacy,
         SettingsPage::About,
     ];
@@ -371,6 +374,7 @@ impl SettingsPage {
             SettingsPage::FriendsChat => t!("Friends & Chat"),
             SettingsPage::VoiceChat => t!("Voice Chat"),
             SettingsPage::Notifications => t!("Notifications"),
+            SettingsPage::Safety => t!("Safety"),
             SettingsPage::Privacy => t!("Privacy"),
             SettingsPage::About => t!("About"),
         }
@@ -742,6 +746,8 @@ pub enum Message {
     ToggleIconLinks,
     /// What a card, a banner button or a link does.
     Follow(Target),
+    /// A link in the account safety guide, as it is written there.
+    SafetyLink(String),
     /// The publisher's page showing, in the browser.
     WebInBrowser,
     /// From the pane with this number; see [`Web`].
@@ -1353,6 +1359,8 @@ pub struct App {
     /// The tour of the window, while it shows.
     pub tour: Option<crate::tour::Tour>,
     pub settings_page: SettingsPage,
+    /// The account safety guide, for Settings › Safety.
+    pub safety_guide: Vec<crate::view::safety::Part>,
     /// What Settings › Voice Chat shows that is not saved.
     pub voice: crate::voice::Voice,
     /// Voice chat.
@@ -1591,6 +1599,7 @@ impl App {
             first_open: true,
             tour: None,
             settings_page: SettingsPage::default(),
+            safety_guide: crate::view::safety::guide(),
             voice: crate::voice::Voice::default(),
             calling: calling::Calling::default(),
             #[cfg(test)]
@@ -4439,7 +4448,9 @@ impl App {
                     SettingsPage::VoiceChat => {
                         return self.update(Message::Voice(crate::voice::Event::AskReset));
                     }
-                    SettingsPage::Privacy | SettingsPage::About => return Task::none(),
+                    SettingsPage::Safety | SettingsPage::Privacy | SettingsPage::About => {
+                        return Task::none();
+                    }
                 }
                 self.save()
             }
@@ -6194,6 +6205,7 @@ impl App {
             }
             Message::Tour(action) => self.tour_action(action),
             Message::Setup(event) => self.setup_event(event),
+            Message::SafetyLink(link) => open_in_browser(crate::view::safety::address(&link)),
             Message::OpenBlizzCon => self.open_blizzcon(),
             Message::Call(event) => self.call(event),
             Message::Voice(event) => {

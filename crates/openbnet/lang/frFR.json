@@ -94,8 +94,7 @@
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net et tous les noms de jeux, images et logos appartiennent à Blizzard Entertainment et à leurs autres propriétaires respectifs.",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net n’indique pas quel programme lance {game}, OpenBattlenet ne peut donc pas le démarrer",
   "BattleTag or email": "BattleTag ou e-mail",
-  "Blizzard's license agreement does not allow third-party programs to connect this way, and Blizzard can tell that OpenBattlenet is not the official app. Your account could be suspended or closed. This is at your own risk.": "Le contrat de licence de Blizzard n’autorise pas les programmes tiers à se connecter de cette façon, et Blizzard peut savoir qu’OpenBattlenet n’est pas l’application officielle. Votre compte pourrait être suspendu ou fermé. Vous le faites à vos risques et périls.",
-  "Blizzard's license agreement does not allow third-party programs to connect this way. Turning this on could get your account suspended or closed.": "Le contrat de licence de Blizzard n’autorise pas les programmes tiers à se connecter de cette façon. Si vous activez cette option, votre compte pourrait être suspendu ou fermé.",
+  "Blizzard's license agreement does not permit usage of these features outside of the official client, and as such third-party programs are not officially permitted. Turning this on could get your account suspended or banned. This generally applies with any third-party software not officially approved by any vendor, and by enabling this you understand the risk involved, and that OpenBattlenet will not be responsible for your choice.": "Le contrat de licence de Blizzard n’autorise pas l’utilisation de ces fonctionnalités en dehors du client officiel ; les programmes tiers ne sont donc pas officiellement autorisés. Si vous activez cette option, votre compte pourrait être suspendu ou banni. Cela vaut en général pour tout logiciel tiers non approuvé officiellement par l’éditeur concerné. En l’activant, vous comprenez le risque encouru et acceptez qu’OpenBattlenet ne soit pas responsable de votre choix.",
   "Blizzard's own web pages, shown inside OpenBattlenet": "Pages web de Blizzard, affichées dans OpenBattlenet",
   "Block": "Bloquer",
   "Block List": "Liste des joueurs bloqués",
@@ -959,5 +958,15 @@
   "This window changes with your choice, so you can see its colors.": "Cette fenêtre s’adapte à votre choix pour vous en montrer les couleurs.",
   "Voice chat could not be turned on. You can try again in Settings › Voice Chat.": "Le chat vocal n’a pas pu être activé. Vous pouvez réessayer dans Paramètres › Chat vocal.",
   "Collapse Sidebar": "Réduire la barre latérale",
-  "Expand Sidebar": "Développer la barre latérale"
+  "Expand Sidebar": "Développer la barre latérale",
+  "Every game starts through umu and Proton, with the game's own unmodified program. That is the same with and without auto-login.": "Chaque jeu est lancé via umu et Proton, avec le programme du jeu lui-même, non modifié. C’est identique avec ou sans connexion automatique.",
+  "Without auto-login, the game gets the launch arguments from Blizzard's own configuration for it, if there are any, and those you added yourself.": "Sans connexion automatique, le jeu reçoit les arguments de lancement de la configuration de Blizzard, s’il y en a, et ceux que vous avez ajoutés.",
+  "With auto-login, it gets the same arguments and -uid with the code of the game's version. World of Warcraft also gets -launcherlogin. The official app adds these too.": "Avec la connexion automatique, il reçoit les mêmes arguments, plus -uid avec le code de la version du jeu. World of Warcraft reçoit aussi -launcherlogin. L’application officielle les ajoute également.",
+  "Before that, a small helper program puts a sign-in token for this one start into the registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "Auparavant, un petit programme auxiliaire place un jeton de connexion valable pour ce seul lancement, chiffré, dans le registre du préfixe Proton du jeu, là où le jeu le cherche. Le jeton est supprimé à la fin du jeu.",
+  "Nothing is injected into the game, and neither its program nor its files are changed to sign you in.": "Rien n’est injecté dans le jeu, et ni son programme ni ses fichiers ne sont modifiés pour vous connecter.",
+  "How Games Are Started": "Comment les jeux sont lancés",
+  "Auto-login starts the game's own unmodified program and hands it a sign-in token. Nothing is injected into the game, and its files are not changed.": "La connexion automatique lance le programme du jeu, non modifié, et lui transmet un jeton de connexion. Rien n’est injecté dans le jeu et ses fichiers ne sont pas modifiés.",
+  "Safety": "Sécurité",
+  "Account Safety Guide": "Guide de sécurité du compte",
+  "The guide is only available in English.": "Le guide n’est disponible qu’en anglais."
 }

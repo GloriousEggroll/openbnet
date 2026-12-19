@@ -273,7 +273,7 @@ account risks either way.
 
 With [Battle.net's services](#battlenets-services) on, World of Warcraft
 starts signed in, on the license chosen on its page, and so
-does Diablo IV. Signing in to openbnet is enough. Blizzard's sign-in page
+do Diablo IV and Blizzard's other games, except the classic ones. Signing in to openbnet is enough. Blizzard's sign-in page
 ends with a token for the client, and openbnet keeps it. For every launch
 Blizzard's login server hands out another one for the game that works once,
 over the connection that friends and chat use. Only without that connection
@@ -296,7 +296,9 @@ shows its own login screen. `~/.local/share/openbnet/logs/sign-in.log` has the s
 sign-in, without anything secret.
 
 "Play without signing in", in the menu beside Play, leaves it to the game's
-own login screen. Other games always show theirs.
+own login screen. What exactly signing in adds to a game's start, with the
+launch arguments, is in [docs/ACCOUNT-SAFETY.md](docs/ACCOUNT-SAFETY.md); the
+client shows it under Settings → Safety.
 
 ## The first start
 
