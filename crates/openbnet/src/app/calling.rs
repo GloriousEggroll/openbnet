@@ -89,6 +89,8 @@ pub struct Calling {
     /// Which helper it is, so that the end of one before is not its end.
     generation: u64,
     number: u64,
+    /// The shapes of the names used to join, for when that fails.
+    shapes: String,
     /// Whether it was told that the two services' names did not match.
     puzzled: bool,
 }
@@ -500,6 +502,14 @@ impl App {
             }
         };
         self.tell_helper_settings();
+        let claim = |name| openbnet_voice::token::claim(&login.token, name).map(|text| shape(&text));
+        self.calling.shapes = format!(
+            "account {:?}, its token's {:?} by {:?}, channel {:?}",
+            shape(&login.account),
+            claim("f"),
+            claim("iss"),
+            shape(&access.uri)
+        );
         self.tell_helper(Command::Join {
             number: current.number,
             server: login.url,
@@ -588,7 +598,7 @@ impl App {
             }
             Some(wire::Event::Left { number }) if ours(number) => self.leave_voice(),
             Some(wire::Event::Failed { number, step, code }) if ours(number) => {
-                eprintln!("openbnet: the voice service refused: {step:?}, code {code}");
+                eprintln!("openbnet: the voice service refused: {step:?}, code {code}; {}", self.calling.shapes);
                 self.voice_failed(t!("Voice chat could not be joined.").to_owned())
             }
             Some(wire::Event::People { people }) => {

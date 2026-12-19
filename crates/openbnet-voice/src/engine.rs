@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use openbnet_voice::token;
 use openbnet_voice::wire::{Command, Event, Person, Step};
 
 /// Stands for a code where the library took no request.
@@ -118,12 +119,6 @@ impl Default for Engine {
             events: Vec::new(),
         }
     }
-}
-
-/// The account's name without the address around it.
-fn bare_account(account: &str) -> &str {
-    let account = account.strip_prefix("sip:").unwrap_or(account);
-    account.split('@').next().unwrap_or(account)
 }
 
 impl Engine {
@@ -280,7 +275,7 @@ impl Engine {
         let Some(join) = self.join.take() else { return Vec::new() };
         self.number = join.number;
         let mut asked = Vec::new();
-        let account = bare_account(&join.account).to_owned();
+        let account = token::account(&join.account, &join.login_token);
         // Another account, or another server, starts over.
         let moved = self.server.as_ref().is_some_and(|server| *server != join.server);
         if moved || self.account.as_ref().is_some_and(|signed_in| *signed_in != account) {
