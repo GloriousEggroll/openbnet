@@ -134,6 +134,15 @@ pub fn fields(mut data: &[u8]) -> Option<Vec<(u32, Value<'_>)>> {
     Some(found)
 }
 
+/// The numbers of a repeated field that came packed, all of them in one.
+pub fn unpack(mut packed: &[u8]) -> Vec<u64> {
+    let mut found = Vec::new();
+    while let Some(number) = take_varint(&mut packed) {
+        found.push(number);
+    }
+    found
+}
+
 /// The first number in `field`.
 pub fn number(message: &[u8], field: u32) -> Option<u64> {
     fields(message)?.into_iter().find_map(|(id, value)| match value {

@@ -1109,11 +1109,12 @@ fn friends_snapshots() {
             lines: vec![line(1, "Pat", false, "welcome!", now - 30)],
             unread: false,
             loaded: true,
+            voice: true,
         }],
         members: vec![
-            Member { account: 1, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role: 3 },
-            Member { account: 1234, name: "Example".to_owned(), battle_tag: "Example#1234".to_owned(), online: true, role: 2 },
-            Member { account: 7, name: "Someone With A Long Name".to_owned(), battle_tag: "Someone With A Long Name#1234".to_owned(), online: false, role: 1 },
+            Member { account: 1, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role: 3, voice: None },
+            Member { account: 1234, name: "Example".to_owned(), battle_tag: "Example#1234".to_owned(), online: true, role: 2, voice: None },
+            Member { account: 7, name: "Someone With A Long Name".to_owned(), battle_tag: "Someone With A Long Name#1234".to_owned(), online: false, role: 1, voice: None },
         ],
     });
     app.chats.open = Some(Room::Whisper(1));
@@ -2194,7 +2195,7 @@ fn the_group_menu_leads_to_the_right_dialog() {
     use crate::chat::{Channel, Dialog, Group as ChatGroup, Member, Notify};
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path(), Settings::default());
-    let member = |account, role| Member { account, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role };
+    let member = |account, role| Member { account, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role, voice: None };
     let channel = |id| Channel {
         id,
         name: "General".to_owned(),
@@ -2203,6 +2204,7 @@ fn the_group_menu_leads_to_the_right_dialog() {
         lines: Vec::new(),
         unread: false,
         loaded: true,
+        voice: true,
     };
     app.chats.groups.push(ChatGroup {
         id: 5,
@@ -2276,8 +2278,9 @@ fn a_member_suggests_and_those_who_run_the_group_invite() {
             lines: Vec::new(),
             unread: false,
             loaded: true,
+            voice: true,
         }],
-        members: vec![Member { account: 1, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role: 4 }],
+        members: vec![Member { account: 1, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role: 4, voice: None }],
         role: 4,
         privacy: crate::chat::Privacy::default(),
         multichat: false,
@@ -2342,6 +2345,7 @@ fn the_bell_sets_its_channel_at_once() {
         lines: Vec::new(),
         unread: false,
         loaded: true,
+        voice: true,
     };
     app.chats.groups.push(ChatGroup {
         id: 5,
@@ -2766,7 +2770,7 @@ fn removing_and_banning_ask_first() {
     use crate::chat::{Dialog, Group as ChatGroup, MemberEntry, MemberMenu, Member};
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path(), Settings::default());
-    let member = |account, role| Member { account, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role };
+    let member = |account, role| Member { account, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role, voice: None };
     app.chats.groups.push(ChatGroup {
         id: 5,
         name: "Example".to_owned(),
@@ -2818,7 +2822,7 @@ fn blocking_from_a_channel() {
     use crate::chat::{Group as ChatGroup, Member, MemberEntry, MemberMenu};
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path(), Settings::default());
-    let pat = Member { account: 1, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role: 4 };
+    let pat = Member { account: 1, name: "Pat".to_owned(), battle_tag: "Pat#1234".to_owned(), online: true, role: 4, voice: None };
     app.chats.groups.push(ChatGroup {
         id: 5,
         name: "Example".to_owned(),
@@ -2896,6 +2900,7 @@ fn with_multichat(app: &mut App, named: &str) {
         battle_tag: format!("{name}#1111"),
         online,
         role: 4,
+        voice: None,
     };
     app.chats.groups.push(ChatGroup {
         id: 9,
@@ -2910,6 +2915,7 @@ fn with_multichat(app: &mut App, named: &str) {
             lines: Vec::new(),
             unread: false,
             loaded: true,
+            voice: true,
         }],
         members: vec![member(1, "Pat", true), member(1234, "Example", true), member(2, "Lee", false)],
         role: 4,
@@ -3021,6 +3027,18 @@ fn a_chat_of_several_friends_is_made_renamed_and_left() {
         entries,
         vec![Some(StartChat), Some(WishList), None, Some(InviteToGroup), None, Some(RemoveFromChat), None, Some(Report), Some(Block)]
     );
+}
+
+fn render_voice_page(app: &mut App, name: &str) {
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::VoiceChat;
+    // Down to the keys, at the end.
+    write_after(client(app), name, NORMAL, |ui| {
+        ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+        let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -2000.0 };
+        ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+    });
+    app.settings_open = false;
 }
 
 /// Settings › Voice Chat, with made-up devices and no sound server: the
@@ -3203,6 +3221,7 @@ fn unread_channel_snapshots() {
         lines: Vec::new(),
         unread,
         loaded: true,
+        voice: true,
     };
     app.chats.groups.insert(0, ChatGroup {
         id: 5,
@@ -3220,6 +3239,7 @@ fn unread_channel_snapshots() {
             battle_tag: "Pat#1234".to_owned(),
             online: true,
             role: 1,
+            voice: None,
         }],
     });
     if let Some(chat) = app.chats.groups.iter_mut().find(|group| group.multichat) {
@@ -3327,4 +3347,256 @@ fn app_page(app: &mut App) {
     render(app, "app-closing");
     app.closing = None;
     app.settings_open = true;
+}
+
+/// Voice in the three kinds of chat, as the official client shows it, with
+/// what the buttons do and the sounds that go with it.
+#[test]
+fn voice_chat_snapshots() {
+    use crate::app::calling::{Current, Event, Place};
+    use crate::chat::Room;
+    use crate::cues::Cue;
+    use crate::link::Update;
+    use openbnet_social::club::{InVoice, MemberNow};
+    use openbnet_social::voice::{Access, Call, Credentials, Side};
+    use openbnet_voice::wire::{self, Person};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Settings::default());
+    app.settings.client.online_services = true;
+    with_multichat(&mut app, "");
+    let chat = Room::Channel { group: 9, channel: 3 };
+    app.chats.open = Some(chat);
+
+    // Not switched on: the headset asks first, and changes nothing.
+    let _ = app.update(Message::Call(Event::Turn(chat)));
+    assert_eq!(app.calling.asked, Some(Place::Chats));
+    assert!(app.calling.current.is_none() && !app.settings.voice.enabled);
+    write(crate::view::chats(&app), "vchat-ask", BIG_CHATS);
+    let _ = app.update(Message::Call(Event::Network { offline: true }));
+    write(crate::view::chats(&app), "vchat-ask-offline", BIG_CHATS);
+    let _ = app.update(Message::Call(Event::Network { offline: false }));
+    let _ = app.update(Message::Call(Event::Answer(true)));
+    let _ = app.update(Message::Call(Event::Loaded(5 << 20)));
+    write(crate::view::chats(&app), "vchat-download", BIG_CHATS);
+    let failed = openbnet_voice::library::Error::Offline("no route to host".to_owned());
+    let _ = app.update(Message::Call(Event::Installed(Err(failed))));
+    assert!(!app.settings.voice.enabled && app.calling.asked.is_some());
+    write(crate::view::chats(&app), "vchat-no-network", BIG_CHATS);
+    let _ = app.update(Message::Call(Event::Answer(false)));
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::VoiceChat;
+    render(&app, "vchat-setting-off");
+    let _ = app.update(Message::Call(Event::Network { offline: true }));
+    render(&app, "vchat-setting-offline");
+    let _ = app.update(Message::Call(Event::Ask(Place::Settings)));
+    render(&app, "vchat-setting-ask");
+    let _ = app.update(Message::Call(Event::Answer(false)));
+
+    // On, with a file as large as the library in its place.
+    let library = openbnet_voice::library::path(dir.path());
+    let library = if library.starts_with(&app.paths.data_dir) {
+        library
+    } else {
+        openbnet_voice::library::path(&app.paths.data_dir)
+    };
+    std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+    std::fs::File::create(&library).unwrap().set_len(20_225_496).unwrap();
+    app.calling.offline = false;
+    // Nobody waits for it any more: it goes again.
+    let _ = app.update(Message::Call(Event::Installed(Ok(()))));
+    assert!(!app.settings.voice.enabled && !library.exists());
+    std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+    std::fs::File::create(&library).unwrap().set_len(20_225_496).unwrap();
+    let _ = app.update(Message::Call(Event::Ask(Place::Settings)));
+    let _ = app.update(Message::Call(Event::Answer(true)));
+    assert!(app.settings.voice.enabled && app.calling.asked.is_none());
+    render(&app, "vchat-setting-on");
+    app.settings_open = false;
+
+    let credentials = || Credentials {
+        account: ".own.".to_owned(),
+        token: "t".to_owned(),
+        url: "https://voice.example".to_owned(),
+        muted: false,
+    };
+    let access = || Ok((credentials(), Access { uri: "sip:x@y".to_owned(), credentials: credentials() }));
+    let joined = |app: &mut App, room: Room, number: u64| {
+        let _ = app.update(Message::Call(Event::Turn(room)));
+        assert!(app.calling.is_in(room));
+        let _ = app.update(Message::Social(Update::VoiceAccess { room, access: access() }));
+        let there = wire::Event::Joined { number };
+        let _ = app.update(Message::Call(Event::Helper(0, Some(there))));
+    };
+    let last = |app: &App| app.cues.last().map(|(cue, _)| *cue);
+    let voice = |account, stream: Option<u64>, muted| MemberNow {
+        account,
+        active: None,
+        voice: Some(stream.map(|stream| InVoice { id: format!("bnet_id.{account}"), stream, muted })),
+    };
+    let person = |account: u64, speaking| Person {
+        uri: format!("sip:.x.bnet_id.{account}.@y"),
+        account: format!(".x.bnet_id.{account}."),
+        own: account == 1234,
+        speaking,
+    };
+
+    // A chat of several friends: one is there already, which shows before
+    // the account joins, and with no sound.
+    let _ = app.update(Message::Social(Update::MembersNow { group: 9, states: vec![voice(2, Some(3), false)] }));
+    write(crate::view::chats(&app), "vchat-several-outside", BIG_CHATS);
+    assert!(app.cues.is_empty());
+    joined(&mut app, chat, 1);
+    assert_eq!(last(&app), Some(Cue::Join));
+    let people = vec![person(1234, false), person(2, true)];
+    let _ = app.update(Message::Call(Event::Helper(0, Some(wire::Event::People { people }))));
+    assert!(app.speaks(2) && !app.speaks(1));
+    write(crate::view::chats(&app), "vchat-several-inside", BIG_CHATS);
+    // Another joins and leaves.
+    let _ = app.update(Message::Social(Update::MembersNow { group: 9, states: vec![voice(1, Some(3), true)] }));
+    assert_eq!(last(&app), Some(Cue::OtherJoins));
+    let _ = app.update(Message::Call(Event::Mute));
+    assert!(app.calling.muted);
+    assert_eq!(last(&app), Some(Cue::MicrophoneOff));
+    let _ = app.update(Message::Call(Event::MuteOther(2)));
+    assert_eq!(last(&app), Some(Cue::OtherMuted));
+    write(crate::view::chats(&app), "vchat-several-muted", BIG_CHATS);
+    let _ = app.update(Message::Call(Event::Mute));
+    assert_eq!(last(&app), Some(Cue::MicrophoneOn));
+    let _ = app.update(Message::Social(Update::MembersNow { group: 9, states: vec![voice(1, None, false)] }));
+    assert_eq!(last(&app), Some(Cue::OtherLeaves));
+    render(&app, "vchat-top");
+
+    // To a friend: one voice at a time.
+    app.chats.open = Some(Room::Whisper(3));
+    joined(&mut app, Room::Whisper(3), 2);
+    assert!(!app.calling.is_in(chat) && app.calling.unheard.is_empty());
+    let active = Side { active: true, muted: false };
+    let calls = |call| Message::Social(Update::Calls(std::collections::BTreeMap::from([(3, call)])));
+    let _ = app.update(calls(Call { own: active, ringing: true, ..Call::default() }));
+    write(crate::view::chats(&app), "vchat-friend-ringing", BIG_CHATS);
+    let _ = app.update(calls(Call { own: active, theirs: active, ..Call::default() }));
+    assert_eq!(last(&app), Some(Cue::OtherJoins));
+    let _ = app.update(Message::Call(Event::Helper(
+        0,
+        Some(wire::Event::People { people: vec![person(1234, true), person(3, false)] }),
+    )));
+    write(crate::view::chats(&app), "vchat-friend-inside", BIG_CHATS);
+    let _ = app.update(Message::Call(Event::Turn(Room::Whisper(3))));
+    assert_eq!((app.calling.current, last(&app)), (None::<Current>, Some(Cue::Leave)));
+
+    // And from a friend: told of once, however often it rings.
+    let _ = app.update(calls(Call::default()));
+    let told = app.alerted.len();
+    let incoming = Call { theirs: active, incoming: true, ..Call::default() };
+    let _ = app.update(calls(incoming));
+    let _ = app.update(calls(incoming));
+    assert_eq!(app.alerted.len(), told + 1);
+    assert_eq!(app.alerted.last().unwrap().0, crate::alerts::Category::WhisperVoice);
+    write(crate::view::chats(&app), "vchat-friend-rings", BIG_CHATS);
+
+    // A group's channel.
+    let mut group = app.chats.groups[0].clone();
+    group.id = 5;
+    group.name = "Raiders".to_owned();
+    group.multichat = false;
+    group.channels[0].name = "General".to_owned();
+    for member in &mut group.members {
+        member.voice = Some(InVoice { id: String::new(), stream: 3, muted: member.account == 2 });
+    }
+    app.chats.groups.push(group);
+    let channel = Room::Channel { group: 5, channel: 3 };
+    app.chats.open = Some(channel);
+    write(crate::view::chats(&app), "vchat-group-outside", BIG_CHATS);
+    // The headset of a channel's row: under the pointer only, and it joins
+    // without opening the channel.
+    let headset = Point::new(BIG_CHATS.width * 0.387, 115.0);
+    write_after(crate::view::chats(&app), "vchat-group-pointed", BIG_CHATS, |ui| {
+        rest_at(ui, Point::new(headset.x - 70.0, headset.y));
+    });
+    let pressed = |app: &App| {
+        let chats = crate::view::chats(app);
+        let mut ui = Simulator::with_size(iced::Settings::default(), BIG_CHATS, chats);
+        click_at(&mut ui, headset);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let found = pressed(&app);
+    assert!(
+        matches!(found[..], [Message::Call(Event::Turn(room))] if room == channel),
+        "{found:?}"
+    );
+    joined(&mut app, channel, 3);
+    write(crate::view::chats(&app), "vchat-group-inside", BIG_CHATS);
+
+    // The keys, told by the desktop while a game is in front.
+    use crate::shortcuts::Event as Told;
+    use crate::voice::{Binding, Transmission};
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    assert_eq!(app.shortcuts(true), None);
+    app.settings.voice.transmission = Transmission::PushToTalk;
+    app.settings.voice.push_to_talk_key = Some("F8".to_owned());
+    app.settings.voice.toggle_mute_key = Some("F9".to_owned());
+    assert_eq!(app.shortcuts(false).map(|wanted| wanted.len()), Some(2));
+    app.voice.listening = Some(Binding::ToggleMute);
+    assert_eq!(app.shortcuts(true), None);
+    app.voice.listening = None;
+    let tell = |app: &mut App, told: Told| {
+        let _ = app.update(Message::Call(Event::Keys(told)));
+    };
+    let press = |app: &mut App, key: Named| {
+        let _ = app.update(Message::Call(Event::Pressed(Key::Named(key), Modifiers::empty())));
+    };
+    // A question closed without an answer does not come back with every
+    // voice, but in the settings, and for another key.
+    tell(&mut app, Told::Unanswered);
+    assert_eq!(app.shortcuts(false), None);
+    assert!(app.shortcuts(true).is_some());
+    app.settings.voice.toggle_mute_key = Some("F10".to_owned());
+    assert!(app.shortcuts(false).is_some());
+    app.settings.voice.toggle_mute_key = Some("F9".to_owned());
+    tell(&mut app, Told::Refused);
+    render_voice_page(&mut app, "voice-keys-here-only");
+    tell(&mut app, Told::Unknown);
+    render_voice_page(&mut app, "voice-keys-unknown");
+    // Without the desktop the window's own keyboard does it.
+    press(&mut app, Named::F9);
+    assert!(app.calling.muted);
+    press(&mut app, Named::F9);
+    assert!(!app.calling.muted);
+    let keys = [(Binding::PushToTalk, "F8".to_owned()), (Binding::ToggleMute, String::new())];
+    tell(&mut app, Told::Given(keys.into(), None));
+    render_voice_page(&mut app, "voice-keys-one-given");
+    // With it, the same press does not count twice.
+    press(&mut app, Named::F8);
+    assert_ne!(last(&app), Some(Cue::TalkOn));
+    tell(&mut app, Told::Down(Binding::PushToTalk));
+    assert_eq!(last(&app), Some(Cue::TalkOn));
+    tell(&mut app, Told::Up(Binding::PushToTalk));
+    assert_eq!(last(&app), Some(Cue::TalkOff));
+    // Nobody stays on the air when the desktop stops telling.
+    tell(&mut app, Told::Down(Binding::PushToTalk));
+    tell(&mut app, Told::Asked);
+    assert_eq!(last(&app), Some(Cue::TalkOff));
+    let keys = [(Binding::PushToTalk, "F8".to_owned()), (Binding::ToggleMute, String::new())];
+    tell(&mut app, Told::Given(keys.into(), None));
+    // Turned off in the desktop's settings while held.
+    tell(&mut app, Told::Down(Binding::PushToTalk));
+    tell(&mut app, Told::Given([(Binding::ToggleMute, String::new())].into(), None));
+    assert_eq!(last(&app), Some(Cue::TalkOff));
+    // Bound by the user without the desktop saying so.
+    tell(&mut app, Told::Down(Binding::ToggleMute));
+    assert!(app.calling.muted);
+    press(&mut app, Named::F9);
+    assert!(app.calling.muted);
+    tell(&mut app, Told::Down(Binding::ToggleMute));
+    assert!(!app.calling.muted);
+
+    // A refusal leaves, with the sound for it.
+    let refused = wire::Event::Failed { number: 3, step: wire::Step::Channel, code: 1 };
+    let _ = app.update(Message::Call(Event::Helper(0, Some(refused))));
+    assert_eq!((app.calling.current, last(&app)), (None, Some(Cue::Error)));
+
+    // Switched off, the library is gone.
+    let _ = app.update(Message::Call(Event::Off));
+    assert!(!app.settings.voice.enabled && !library.exists());
 }

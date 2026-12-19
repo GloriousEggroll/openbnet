@@ -20,6 +20,7 @@ pub mod recent_players;
 pub mod report;
 pub mod rpc;
 pub mod session;
+pub mod voice;
 pub mod whisper;
 
 pub use openbnet_account::Error;

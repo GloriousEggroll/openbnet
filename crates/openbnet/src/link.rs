@@ -22,7 +22,7 @@ use crate::chat::{self, Group, Line, Room};
 use openbnet_social::{block_list, club, friends, recent_players, report};
 use crate::friends::{Friend, Presence, Status};
 use crate::rich_presence;
-use openbnet_social::whisper;
+use openbnet_social::{voice, whisper};
 
 /// What the app shows of the connection.
 #[derive(Debug, Clone)]
@@ -144,6 +144,16 @@ pub enum Update {
     /// Friends were invited to a chat of several friends, or not: what to
     /// say. The groups follow.
     ChatInvited(Result<(), String>),
+    /// What lets the account sign in to the voice service and join a room's
+    /// voice, or what to say.
+    VoiceAccess { room: Room, access: Result<(voice::Credentials, voice::Access), String> },
+    /// How voice with friends stands, as it is now.
+    Calls(BTreeMap<u64, voice::Call>),
+    /// Members came or went, or joined or left voice, or muted themselves.
+    MembersNow { group: u64, states: Vec<club::MemberNow> },
+    /// The connection broke during voice with a friend, which the server
+    /// ended with it.
+    VoiceLost,
 }
 
 /// A friend request the account sent.
@@ -303,6 +313,18 @@ pub enum Request {
     /// "Remove from Chat" of someone invited to a chat who has not joined:
     /// takes the invitation back.
     RevokeChatInvite { group: u64, account: u64 },
+    /// Follows calls of friends, or stops: voice chat was switched on or
+    /// off.
+    Voice(bool),
+    /// Asks for what is needed to join a room's voice.
+    JoinVoice(Room),
+    /// The account is in a room's voice now, or muted itself there.
+    InVoice { room: Room, muted: bool },
+    LeaveVoice(Room),
+    /// "Cancel" while a friend is rung.
+    CancelRing(u64),
+    /// "Ignore" when a friend rings.
+    IgnoreRing(u64),
     Stop,
 }
 
@@ -340,6 +362,8 @@ fn service_name(service: u32) -> String {
         "bnet.protocol.connection.ConnectionService",
         "bnet.protocol.session.v2.client.SessionListener",
         "bnet.protocol.account.v2.client.AccountListener",
+        "bnet.protocol.channel.v2.ChannelListener",
+        "bnet.protocol.channel.v2.membership.ChannelMembershipListener",
     ];
     known
         .into_iter()
@@ -430,11 +454,13 @@ fn run(
     updates: &UnboundedSender<Update>,
 ) {
     let mut failures = 0;
+    let mut speaking = Speaking::default();
     loop {
         let ended = match account.login_connection() {
             Ok(mut connection) => {
                 let since = Instant::now();
-                let ended = follow(&mut connection, &mut presence, &mut kept, requests, updates);
+                let ended =
+                    follow(&mut connection, &mut presence, &mut kept, &mut speaking, requests, updates);
                 let ended = match connection.goodbye() {
                     Some(session::SIGNED_IN_ELSEWHERE) => Ok(Ended::Replaced),
                     _ => ended,
@@ -459,7 +485,8 @@ fn run(
                 let _ = updates.unbounded_send(Update::SignedInElsewhere);
                 return;
             }
-            Ok(Ended::Dropped) | Err(_) => {}
+            Ok(Ended::Dropped) => eprintln!("openbnet: the connection ended; opening another"),
+            Err(error) => eprintln!("openbnet: no connection for now: {error}"),
         }
         let wait = retry_after(failures, jitter());
         failures += 1;
@@ -473,6 +500,15 @@ fn run(
                 Ok(Request::Seen) => kept.mark_seen(),
                 Ok(Request::Dismiss(id)) => kept.dismiss(id),
                 Ok(Request::Clear(kind)) => kept.clear(kind),
+                Ok(Request::Voice(on)) => speaking.on = on,
+                Ok(Request::InVoice { room: room @ Room::Channel { .. }, muted }) => {
+                    speaking.room = Some((room, muted));
+                }
+                Ok(Request::LeaveVoice(_)) => speaking.room = None,
+                Ok(Request::JoinVoice(room)) => {
+                    let access = Err(t!("Voice chat is not available right now.").to_owned());
+                    let _ = updates.unbounded_send(Update::VoiceAccess { room, access });
+                }
                 Ok(Request::Notify(notification)) => {
                     kept.apply([notifications::Change::Added(notification)]);
                 }
@@ -480,6 +516,217 @@ fn run(
             }
         }
     }
+}
+
+/// What the connection has to do with voice chat.
+#[derive(Default)]
+struct Speaking {
+    /// Voice chat is switched on.
+    on: bool,
+    /// The room whose voice the account is in, and whether muted.
+    room: Option<(Room, bool)>,
+    /// Voice with friends, once the server took it.
+    calls: Option<voice::Calls>,
+    /// The group is to be told anew that the account is in voice, once it
+    /// is subscribed to on this connection.
+    untold: bool,
+    shown: BTreeMap<u64, voice::Call>,
+}
+
+impl Speaking {
+    /// Follows calls, if wanted and not yet done; `told` tells why not.
+    fn follow(&mut self, connection: &mut LoginConnection, told: bool) {
+        if !self.on || self.calls.is_some() {
+            return;
+        }
+        let own = connection.account().unwrap_or(0);
+        let games = connection.game_accounts();
+        let game = games.iter().find(|(high, _)| *high as u32 == presence::LAUNCHER);
+        let Some(&(high, low)) = game else { return };
+        match voice::Calls::start(connection, own, EntityId { high, low }) {
+            Ok(calls) => self.calls = Some(calls),
+            Err(error) if told => eprintln!("openbnet: calls of friends are not followed: {error}"),
+            Err(_) => {}
+        }
+    }
+
+    /// A new connection: the server forgot what was said on the last one.
+    fn again(&mut self, updates: &UnboundedSender<Update>) {
+        self.calls = None;
+        match self.room {
+            Some((Room::Channel { .. }, _)) => self.untold = true,
+            Some((Room::Whisper(_), _)) => {
+                self.room = None;
+                let _ = updates.unbounded_send(Update::VoiceLost);
+            }
+            None => {}
+        }
+        self.show(updates);
+    }
+
+    /// The groups are subscribed to: the one whose voice the account is in
+    /// is told so, if this connection has not done it. The server refuses
+    /// it earlier (11029, "not subscribed").
+    fn groups_open(&mut self, connection: &mut LoginConnection) {
+        if !std::mem::take(&mut self.untold) {
+            return;
+        }
+        if let Some((Room::Channel { group, channel }, muted)) = self.room {
+            let own = connection.account().unwrap_or(0);
+            if let Err(error) = voice::tell(connection, own, group, channel, true, muted) {
+                eprintln!("openbnet: the group was not told of the voice: {error}");
+            }
+        }
+    }
+
+    /// Tells the window how calls stand, if that changed.
+    fn show(&mut self, updates: &UnboundedSender<Update>) {
+        let now = self.calls.as_ref().map(voice::Calls::shown).unwrap_or_default();
+        if now != self.shown {
+            self.shown = now.clone();
+            let _ = updates.unbounded_send(Update::Calls(now));
+        }
+    }
+
+    /// Does what the window asks about voice.
+    fn ask(
+        &mut self,
+        connection: &mut LoginConnection,
+        social: &Social,
+        request: Request,
+        updates: &UnboundedSender<Update>,
+    ) {
+        let own = connection.account().unwrap_or(0);
+        let done = match request {
+            Request::Voice(on) => {
+                self.on = on;
+                if on {
+                    self.follow(connection, true);
+                } else if let Some(mut calls) = self.calls.take() {
+                    calls.stop(connection);
+                }
+                Ok(())
+            }
+            Request::JoinVoice(room @ Room::Channel { group, channel }) => {
+                let found = voice::access(connection, own, group, channel);
+                give_access(connection, room, found, updates);
+                Ok(())
+            }
+            Request::JoinVoice(room @ Room::Whisper(peer)) => {
+                self.follow(connection, true);
+                let game = social.presences.launcher_of(peer);
+                let joined = match &mut self.calls {
+                    Some(calls) => calls.join(connection, peer, game),
+                    None => Err(openbnet_social::Error::LoginServer("calls are not followed".to_owned())),
+                };
+                match joined {
+                    Ok(wish) => wish.into_iter().for_each(|wish| carry_out(connection, wish, updates)),
+                    Err(error) => give_access(connection, room, Err(error), updates),
+                }
+                Ok(())
+            }
+            Request::InVoice { room, muted } => {
+                let new = self.room.map(|(room, _)| room) != Some(room);
+                self.room = Some((room, muted));
+                match (room, &mut self.calls) {
+                    (Room::Channel { group, channel }, _) => {
+                        voice::tell(connection, own, group, channel, true, muted)
+                    }
+                    (Room::Whisper(peer), Some(calls)) if new => {
+                        let online = social.presences.launcher_of(peer).is_some();
+                        let id = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |since| since.as_micros() as u64);
+                        calls.joined(connection, peer, muted, online, Instant::now(), id)
+                    }
+                    (Room::Whisper(peer), Some(calls)) => calls.mute(connection, peer, muted),
+                    (Room::Whisper(_), None) => Ok(()),
+                }
+            }
+            Request::LeaveVoice(room) => {
+                if self.room.is_some_and(|(now, _)| now == room) {
+                    self.room = None;
+                }
+                match (room, &mut self.calls) {
+                    (Room::Channel { group, channel }, _) => {
+                        voice::tell(connection, own, group, channel, false, false)
+                    }
+                    (Room::Whisper(peer), Some(calls)) => {
+                        calls.leave(connection, peer, Instant::now())
+                    }
+                    (Room::Whisper(_), None) => Ok(()),
+                }
+            }
+            Request::CancelRing(peer) => match &mut self.calls {
+                Some(calls) => calls.cancel_ring(connection, peer),
+                None => Ok(()),
+            },
+            Request::IgnoreRing(peer) => {
+                if let Some(calls) = &mut self.calls {
+                    calls.ignore(peer);
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        };
+        if let Err(error) = done {
+            eprintln!("openbnet: the others were not told about the voice: {error}");
+        }
+        self.show(updates);
+    }
+
+    /// Takes in a call from the server, if it is about voice with friends.
+    fn handle(
+        &mut self,
+        connection: &mut LoginConnection,
+        social: &Social,
+        call: &openbnet_social::rpc::ServerCall,
+        updates: &UnboundedSender<Update>,
+    ) {
+        let Some(calls) = &mut self.calls else { return };
+        let launcher = |account| social.presences.launcher_of(account);
+        let is_friend =
+            |account| social.friends.friends.iter().any(|friend| friend.account == account);
+        let wishes = calls.handle(connection, call, Instant::now(), &launcher, &is_friend);
+        for wish in wishes.into_iter().flatten() {
+            carry_out(connection, wish, updates);
+        }
+        self.show(updates);
+    }
+
+    fn tick(&mut self, connection: &mut LoginConnection, updates: &UnboundedSender<Update>) {
+        if let Some(calls) = &mut self.calls {
+            calls.tick(connection, Instant::now());
+            self.show(updates);
+        }
+    }
+}
+
+fn carry_out(connection: &mut LoginConnection, wish: voice::Wish, updates: &UnboundedSender<Update>) {
+    match wish {
+        voice::Wish::Join { peer, access } => {
+            give_access(connection, Room::Whisper(peer), Ok(access), updates);
+        }
+        voice::Wish::Failed { peer } => {
+            let access = Err(t!("Voice chat could not be joined.").to_owned());
+            let _ = updates.unbounded_send(Update::VoiceAccess { room: Room::Whisper(peer), access });
+        }
+    }
+}
+
+/// Hands the window the access to a room's voice, with the login to the
+/// voice service.
+fn give_access(
+    connection: &mut LoginConnection,
+    room: Room,
+    access: Result<voice::Access, openbnet_social::Error>,
+    updates: &UnboundedSender<Update>,
+) {
+    let access = access.and_then(|access| Ok((voice::login(connection)?, access))).map_err(|error| {
+        eprintln!("openbnet: no access to the voice: {error}");
+        t!("Voice chat could not be joined.").to_owned()
+    });
+    let _ = updates.unbounded_send(Update::VoiceAccess { room, access });
 }
 
 enum Ended {
@@ -495,6 +742,7 @@ fn follow(
     connection: &mut LoginConnection,
     presence: &mut Presence,
     kept: &mut Notifications,
+    speaking: &mut Speaking,
     requests: &Receiver<Request>,
     updates: &UnboundedSender<Update>,
 ) -> Result<Ended, AccountError> {
@@ -504,8 +752,8 @@ fn follow(
     if let Err(error) = session::open_session(connection, &games) {
         eprintln!("openbnet: no session, so friends may not see openbnet online: {error}");
     }
-    let mut alive = Instant::now();
-    // The session ended, though not by another sign-in: a new one is due.
+    // The session ended, though not by another sign-in: everything is
+    // started anew, as groups and voice belong to the session.
     let mut lost = false;
     let mut social = Social::start(connection, kept.marks().collect::<Vec<_>>())?;
     // The server tells only of unread conversations; those read meanwhile
@@ -544,6 +792,11 @@ fn follow(
     // The launcher says of itself that it is in the app, as the official
     // one does; a game says what its player does by itself.
     let mut in_app = tell_in_app(connection, &games, false);
+    speaking.again(updates);
+    if whispers {
+        speaking.groups_open(connection);
+    }
+    speaking.follow(connection, false);
     // Both asked once more a while later, should the session have come
     // unseen.
     let mut asked_again = false;
@@ -977,6 +1230,14 @@ fn follow(
                     }
                     let _ = updates.unbounded_send(Update::Blocked { account, done: done.is_ok() });
                 }
+                Ok(
+                    request @ (Request::Voice(_)
+                    | Request::JoinVoice(_)
+                    | Request::InVoice { .. }
+                    | Request::LeaveVoice(_)
+                    | Request::CancelRing(_)
+                    | Request::IgnoreRing(_)),
+                ) => speaking.ask(connection, &social, request, updates),
                 Ok(request) => ask(connection, request, updates),
             }
         }
@@ -984,7 +1245,9 @@ fn follow(
             asked_again = true;
             doing = doing || follow_doing(connection, &mut social, own, true);
             in_app = in_app || tell_in_app(connection, &games, true);
+            speaking.follow(connection, true);
         }
+        speaking.tick(connection, updates);
         if !counted && started.elapsed() >= FIELDS_AFTER {
             counted = true;
             let followed = if doing { "followed" } else { "not followed" };
@@ -993,14 +1256,6 @@ fn follow(
             eprintln!("openbnet: that the account's own launcher is in the app was {told}");
             print_rich_presence(connection, &social.presences, &text_files, own);
             print_field_counts(&social.presences);
-        }
-        if alive.elapsed() >= session::SESSION_ALIVE_EVERY {
-            alive = Instant::now();
-            if let Err(error) = session::keep_session(connection) {
-                // The server may have said why: that is read first.
-                eprintln!("openbnet: the session was not kept ({error})");
-                lost = true;
-            }
         }
         // Short, so that a status chosen meanwhile goes out at once.
         match connection.next_call_within(Duration::from_millis(200))? {
@@ -1014,10 +1269,12 @@ fn follow(
             Some(call)
                 if (!whispers || !doing || !in_app) && whisper::is_session_created(&call) =>
             {
+                speaking.follow(connection, false);
                 if !whispers {
                     whispers = subscribe_whispers(connection, updates);
                     if whispers {
                         group_invites = load_groups(connection, updates);
+                        speaking.groups_open(connection);
                         show_group_invites(&mut social, &group_invites);
                         *kept = social.notifications.clone();
                         show(&social, updates);
@@ -1034,6 +1291,17 @@ fn follow(
                 if tracing {
                     let name = service_name(call.service);
                     eprintln!("openbnet: call {name} {} ({} bytes)", call.method, call.body.len());
+                }
+                speaking.handle(connection, &social, &call, updates);
+                // To learn how the server marks who is in voice.
+                for [joined, active, microphone] in club::voice_marks(&call) {
+                    let mark = |mark: Option<u64>| mark.map_or("-".to_owned(), |mark| mark.to_string());
+                    eprintln!(
+                        "openbnet: a member's voice: joined {}, active {}, microphone {}",
+                        mark(joined),
+                        mark(active),
+                        mark(microphone)
+                    );
                 }
                 // Whispers are for the window, and for the bell too.
                 if let Some(event) = whisper::event(&call) {
@@ -1061,8 +1329,9 @@ fn follow(
             }
             None if !connection.is_open() => return Ok(Ended::Dropped),
             None if std::mem::take(&mut lost) => {
-                alive = Instant::now();
-                reopen_session(connection);
+                if may_return() {
+                    return Ok(Ended::Dropped);
+                }
             }
             None => {}
         }
@@ -1798,6 +2067,7 @@ fn load_groups(
                     battle_tag: sent.invitee_battle_tag,
                     online: false,
                     role: club::role::MEMBER,
+                    voice: None,
                 })
                 .collect()
         } else {
@@ -1832,6 +2102,7 @@ fn load_groups(
                     lines: Vec::new(),
                     unread: stream.unread(),
                     loaded: false,
+                    voice: stream.voice != club::Voice::None,
                 })
                 .collect(),
             members: members
@@ -1842,6 +2113,7 @@ fn load_groups(
                     battle_tag: member.battle_tag.clone(),
                     online: member.active,
                     role: member.role,
+                    voice: member.voice,
                 })
                 .collect(),
         });
@@ -2007,6 +2279,7 @@ fn club_event(
             Update::GroupNotifications { group: club, settings: notifications(&settings) }
         }
         club::Event::Typing { .. } => return false,
+        club::Event::StatesChanged { club, states } => Update::MembersNow { group: club, states },
         club::Event::Mentioned { club, stream, battle_tag, text, .. } => {
             Update::Mentioned { group: club, channel: stream, name: battle_tag, text }
         }
@@ -2046,22 +2319,17 @@ static RECLAIMED: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::ne
 const RECLAIM_WINDOW: Duration = Duration::from_secs(600);
 const RECLAIMS: usize = 2;
 
-/// Opens a session again, so that friends go on seeing openbnet online,
-/// unless it was taken back too often lately.
-fn reopen_session(connection: &mut LoginConnection) {
-    {
-        let mut reclaimed = RECLAIMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        reclaimed.retain(|at| at.elapsed() < RECLAIM_WINDOW);
-        if reclaimed.len() >= RECLAIMS {
-            eprintln!("openbnet: the session ended too often; doing without for now");
-            return;
-        }
-        reclaimed.push(Instant::now());
+/// Whether to come back after the session ended, unless that happened too
+/// often lately: something else may want it as much.
+fn may_return() -> bool {
+    let mut reclaimed = RECLAIMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    reclaimed.retain(|at| at.elapsed() < RECLAIM_WINDOW);
+    if reclaimed.len() >= RECLAIMS {
+        eprintln!("openbnet: the session ended too often; doing without for now");
+        return false;
     }
-    let games = connection.game_accounts().to_vec();
-    if let Err(error) = session::open_session(connection, &games) {
-        eprintln!("openbnet: no new session: {error}");
-    }
+    reclaimed.push(Instant::now());
+    true
 }
 
 /// Shows friends `presence`. A refusal leaves the connection as it is; a

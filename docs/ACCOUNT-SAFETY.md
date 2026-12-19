@@ -149,6 +149,36 @@ A simple way to think about your safety:
 **If you cannot afford to lose your account, use the official Battle.net
 client.**
 
+## Voice chat and Vivox
+
+Voice chat is off until you turn it on. This is what to know before you do.
+
+- **Voice goes through another company.** The official app's voice chat runs on
+  [Vivox](https://unity.com/products/vivox), a service owned by Unity. To talk
+  with people on the official app, OpenBattlenet has to use Vivox too. Your
+  voice, your internet address and the voice account that Blizzard gives you
+  reach Vivox's servers.
+- **You could be recognized as using a Linux client.** OpenBattlenet uses
+  Vivox's own library for Linux. The official app runs on Windows and macOS and
+  uses a different version of that library. The library may tell Vivox its
+  version and the system it runs on, and Vivox may share that with Blizzard. We
+  do not know what is sent, looked at or shared.
+- **Blizzard has a second way to notice.** Blizzard's login server hands out the
+  pass for each voice chat, on the same connection where OpenBattlenet already
+  gives its own name.
+- **We do not disguise it.** OpenBattlenet does not pretend to be the Windows
+  app to Vivox.
+- **It has its own switch.** Voice chat is turned on under Settings, Voice Chat,
+  and also needs the services to be on. Only then is the Vivox library
+  downloaded, from Unity's server. It is not open source and is not part of
+  OpenBattlenet. It is meant for games made with Unity, and we found nothing in
+  Unity's terms that clearly allows other uses. Turning voice chat off deletes
+  it.
+
+Being recognized does not by itself mean that anything happens to your account.
+But voice adds one more place where an unofficial client can be noticed. If that
+worries you, leave voice off.
+
 ## Your controls
 
 - **The services switch** (Settings › App) decides whether OpenBattlenet

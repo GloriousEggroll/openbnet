@@ -3153,6 +3153,7 @@ dependencies = [
  "openbnet-pane",
  "openbnet-runner",
  "openbnet-social",
+ "openbnet-voice",
  "resvg",
  "rfd",
  "roxmltree 0.20.0",
@@ -3282,6 +3283,21 @@ dependencies = [
  "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "openbnet-voice"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "libc",
+ "libloading",
+ "openbnet-core",
+ "roxmltree 0.21.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
 ]
 
 [[package]]

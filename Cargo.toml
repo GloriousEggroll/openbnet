@@ -12,6 +12,7 @@ members = [
     "crates/openbnet-webview",
     "crates/openbnet-gamelogin",
     "crates/openbnet-pane",
+    "crates/openbnet-voice",
     "crates/openbnet-webpane",
     "crates/openbnet-webpane/xkbcommon-sys",
     "crates/openbnet",
@@ -33,6 +34,7 @@ default-members = [
     "crates/openbnet-social",
     "crates/openbnet-content",
     "crates/openbnet-pane",
+    "crates/openbnet-voice",
     "crates/openbnet",
 ]
 
@@ -52,6 +54,7 @@ openbnet-pane = { path = "crates/openbnet-pane" }
 openbnet-install = { path = "crates/openbnet-install" }
 openbnet-tact = { path = "crates/openbnet-tact" }
 openbnet-runner = { path = "crates/openbnet-runner" }
+openbnet-voice = { path = "crates/openbnet-voice" }
 openbnet-weblogin = { path = "crates/openbnet-weblogin" }
 
 directories = "6"

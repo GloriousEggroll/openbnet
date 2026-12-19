@@ -53,6 +53,8 @@ pub struct Channel {
     pub lines: Vec<Line>,
     pub unread: bool,
     pub loaded: bool,
+    /// It has voice chat.
+    pub voice: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +67,8 @@ pub struct Member {
     pub online: bool,
     /// Its best role: 1 owner, 2 leader, 3 moderator, 4 member.
     pub role: u32,
+    /// The channel whose voice they are in, if any.
+    pub voice: Option<openbnet_social::club::InVoice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1102,6 +1106,7 @@ mod tests {
             battle_tag: "Pat#1234".into(),
             online: true,
             role,
+            voice: None,
         };
         let role = |role, checked| Some(Role { role, checked });
         assert_eq!(
@@ -1172,6 +1177,7 @@ mod tests {
             lines: Vec::new(),
             unread: false,
             loaded: false,
+            voice: true,
         };
         let change = channel_change(&channel, "General".into(), "Plans".into(), true);
         assert_eq!(change.name, None);

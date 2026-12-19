@@ -54,6 +54,7 @@ mod social;
 mod tip;
 mod top;
 mod tour;
+mod voice_chat;
 mod voice_settings;
 mod web;
 

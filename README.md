@@ -91,7 +91,24 @@ in to the login server by itself.
 as in the official client: conversations with friends and the account's
 groups with their channels, their messages by day, and a box to write in.
 
-Not there yet: voice, GIFs and emoji, creating and joining groups, adding
+Voice chat works in group channels, in chats of several friends and with one
+friend, through Vivox, the service the official client uses. It is off until
+switched on in Settings › Voice Chat, which downloads Unity's own Vivox
+library for Linux (about 13 MB). That library is not free software and is not
+part of openbnet; see `docs/ACCOUNT-SAFETY.md` for what using it means. It has
+been tried with the official client in all three.
+
+The keys for muting and push to talk work while one of openbnet's windows has
+the keyboard, and in games where the desktop offers the `GlobalShortcuts`
+portal (KDE Plasma, GNOME from 48, Hyprland, Tessel). While in voice openbnet asks the desktop
+for them; the desktop decides which keys they are, and Settings › Voice Chat
+says which. Desktops know a program by its installed desktop file, see
+"Desktop integration", with `openbattlenet` on `PATH`. Hyprland gives no keys by itself: bind one to the `global`
+dispatcher with `openbattlenet:push-to-talk` or `openbattlenet:toggle-mute`.
+This has been tested with the portal of the Tessel desktop, not yet on the
+others.
+
+Not there yet: GIFs and emoji, creating and joining groups, adding
 friends, and answering friend requests. The first
 version of the install manifest is the only one supported, so products
 with a newer one (`scor`) cannot be installed. Games with encrypted plain files are untested.
@@ -103,11 +120,11 @@ cargo build --release --workspace
 ./target/release/openbattlenet
 ```
 
-This builds three programs: `openbattlenet`, the launcher, `openbnet-webview`, its
-sign-in window, and `openbnet-webpane`, which renders the shop's pages for the
-launcher. Keep them in the same directory.
+This builds four programs: `openbattlenet`, the launcher, `openbnet-webview`, its
+sign-in window, `openbnet-webpane`, which renders the shop's pages for the
+launcher, and `openbnet-voice`, which runs the voice library. Keep them in the same directory.
 
-A fourth, `openbnet-gamelogin.exe`, signs games in. It is a small Windows
+A fifth, `openbnet-gamelogin.exe`, signs games in. It is a small Windows
 program, because only one can write to the registry of a game's prefix, and
 has to be built separately:
 
@@ -204,6 +221,7 @@ Environment variables:
 | Variable | Effect |
 |---|---|
 | `OPENBNET_WEBVIEW` | path of the `openbnet-webview` program to use |
+| `OPENBNET_VOICE` | path of the `openbnet-voice` program to use |
 | `OPENBNET_WEBPANE` | path of the `openbnet-webpane` program to use |
 | `OPENBNET_GAMELOGIN` | path of the `openbnet-gamelogin.exe` program to use |
 | `OPENBNET_BROWSER` | browser for the fallback, as a path or a name on `PATH` |
@@ -435,7 +453,7 @@ notifications, or inside the window when there is no notification service.
 openbnet gives the desktop its window icon, on Wayland through
 `xdg-toplevel-icon`. Desktops without that protocol take the icon from the
 entry in the application menu. For that entry, install the files in
-[`crates/openbnet/assets`](crates/openbnet/assets), with `openbnet` on `PATH`:
+[`crates/openbnet/assets`](crates/openbnet/assets), with `openbattlenet` on `PATH`:
 
 ```sh
 install -Dm644 crates/openbnet/assets/openbattlenet.desktop -t ~/.local/share/applications
@@ -470,6 +488,7 @@ GE-Proton, or with one that umu downloads if there is none. The settings offer e
 | `crates/openbnet-webview` | the sign-in window itself: one page in a GTK 4 / WebKitGTK view |
 | `crates/openbnet-pane` | the launcher's side of web pages inside its window |
 | `crates/openbnet-webpane` | the program that renders them off screen, with WPE WebKit |
+| `crates/openbnet-voice` | the program that runs the Vivox voice library, and its download |
 | `crates/openbnet-gamelogin` | the Windows program that signs a game in and starts it |
 | `crates/openbnet-account` | the session, signing in and out, and the owned-games library |
 | `crates/openbnet-content` | the publisher's catalog, home page, artwork and news, and their cache |

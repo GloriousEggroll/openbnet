@@ -13,7 +13,8 @@ tracking.
 - Your sign-in: you type your password on Blizzard's own sign-in page. OpenBattlenet does not read or store it. It keeps the session that results, to keep you signed in. If you turn on Battle.net's social and login services, it also keeps a login token, to connect to them and to sign you in to games.
 - Your account: your BattleTag, region, games, licenses and prices, to show your library and start the right game.
 - Your friends and chats, only if you turn on Battle.net's social and login services: names, notes, status, messages, groups and block list, to show the friends list and chats. Messages you send, and reports you make about players, go to Blizzard. Your friends then see when you are online and the status you chose.
-- Your microphone: only for the microphone test in the Voice Chat settings. The sound is not saved or sent anywhere.
+- Your microphone: for the microphone test in the Voice Chat settings, where the sound is not saved or sent anywhere; and, only if you turn on voice chat and join one, to send your voice to the people in it. OpenBattlenet does not record it.
+- The keys you set for push to talk and muting: while you are in voice, OpenBattlenet asks your desktop to say when these are pressed, also in games. It cannot see any other key you press in other programs.
 
 ## What is kept on your computer
 
@@ -35,6 +36,7 @@ Every service you connect to sees your IP address.
 - Companies that deliver Blizzard's files and pictures for it, such as Akamai.
 - The classic Diablo II games come from the same servers, partly over a connection that is not encrypted, as Blizzard offers no other. OpenBattlenet reads their CD key from your account page when it installs them, or asks you for it, and writes it, encrypted as the game expects it, into the game's own files. It is not kept anywhere else, not logged and not sent to anyone. The game itself sends it to Battle.net when you sign in there.
 - GIPHY: when you open the GIF list, search for a GIF or use /giphy, GIPHY gets your search words and language. When a chat shows a GIF, it is loaded from GIPHY. You can turn that off under Settings, Friends & Chat. GIPHY's privacy policy applies: https://giphy.com/privacy
+- Unity, whose service Vivox carries Battle.net's voice chat: only if you turn on voice chat under Settings, Voice Chat. The Vivox library is then downloaded from Unity's server. When you join a voice chat, Vivox gets your voice, the name of the voice account that Blizzard gives you, and what the library tells it about your computer, which may include that it runs Linux. The others in the chat hear you, and they and your groups see that you are in it and whether you muted yourself. Unity's privacy policy applies: https://unity.com/legal/privacy-policy
 - umu-launcher and Proton: umu may download Proton and its other parts from their own servers when you start a game.
 
 Games you start, web pages you open in your browser, and links in chats have their own privacy policies.
@@ -42,6 +44,7 @@ Games you start, web pages you open in your browser, and links in chats have the
 ## Your choices
 
 - Battle.net's social and login services are off until you turn them on under Settings, App. OpenBattlenet first shows what that means: Blizzard's license agreement does not allow other programs to connect to them. You can turn them off again at any time; the login token stays in the keyring, unused, until you sign out.
+- Voice chat is off until you turn it on under Settings, Voice Chat. Turning it off again deletes the Vivox library.
 - Signing out deletes the session, login token, BattleTag and library from your computer. Settings, notifications, logs and the cache stay.
 - To remove everything, sign out, then delete the openbnet folders in ~/.local/share, ~/.config and ~/.cache.
 - To see or delete what Blizzard has about you, ask Blizzard.

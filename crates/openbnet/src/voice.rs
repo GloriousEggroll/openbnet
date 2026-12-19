@@ -3,11 +3,9 @@
 //! microphone with their volumes, a microphone test with a level meter,
 //! open mic or push to talk, and the keys for push to talk and for muting.
 //!
-//! Only the settings so far: openbnet does not join voice chats yet. The
-//! keys are taken while the settings window has the keyboard; reaching
-//! them while a game is in front needs the desktop's global shortcuts
-//! (on Wayland, the `GlobalShortcuts` portal), which come with voice chat.
-
+//! Being in voice is `app::calling`'s, and so are the keys while one of
+//! openbnet's windows has the keyboard; while a game is in front the desktop
+//! tells of them, see [`crate::shortcuts`].
 
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
@@ -46,6 +44,9 @@ const ESCAPE_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VoiceSettings {
+    /// The user agreed to voice chat and to its library, see
+    /// [`crate::app::calling`]. Not in the official client.
+    pub enabled: bool,
     /// "OUTPUT DEVICE": the sound server's name for it; `None` is "System
     /// Default Device".
     pub output_device: Option<String>,
@@ -68,6 +69,7 @@ pub struct VoiceSettings {
 impl Default for VoiceSettings {
     fn default() -> VoiceSettings {
         VoiceSettings {
+            enabled: false,
             output_device: None,
             output_volume: DEFAULT_OUTPUT_VOLUME,
             input_device: None,
@@ -117,7 +119,7 @@ impl Transmission {
 }
 
 /// What a key can be set for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Binding {
     PushToTalk,
     ToggleMute,
@@ -419,6 +421,11 @@ fn modifier_name(key: &Key) -> Option<&'static str> {
     }
 }
 
+/// A key as the settings name it, a modifier alone too.
+pub fn pressed_name(key: &Key, modifiers: keyboard::Modifiers) -> Option<String> {
+    modifier_name(key).map(str::to_owned).or_else(|| key_name(key, modifiers))
+}
+
 /// How a key is shown, with the modifiers held, as the official client
 /// writes them: `Ctrl+Shift+V`, `Escape`, `F5`.
 pub fn key_name(key: &Key, modifiers: keyboard::Modifiers) -> Option<String> {
@@ -549,6 +556,7 @@ mod tests {
     #[test]
     fn settings_survive_saving_and_missing_fields_are_defaults() {
         let settings = VoiceSettings {
+            enabled: true,
             output_device: Some("alsa_output.usb-headset".to_owned()),
             output_volume: 20,
             input_device: Some("alsa_input.usb-headset".to_owned()),

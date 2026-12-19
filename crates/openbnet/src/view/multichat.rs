@@ -76,7 +76,12 @@ pub(super) fn rail_entry<'a>(app: &'a App, group: &'a Group, open: bool) -> Elem
     let name = open.then(|| {
         (group.chat_compact_name(own), Some(crate::chat::chat_count_words(group.chat_count())))
     });
-    let item = entry(stacked(app, group, 32.0, 24.0, behind), name, group.unread(), selected, Message::OpenRoom(room));
+    let picture = if app.calling.is_in(room) {
+        super::voice_chat::rail_picture(32.0, true)
+    } else {
+        stacked(app, group, 32.0, 24.0, behind)
+    };
+    let item = entry(picture, name, group.unread(), selected, Message::OpenRoom(room));
     // Its whole name under the pointer.
     let item = super::tip::tip(
         item,
@@ -170,8 +175,12 @@ pub(super) fn view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a,
     let tools = row![
         tool(Icon::AddPeople, t!("Add People"), Some(Message::AddPeopleTo(group.id))),
         bell,
-        // Not yet: voice.
-        tool(Icon::Headset, t!("Join Voice"), None),
+        super::voice_chat::headset(
+            app,
+            Room::Channel { group: group.id, channel: open },
+            30.0,
+            group.channels.iter().any(|channel| channel.id == open && channel.voice),
+        ),
     ]
     .spacing(2);
     let header = row![stacked(app, group, 40.0, 30.0, BODY), title, tools]
@@ -187,7 +196,7 @@ pub(super) fn view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a,
     column![
         header,
         container(rule()).padding(Padding::ZERO.left(18.0).right(18.0)),
-        row![middle, edge, member_column(app, group)],
+        row![middle, edge, member_column(app, group, open)],
     ]
     .width(Fill)
     .into()

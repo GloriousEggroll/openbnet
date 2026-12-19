@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Launcher state and its update logic.
 
+pub mod calling;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -925,6 +927,8 @@ pub enum Message {
     ResetSettings,
     /// On Settings › Voice Chat.
     Voice(crate::voice::Event),
+    /// About voice chat itself.
+    Call(calling::Event),
     /// The answer to "Are you sure you want to reset your Notifications
     /// Settings back to their default values?": Reset or Cancel.
     ConfirmReset(bool),
@@ -1307,7 +1311,7 @@ pub struct App {
     notices: Vec<String>,
     /// What the social side raised, and how.
     #[cfg(test)]
-    alerted: Vec<(crate::alerts::Category, crate::alerts::Decision)>,
+    pub alerted: Vec<(crate::alerts::Category, crate::alerts::Decision)>,
     /// Set to stop the sign-in that is running.
     cancel_sign_in: Option<Arc<AtomicBool>>,
     client_window: Option<window::Id>,
@@ -1339,6 +1343,12 @@ pub struct App {
     pub settings_page: SettingsPage,
     /// What Settings › Voice Chat shows that is not saved.
     pub voice: crate::voice::Voice,
+    /// Voice chat.
+    pub calling: calling::Calling,
+    /// The sounds of voice chat that were due, and whether the settings let
+    /// them be.
+    #[cfg(test)]
+    pub cues: Vec<(crate::cues::Cue, bool)>,
     /// The sections open under Settings › Notifications.
     pub notify_open: std::collections::BTreeSet<crate::alerts::Section>,
     /// "Reset to Defaults" of that page asks first.
@@ -1566,6 +1576,9 @@ impl App {
             tour: None,
             settings_page: SettingsPage::default(),
             voice: crate::voice::Voice::default(),
+            calling: calling::Calling::default(),
+            #[cfg(test)]
+            cues: Vec::new(),
             notify_open: [crate::alerts::Section::Friends].into(),
             reset_asked: false,
             services_asked: false,
@@ -1741,6 +1754,10 @@ impl App {
         }
         let voice_shown = self.settings_open && self.settings_page == SettingsPage::VoiceChat;
         all.push(self.voice.subscription(&self.settings.voice, voice_shown));
+        all.push(self.calling.subscription(&self.settings.voice, voice_shown));
+        if let Some(wanted) = self.shortcuts(voice_shown) {
+            all.push(Subscription::run_with(wanted, crate::shortcuts::run));
+        }
         Subscription::batch(all)
     }
 
@@ -2975,8 +2992,18 @@ impl App {
                 }
                 Task::batch(tasks)
             }
+            Message::Social(link::Update::VoiceAccess { room, access }) => {
+                self.voice_access(room, access)
+            }
+            Message::Social(link::Update::Calls(calls)) => self.calls_changed(calls),
+            Message::Social(link::Update::MembersNow { group, states }) => {
+                self.members_now(group, states);
+                Task::none()
+            }
+            Message::Social(link::Update::VoiceLost) => self.voice_lost(),
             Message::Social(link::Update::SignedOut) => {
                 self.link = None;
+                self.end_voice();
                 // The panel says how to get one.
                 self.friends_need_sign_in = self.settings.client.online_services;
                 Task::none()
@@ -2987,6 +3014,7 @@ impl App {
                     return Task::none();
                 }
                 self.link = None;
+                self.end_voice();
                 self.friends = None;
                 self.friend_card = None;
                 self.friend_menu = None;
@@ -3144,6 +3172,7 @@ impl App {
                     self.chats.open = None;
                 }
                 self.seen_room();
+                let left = self.voice_groups_changed();
                 // A group just joined by an invitation is opened.
                 let joined = self.chats.joining.and_then(|id| self.chats.group(id));
                 let joined = joined.map(|joined| {
@@ -3152,9 +3181,9 @@ impl App {
                 if let Some((group, channel)) = joined {
                     self.chats.joining = None;
                     let room = chat::Room::Channel { group, channel };
-                    return self.update(Message::OpenRoom(room));
+                    return Task::batch([left, self.update(Message::OpenRoom(room))]);
                 }
-                Task::none()
+                left
             }
             Message::Social(link::Update::Unread(room)) => {
                 let shown = self.chats.shows(room);
@@ -6079,8 +6108,14 @@ impl App {
             }
             Message::Tour(action) => self.tour_action(action),
             Message::OpenBlizzCon => self.open_blizzcon(),
+            Message::Call(event) => self.call(event),
             Message::Voice(event) => {
+                let was_on = self.settings.voice.enabled;
                 if crate::voice::update(&mut self.voice, &mut self.settings.voice, event) {
+                    if was_on && !self.settings.voice.enabled {
+                        return self.voice_off();
+                    }
+                    self.voice_settings_changed();
                     self.saved_changes()
                 } else {
                     Task::none()
@@ -6093,6 +6128,7 @@ impl App {
                     || self.report.take().is_some()
                     || std::mem::take(&mut self.reset_asked)
                     || std::mem::take(&mut self.services_asked)
+                    || self.calling.asked.take().is_some()
                     || self.chats.lightbox.take().is_some()
                     || self.key_dialog.take().is_some()
                     || self.close_modify()
@@ -6716,6 +6752,9 @@ impl App {
         self.link = Some(requests);
         // Known from the start, so channels show blocked people as such.
         self.ask_link(link::Request::BlockList);
+        if self.settings.voice.enabled {
+            self.ask_link(link::Request::Voice(true));
+        }
         Task::run(updates, Message::Social)
     }
 
@@ -6733,6 +6772,7 @@ impl App {
 
     /// Ends the connection; what it showed was the account's.
     fn disconnect(&mut self) {
+        self.end_voice();
         self.ask_link(link::Request::Stop);
         self.be_online_again();
         self.link = None;
@@ -6973,8 +7013,18 @@ impl App {
         let friend = self.friends.iter().flatten().any(|friend| friend.id == id);
         let name = self.member_name(&member);
         match entry {
-            // Not yet: voice comes later.
-            MemberEntry::JoinVoice => {}
+            MemberEntry::JoinVoice => {
+                // The channel shown, or the group's first.
+                let shown = match self.chats.open {
+                    Some(chat::Room::Channel { group, channel }) if group == group_id => Some(channel),
+                    _ => self.chats.group(group_id).and_then(|g| g.channels.first()).map(|c| c.id),
+                };
+                let Some(channel) = shown else { return Task::none() };
+                let room = chat::Room::Channel { group: group_id, channel };
+                if !self.calling.is_in(room) {
+                    return self.call(calling::Event::Turn(room));
+                }
+            }
             MemberEntry::ViewProfile => return self.open_profile(None),
             MemberEntry::StartChat if friend => {
                 return self.update(Message::StartChat(id));
@@ -7241,6 +7291,7 @@ impl App {
             && link.send(request).is_err()
         {
             self.link = None;
+            self.end_voice();
         }
     }
 
@@ -11528,6 +11579,7 @@ mod notify_tests {
             lines: Vec::new(),
             unread: false,
             loaded: true,
+            voice: true,
         };
         app.chats.groups.push(chat::Group {
             id: 5,

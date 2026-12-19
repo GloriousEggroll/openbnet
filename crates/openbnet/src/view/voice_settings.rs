@@ -10,9 +10,11 @@ use iced::{Alignment, Border, Color, Element, Fill, Padding, Shadow, Vector};
 
 use super::icons::{Icon, icon};
 use super::{bold, caption, menu, tip};
+use crate::app::calling::Event as Call;
 use crate::app::{App, Message};
 use crate::model::MenuEntry;
 use crate::popup::{Width, popup};
+use crate::shortcuts::Keys;
 use crate::theme;
 use crate::voice::{Binding, Event, Input, List, SEGMENTS, Transmission, VoiceSettings};
 
@@ -88,16 +90,27 @@ pub fn page(app: &App) -> Element<'_, Message> {
                 text(t!("Assign a key to use this feature.")).size(12).color(theme::WARNING),
             );
         }
+        push = push.push(reach(app, Binding::PushToTalk));
         keys = keys.push(labelled(t!("PUSH TO TALK KEY"), None, push));
     }
     keys = keys.push(labelled(
         t!("TOGGLE MUTE KEY"),
         Some(t!("Choose a key that will mute/unmute your microphone.")),
-        key_control(app, Binding::ToggleMute),
+        column![key_control(app, Binding::ToggleMute), reach(app, Binding::ToggleMute)].spacing(6),
     ));
+    if let Keys::Given { desk: Some(_), .. } = &app.calling.keys
+        && app.settings.voice.enabled
+    {
+        keys = keys.push(
+            button(text(t!("Change in the desktop's settings")).size(12).font(bold()))
+                .padding(0)
+                .style(theme::link)
+                .on_press(Message::Call(Call::ChangeKeys)),
+        );
+    }
     let microphone =
         column![heading(t!("Microphone")), indent(column![microphone, keys].spacing(14))].spacing(10);
-    column![speakers, microphone].spacing(20).padding(Padding::new(0.0).top(12)).into()
+    column![super::voice_chat::setting(app), speakers, microphone].spacing(20).padding(Padding::new(0.0).top(12)).into()
 }
 
 /// A question over the settings: resetting them, or a key already set.
@@ -316,6 +329,34 @@ fn meter<'a>(lit: usize) -> Element<'a, Message> {
     .spacing(4)
     .width(Fill)
     .into()
+}
+
+/// Under a key: whether it works in games too, and as which key, which the
+/// desktop decides.
+fn reach(app: &App, binding: Binding) -> Option<Element<'_, Message>> {
+    let settings = &app.settings.voice;
+    if !settings.enabled || settings.key(binding).is_none() {
+        return None;
+    }
+    let only_here = || t!("Works only while a window of OpenBattlenet is active.").to_owned();
+    let words = match &app.calling.keys {
+        Keys::Asked => return None,
+        Keys::Refused => only_here(),
+        Keys::Unknown => {
+            t!("To use it in games too, install OpenBattlenet's entry in the application menu.").to_owned()
+        }
+        Keys::Given { keys, .. } => match keys.get(&binding) {
+            None => only_here(),
+            Some(key) if !key.is_empty() => t!("Works in games too: {key}", key = key),
+            Some(_) => match crate::shortcuts::hyprland_name(binding) {
+                Some(name) => {
+                    t!("To use it in games too, bind a key to this in Hyprland: {name}", name = name)
+                }
+                None => t!("To use it in games too, give it a key in the desktop's settings.").to_owned(),
+            },
+        },
+    };
+    Some(text(words).size(12).color(theme::TEXT_SOFT).into())
 }
 
 /// The button showing a key, which waits for a new one when pressed, and

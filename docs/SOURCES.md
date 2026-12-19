@@ -65,6 +65,9 @@ with or endorsed by them.
 | Account avatars | Which avatar an account chose: a number in its status from Blizzard's login server (which field is not confirmed yet; see `presence::key::AVATAR`). Which picture each number is: Blizzard's public manifest `https://blzprofile.akamaized.net/static/avatar/account/manifest.json`, read at run time; the pictures from `https://blzprofile.akamaized.net/static/avatar/hashed/<hash>.jpg`, kept in the cache by hash. No picture is in the repository | Public servers |
 | Look and behaviour | Screenshots and recordings of the official client | Watching the client |
 | How to install and update | The formats above; OpenBlizz for which approach it takes | Public documentation, public project |
+| Voice chat: who is in it, joining, calls to a friend | Protocol buffer descriptions and log files of the official client; the published definitions of TrinityCore for the whisper, club and notification services (names and numbers only); a recording of the official client | Text search, own log files, public project, watching the client |
+| Voice chat: the sound | Vivox's own library for Linux, downloaded from Unity's public package server when the user switches voice chat on, and its public documentation and header files. Neither is in the repository | Public documentation, separate program |
+| Sounds of voice chat | The official client's own files where it is installed on the user's computer, read at run time; else tones made by openbnet. None of Blizzard's are in the repository | Own files |
 | Running games | umu-launcher and Proton | Open-source projects |
 
 ## Details
@@ -124,7 +127,7 @@ the commands used during development:
 | Unicode's `emoji-test.txt` (Emoji 18.0, Unicode License v3) | The emoji of the chat window's picker, their names and groups | `crates/openbnet/data/emoji.tsv`, made from it by a script; the notice is in the file |
 | Twemoji v17.0.3 by Twitter, Inc and contributors (CC-BY 4.0), github.com/jdecked/twemoji | The pictures emoji are drawn with | Packed unchanged in `crates/openbnet/data/twemoji.pack.gz`; licence in `crates/openbnet/data/TWEMOJI-LICENSE.txt` |
 | Recordings of the official client by the user | How the "Chats and Groups" window looks and behaves; what it shows when the account signs in somewhere else | openbnet's chat window follows its layout and colours; it too goes offline and asks whether to reconnect, in words of its own |
-| The system's counters of the official client's connection to the login server, on the user's computer | That it sends something small after 21 seconds without sending, and a request that is answered every 300 seconds | Times and byte counts only; nothing was read or decrypted. openbnet says that it is still there, and that its session is in use, at the same intervals. Which message is which is inferred from the sizes |
+| The system's counters of the official client's connection to the login server, on the user's computer | That it sends something small after 21 seconds without sending, and a request that is answered every 300 seconds | Times and byte counts only; nothing was read or decrypted. openbnet says that it is still there at the same interval. What the other request is is not known. It is not the one that says that a session is in use: the server has that disabled (3025) and disconnects a client that sends it, so openbnet does not |
 | The login server, through openbnet's own connection, read only | What the fields of friends and presence mean, how long the connection lasts unanswered; that the second presence service answers a client with a session, that it refuses the first one's query by key, and that its field 22 of a game account is what the account does in finished words (as long as the line the official client showed for that friend, and six letters with one space for a launcher); and that a launcher of the official client says "In App" of itself and has three fields of its own, which openbnet's did not | Only counts, field numbers, kinds of value and lengths of texts were looked at. openbnet now says "In App" too. It does not set the launcher's three own fields: what they hold is not known |
 | Readable text in `battle.net.dll` | How a login opens Blizzard's web pages | openbnet uses the address found, `/login/sso`, and its two parameters |
 | The client's logs and cache | The address of the patch notes page | openbnet uses the address. The page is public |
@@ -175,6 +178,10 @@ analysed.
 - Whether using these interfaces agrees with Blizzard's terms of use has not
   been examined by anybody qualified. The same goes for the text searches.
   Both should be, before openbnet is published widely.
+- Unity's terms: nothing was found that clearly permits using the Vivox
+  library outside projects made with Unity. That is why openbnet does not ship
+  it, loads it only in a program of its own, and names the terms before the
+  user downloads it.
 - openbnet has no agreement with Blizzard, so any part that relies on
   undocumented services can stop working.
 

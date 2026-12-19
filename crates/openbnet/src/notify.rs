@@ -179,6 +179,46 @@ pub fn play(name: &'static str, volume: u8) {
     });
 }
 
+/// Plays the sound file that `find` gives, at `volume` (0 to 100) of its
+/// own loudness, with whichever player is there. Does not wait for it.
+#[cfg_attr(test, allow(dead_code))]
+pub fn play_file(
+    volume: u8,
+    find: impl FnOnce() -> std::io::Result<PathBuf> + Send + 'static,
+) {
+    let share = f32::from(volume.min(100)) / 100.0;
+    let _ = std::thread::Builder::new().name("openbnet-sound".to_owned()).spawn(move || {
+        let file = match find() {
+            Ok(file) => file,
+            Err(error) => {
+                eprintln!("openbnet: a sound could not be made: {error}");
+                return;
+            }
+        };
+        // PipeWire's and PulseAudio's own, then libcanberra's.
+        let players = [
+            ("pw-play", vec!["--volume".to_owned(), format!("{share:.3}")]),
+            ("paplay", vec![format!("--volume={}", (share * 65536.0) as u32)]),
+            (
+                PLAYER,
+                vec!["-V".to_owned(), format!("{:.1}", 20.0 * share.log10()), "-f".to_owned()],
+            ),
+        ];
+        for (player, options) in players {
+            let played = std::process::Command::new(player)
+                .args(options)
+                .arg(&file)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            if played.is_ok_and(|status| status.success()) {
+                return;
+            }
+        }
+    });
+}
+
 /// Shows `count` on openbnet's entry in the taskbar or dock, or none, with
 /// the `com.canonical.Unity.LauncherEntry` signal that KDE Plasma's task
 /// manager and GNOME's docks read. Does not wait.
