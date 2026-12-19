@@ -39,6 +39,12 @@ pub(crate) trait LoginServer {
         true
     }
 
+    /// A token for `program` without signing in, from a connection that is
+    /// open already. `None` if there is none, or it has none to give.
+    fn open_token(&self, _program: &str) -> Option<GameToken> {
+        None
+    }
+
     /// Signs in with `login` and gets a token for each of `programs`.
     /// [`Error::SessionExpired`] if the server no longer takes the login.
     fn tokens(&self, login: &GameToken, programs: &[&str], check: Check)
@@ -103,8 +109,10 @@ pub(crate) fn forget_login(store: &Store) -> Result<(), Error> {
     store.save_game_tokens(&Default::default())
 }
 
-/// One token for `program`, with the stored login. `None` if there is no
-/// login, or none the server takes, which is then forgotten.
+/// One token for `program`: from the open connection if it can, since the
+/// server ends that one when the client signs in on another; else with the
+/// stored login. `None` if there is no login, or none the server takes, which
+/// is then forgotten.
 pub(crate) fn token(
     store: &Store,
     server: &dyn LoginServer,
@@ -115,6 +123,9 @@ pub(crate) fn token(
         return Ok(None);
     }
     let Some(login) = login(store)? else { return Ok(None) };
+    if let Some(token) = server.open_token(program) {
+        return Ok(Some(token));
+    }
     match server.tokens(&login, &[program], &mut no_check) {
         Ok(mut found) => Ok(found.tokens.pop()),
         Err(Error::SessionExpired) => {
@@ -198,9 +209,15 @@ pub(crate) mod tests {
     pub(crate) struct FakeServer {
         pub asked: RefCell<Vec<String>>,
         pub down: bool,
+        /// Whether a connection is open that gives tokens.
+        pub open: bool,
     }
 
     impl LoginServer for FakeServer {
+        fn open_token(&self, program: &str) -> Option<GameToken> {
+            self.open.then(|| GameToken::new(format!("token-{program}")))
+        }
+
         fn tokens(
             &self,
             login: &GameToken,
@@ -255,6 +272,22 @@ pub(crate) mod tests {
         }
         assert_eq!(*server.asked.borrow(), ["WoW", "WoW"]);
         assert!(login(&store).unwrap().is_some(), "the login itself is kept");
+    }
+
+    #[test]
+    fn nothing_signs_in_again_while_a_connection_is_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        let server = FakeServer { open: true, ..FakeServer::default() };
+        let game = token(&store, &server, "WoW").unwrap().unwrap();
+        assert_eq!(game.secret(), "token-WoW");
+        let page = "https://account.blizzard.com/overview";
+        assert!(crate::signed_in_address(&store, &server, page).unwrap().is_some());
+        ensure_session(&store, &FakeSite, &server, &mut vec![cookie("old")]).unwrap();
+        assert!(server.asked.borrow().is_empty(), "not signed in for any of them");
+        // Signed out, the connection is not asked either.
+        forget_login(&store).unwrap();
+        assert_eq!(token(&store, &server, "WoW").unwrap(), None);
     }
 
     #[test]

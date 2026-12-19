@@ -6674,6 +6674,8 @@ impl App {
         self.friends_need_sign_in = false;
         let (requests, updates) =
             link::start(self.store.clone(), self.settings.presence, self.kept_notifications());
+        let link = requests.clone();
+        self.store.use_tokens_from(move |program| link::game_token(&link, program));
         self.link = Some(requests);
         // Known from the start, so channels show blocked people as such.
         self.ask_link(link::Request::BlockList);
@@ -8779,11 +8781,8 @@ impl App {
         let license = license.clone();
         self.launching.insert(product.to_owned(), Launching::Starting);
         let (store, data_dir) = (self.store.clone(), self.paths.data_dir.clone());
-        let link = self.link.clone();
         Task::perform(
-            backend::blocking(move || {
-                Ok(handoff::find(&store, link.as_ref(), &data_dir, handoff))
-            }),
+            backend::blocking(move || Ok(handoff::find(&store, &data_dir, handoff))),
             move |found| {
                 let found = found.unwrap_or(Found::NoHelper);
                 Message::LoginFound(product, handoff, license.clone(), found)

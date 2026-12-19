@@ -6,15 +6,12 @@
 use openbnet_core::install::Languages;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::mpsc::Sender;
 use std::time::SystemTime;
 
 use openbnet_account::{Account, GameToken, License};
 use openbnet_runner::running;
 use openbnet_runner::login::{self, GameLogin};
 use openbnet_runner::{Launch, Umu};
-
-use crate::link;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handoff {
@@ -167,18 +164,11 @@ pub enum Found {
     Failed(String),
 }
 
-/// Gets `handoff` a login for one launch, over the network: from the open
-/// connection `link` if it can, since another sign-in would end that one.
-pub fn find(
-    account: &Account,
-    link: Option<&Sender<link::Request>>,
-    data_dir: &Path,
-    handoff: Handoff,
-) -> Found {
-    let Some(helper) = login::install_helper(data_dir) else { return Found::NoHelper };
-    match link.and_then(|link| link::game_token(link, &handoff.program())) {
-        Some(token) => Found::Token(helper, token),
-        None => match account.game_token(&handoff.program()) {
+/// Gets `handoff` a login for one launch, over the network.
+pub fn find(account: &Account, data_dir: &Path, handoff: Handoff) -> Found {
+    match login::install_helper(data_dir) {
+        None => Found::NoHelper,
+        Some(helper) => match account.game_token(&handoff.program()) {
             Ok(None) => Found::NoToken(helper),
             Ok(Some(token)) => Found::Token(helper, token),
             Err(error) => Found::Failed(error.to_string()),

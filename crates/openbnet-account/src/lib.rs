@@ -11,7 +11,7 @@ use openbnet_core::classic::{CdKey, Classic};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use openbnet_weblogin::{Browser, OpenOptions};
@@ -352,6 +352,43 @@ pub struct Account {
     fresh: Arc<AtomicBool>,
     /// Whether the login server is used, see [`Account::use_services`].
     services: Arc<AtomicBool>,
+    /// See [`Account::use_tokens_from`].
+    open: Arc<Mutex<Option<TokenSource>>>,
+}
+
+/// Gets a token for a program from a connection that is open.
+#[derive(Clone)]
+struct TokenSource(Arc<dyn Fn(&str) -> Option<GameToken> + Send + Sync>);
+
+impl std::fmt::Debug for TokenSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TokenSource(..)")
+    }
+}
+
+/// The login server as the user has it: the real one, or not used.
+impl LoginServer for Account {
+    fn in_use(&self) -> bool {
+        self.uses_services()
+    }
+
+    fn open_token(&self, program: &str) -> Option<GameToken> {
+        let open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        open.and_then(|source| source.0(program))
+    }
+
+    fn tokens(
+        &self,
+        login: &GameToken,
+        programs: &[&str],
+        check: client::Check,
+    ) -> Result<client::Tokens, Error> {
+        if self.uses_services() {
+            client::Online.tokens(login, programs, check)
+        } else {
+            client::Unused.tokens(login, programs, check)
+        }
+    }
 }
 
 impl Account {
@@ -367,6 +404,7 @@ impl Account {
             keyring: true,
             fresh: Arc::default(),
             services: Arc::default(),
+            open: Arc::default(),
         }
     }
 
@@ -378,6 +416,7 @@ impl Account {
             keyring: false,
             fresh: Arc::default(),
             services: Arc::default(),
+            open: Arc::default(),
         }
     }
 
@@ -398,13 +437,26 @@ impl Account {
         self.services.store(on, Ordering::Relaxed);
     }
 
+    /// Where to ask for tokens before signing in for one: the open
+    /// [`Account::login_connection`], which the server ends when the client
+    /// signs in on another. `source` gets a program's code, may wait, and
+    /// answers `None` when it has nothing to give. Holds for every copy of
+    /// this `Account`, until the next.
+    pub fn use_tokens_from(
+        &self,
+        source: impl Fn(&str) -> Option<GameToken> + Send + Sync + 'static,
+    ) {
+        let mut open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *open = Some(TokenSource(Arc::new(source)));
+    }
+
     /// What [`Account::use_services`] was told last.
     pub fn uses_services(&self) -> bool {
         self.services.load(Ordering::Relaxed)
     }
 
-    fn server(&self) -> &'static dyn LoginServer {
-        if self.uses_services() { &client::Online } else { &client::Unused }
+    fn server(&self) -> &dyn LoginServer {
+        self
     }
 
     /// The profile saved at the last sign-in, if a session is stored. Does

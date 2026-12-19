@@ -166,7 +166,7 @@ pub struct Suggested {
     pub mutual: Vec<String>,
 }
 
-/// Where the login for a game goes. Dropped without an answer when the
+/// Where a token goes. Dropped without an answer when the
 /// connection has none to give.
 #[derive(Debug, Clone)]
 pub struct TokenReply(Sender<GameToken>);
@@ -178,11 +178,11 @@ impl PartialEq for TokenReply {
     }
 }
 
-/// How long a launch waits for the connection, which may be busy.
+/// How long one who needs a token waits for the connection, which may be busy.
 const TOKEN_WAIT: Duration = Duration::from_secs(15);
 
-/// Asks the open connection for a login for the game `program`. `None` if it
-/// has none to give: then [`Account::game_token`] signs in for one. Waits.
+/// Asks the open connection for a token for `program`. `None` if it has none
+/// to give: then [`Account`] signs in for one. Waits.
 pub fn game_token(link: &Sender<Request>, program: &str) -> Option<GameToken> {
     let (reply, answer) = std::sync::mpsc::channel();
     let program = program.to_owned();
@@ -193,7 +193,7 @@ pub fn game_token(link: &Sender<Request>, program: &str) -> Option<GameToken> {
 /// What the app asks of the connection.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// A login for one launch of a game: see [`game_token`].
+    /// A token for a game, or for a page of Battle.net: see [`game_token`].
     GameToken { program: String, reply: TokenReply },
     /// Show friends this status.
     Publish(Presence),
@@ -937,7 +937,7 @@ fn follow(
                     Ok(token) => {
                         let _ = reply.0.send(token);
                     }
-                    Err(error) => eprintln!("openbnet: no login for a game here ({error})"),
+                    Err(error) => eprintln!("openbnet: no token from the open connection ({error})"),
                 },
                 Ok(Request::Suggestions) => {
                     let update = suggestions(connection, &social.friends.friends);
