@@ -109,11 +109,12 @@ fn tabs(app: &App) -> Element<'_, Message> {
 /// The icon with a menu under it.
 pub(super) fn app_menu(app: &App) -> Element<'_, Message> {
     let open = app.menu == Some(Menu::App);
+    let folded = look::is_own() && app.settings.side_collapsed;
     let control = button(
         row![
             icons::own(look::pick(24, 28)),
-            look::is_own().then(|| text("OpenBattlenet").size(14).font(bold())),
-            icon(Icon::ChevronDown, 13, theme::TEXT_SOFT),
+            (look::is_own() && !app.settings.side_collapsed).then(|| text("OpenBattlenet").size(14).font(bold())),
+            (!folded).then(|| icon(Icon::ChevronDown, 13, theme::TEXT_SOFT)),
         ]
             .spacing(6)
             .align_y(Alignment::Center),

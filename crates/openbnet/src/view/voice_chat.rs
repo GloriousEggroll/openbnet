@@ -291,13 +291,13 @@ fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
 }
 
 /// What voice chat is and whom it tells what.
-const MEANS: &str = mark!("Voice chat uses Vivox, a service of Unity, like the official app does. \
+pub(super) const MEANS: &str = mark!("Voice chat uses Vivox, a service of Unity, like the official app does. \
     OpenBattlenet downloads Unity's own Vivox library (about 13 MB) and runs it on this computer. \
     It is not free software, and Unity's terms apply to it.");
-const RISK: &str = mark!("Vivox receives your voice, your internet address and your voice chat \
+pub(super) const RISK: &str = mark!("Vivox receives your voice, your internet address and your voice chat \
     account. Vivox or Blizzard may be able to tell that you use a Linux client, and your account \
     could be suspended or closed. This is at your own risk.");
-const NEEDS_NETWORK: &str = mark!("Being online is required to download the Vivox voice library.");
+pub(super) const NEEDS_NETWORK: &str = mark!("Being online is required to download the Vivox voice library.");
 const NEEDS_SERVICES: &str = mark!("Voice chat needs Battle.net's social and login services, which \
     are off. You can turn them on in Settings › App.");
 

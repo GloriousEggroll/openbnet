@@ -609,6 +609,7 @@ pub enum Message {
     OpenBlizzCon,
     /// "Take Tour" in the menu, and the buttons of its cards.
     Tour(crate::tour::Action),
+    Setup(crate::setup::Event),
     /// The address for that, or the page's own when there is none.
     SignedInAddress(String),
     /// The profile as saved, after the library was fetched.
@@ -616,6 +617,8 @@ pub enum Message {
     CopyBattleTag,
     /// Folds the friends panel away, or brings it back.
     ToggleSocial,
+    /// Folds the bar at the left to its icons, or opens it.
+    ToggleSide,
     FoldGroup(friends::Group),
     FriendFilter(String),
     /// The pointer came over or left a friend (`row`) or the card about them.
@@ -1320,6 +1323,12 @@ pub struct App {
     client_window: Option<window::Id>,
     notes: Option<Notes>,
     login_window: Option<window::Id>,
+    /// The questions of the first start, while they are asked, and their
+    /// window.
+    pub setup: Option<crate::setup::Setup>,
+    setup_window: Option<window::Id>,
+    /// What [`Message::AccountLoaded`] brought meanwhile.
+    loaded_early: Option<Result<SavedAccount, String>>,
     /// Whether the client window is.
     pub maximized: bool,
     pub menu: Option<Menu>,
@@ -1566,6 +1575,9 @@ impl App {
             client_window: None,
             notes: None,
             login_window: None,
+            setup: None,
+            setup_window: None,
+            loaded_early: None,
             maximized: false,
             menu: None,
             settings_open: false,
@@ -1692,7 +1704,50 @@ impl App {
         } else {
             helper
         };
-        (app, Task::batch([check, umu, account, protons, helper]))
+        let setup = if app.settings.set_up { Task::none() } else { app.ask_setup() };
+        (app, Task::batch([check, umu, account, protons, helper, setup]))
+    }
+
+    /// Asks the questions of the first start. Nobody signs in before they
+    /// are answered.
+    fn ask_setup(&mut self) -> Task<Message> {
+        self.setup = Some(crate::setup::Setup::new(&self.settings));
+        self.look_for_network();
+        let size = crate::view::SETUP_SIZE;
+        let (id, open) = window::open(own_window(size, size, false));
+        self.setup_window = Some(id);
+        open.discard()
+    }
+
+    fn setup_event(&mut self, event: crate::setup::Event) -> Task<Message> {
+        use crate::setup::Event;
+        if event == Event::Safety {
+            return open_in_browser(crate::setup::SAFETY.to_owned());
+        }
+        let Some(setup) = &mut self.setup else { return Task::none() };
+        let done = setup.update(event, self.calling.offline);
+        // The window shows what the choice looks like.
+        look::set(setup.layout);
+        if done { self.finish_setup() } else { Task::none() }
+    }
+
+    /// Keeps the answers, and starts as ever.
+    fn finish_setup(&mut self) -> Task<Message> {
+        let Some(setup) = self.setup.take() else { return Task::none() };
+        self.menu = None;
+        self.settings.set_up = true;
+        self.settings.client.layout = setup.layout;
+        self.settings.client.online_services = setup.services() == Some(true);
+        let mut tasks = vec![
+            self.apply_services(),
+            self.voice_from_setup(setup.voice() == Some(true)),
+            self.save(),
+        ];
+        tasks.extend(self.setup_window.take().map(close_window));
+        if let Some(result) = self.loaded_early.take() {
+            tasks.push(self.update(Message::AccountLoaded(result)));
+        }
+        Task::batch(tasks)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1758,7 +1813,8 @@ impl App {
         }
         let voice_shown = self.settings_open && self.settings_page == SettingsPage::VoiceChat;
         all.push(self.voice.subscription(&self.settings.voice, voice_shown));
-        all.push(self.calling.subscription(&self.settings.voice, voice_shown));
+        let voice_asked = self.setup.as_ref().is_some_and(|s| s.step == crate::setup::Step::Voice);
+        all.push(self.calling.subscription(&self.settings.voice, voice_shown || voice_asked));
         if let Some(wanted) = self.shortcuts(voice_shown) {
             all.push(Subscription::run_with(wanted, crate::shortcuts::run));
         }
@@ -1766,7 +1822,9 @@ impl App {
     }
 
     pub fn title(&self, id: window::Id) -> String {
-        if Some(id) == self.login_window {
+        if Some(id) == self.setup_window {
+            t!("Welcome to OpenBattlenet").to_owned()
+        } else if Some(id) == self.login_window {
             t!("Sign in · OpenBattlenet").to_owned()
         } else if let Some(notes) = self.notes.as_ref().filter(|notes| notes.window == id) {
             t!("Patch Notes for {name} · OpenBattlenet", name = notes.name)
@@ -1795,6 +1853,8 @@ impl App {
     pub fn view(&self, id: window::Id) -> iced::Element<'_, Message> {
         if Some(id) == self.client_window {
             crate::view::client(self)
+        } else if let (true, Some(setup)) = (Some(id) == self.setup_window, &self.setup) {
+            crate::view::setup(self, setup)
         } else if let (true, Some(login)) = (Some(id) == self.login_window, self.flow.login()) {
             crate::view::login(self, login)
         } else if let Some(notes) = self.notes.as_ref().filter(|notes| notes.window == id) {
@@ -2459,7 +2519,7 @@ impl App {
             }
         };
         push(self.logo(), Slot::Logo);
-        push(self.art(), Slot::Background);
+        push(self.art(), look::pick(Slot::Band, Slot::Background));
         push(&self.rating().map(news::symbol), Slot::Rating);
         let links = self.shown().map_or(&[][..], |shown| &shown.links);
         for link in links {
@@ -2593,7 +2653,7 @@ impl App {
         if self.hidden {
             return self.show_client();
         }
-        match self.client_window.or(self.login_window) {
+        match self.client_window.or(self.login_window).or(self.setup_window) {
             Some(id) => Task::batch([window::minimize(id, false), window::gain_focus(id)]),
             None => Task::none(),
         }
@@ -2731,6 +2791,8 @@ impl App {
             ClientOption::Layout(layout) => {
                 client.layout = layout;
                 look::set(layout);
+                // Each has the game's art in its own way.
+                return Task::batch([self.saved_changes(), self.load_pictures()]);
             }
             ClientOption::Language(code) => {
                 if client.language() == code {
@@ -2789,7 +2851,7 @@ impl App {
         self.settings.client = crate::settings::ClientSettings { language, ..Default::default() };
         look::set(self.settings.client.layout);
         // The services are off again too, as at first.
-        Task::batch([self.apply_services(), self.save_autostart()])
+        Task::batch([self.apply_services(), self.save_autostart(), self.load_pictures()])
     }
 
     fn save_autostart(&mut self) -> Task<Message> {
@@ -2812,6 +2874,10 @@ impl App {
             return Task::none();
         }
         openbnet_core::locale::set(self.settings.client.language());
+        // Nothing is loaded before the questions of the first start.
+        if self.setup.is_some() {
+            return Task::none();
+        }
         self.presentations = None;
         self.catalog = Fetch::default();
         self.pages.clear();
@@ -2931,6 +2997,11 @@ impl App {
             Message::CopyBattleTag => {
                 let tag = self.account.as_ref().map(|account| model::display_name(&account.profile));
                 tag.map_or_else(Task::none, |tag| iced::clipboard::write(tag.to_owned()))
+            }
+            Message::ToggleSide => {
+                self.menu = None;
+                self.settings.side_collapsed = !self.settings.side_collapsed;
+                self.save()
             }
             Message::ToggleSocial => {
                 self.menu = None;
@@ -6122,6 +6193,7 @@ impl App {
                 self.update(Message::Tour(action))
             }
             Message::Tour(action) => self.tour_action(action),
+            Message::Setup(event) => self.setup_event(event),
             Message::OpenBlizzCon => self.open_blizzcon(),
             Message::Call(event) => self.call(event),
             Message::Voice(event) => {
@@ -6263,6 +6335,10 @@ impl App {
                 self.closing = None;
                 Task::none()
             }
+            Message::AccountLoaded(result) if self.setup.is_some() => {
+                self.loaded_early = Some(result);
+                Task::none()
+            }
             Message::AccountLoaded(result) => {
                 let saved = result.unwrap_or_else(|error| {
                     eprintln!("openbnet: could not read the saved account: {error}");
@@ -6377,6 +6453,9 @@ impl App {
                 } else if self.login_window == Some(id) {
                     self.login_window = None;
                     Window::Login
+                } else if self.setup_window == Some(id) {
+                    // Without answers it does not start.
+                    return iced::exit();
                 } else if self.window(Window::Notes) == Some(id) {
                     self.notes = None;
                     return Task::none();
@@ -6519,6 +6598,7 @@ impl App {
         match which {
             Window::Client => self.client_window,
             Window::Login => self.login_window,
+            Window::Setup => self.setup_window,
             Window::Notes => self.notes.as_ref().map(|notes| notes.window),
             Window::Chats => self.chats.window,
             Window::Popout(peer) => self.chats.popout(peer).map(|popout| popout.window),
@@ -6593,6 +6673,9 @@ impl App {
     }
 
     fn handle(&mut self, event: Event) -> Task<Message> {
+        if self.setup.is_some() && event == Event::Quit {
+            return iced::exit();
+        }
         let actions = self.flow.handle(event);
         self.perform(actions)
     }
@@ -11654,6 +11737,65 @@ mod notify_tests {
         assert!(app.notification_more.is_none());
         assert!(matches!(app.chats.dialog, Some(chat::Dialog::Notifications { group: 5, .. })));
         assert!(card(&app, 7).is_some(), "it stays until dismissed");
+    }
+
+    #[test]
+    fn nobody_signs_in_before_the_first_questions_are_answered() {
+        use crate::setup::Event as Ask;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.client_window = None;
+        assert!(!app.settings.set_up);
+        let _ = app.ask_setup();
+        let window = app.setup_window.unwrap();
+        let saved = SavedAccount { profile: Some(Profile { account_id: None, battle_tag: Some("Example#1".to_owned()) }), library: None };
+        send(&mut app, Message::AccountLoaded(Ok(saved)));
+        assert_eq!(app.flow.phase, model::Phase::Starting);
+        assert!(app.login_window.is_none() && app.account.is_none());
+
+        for event in [Ask::Next, Ask::Services(true), Ask::ServicesUnderstood(true), Ask::Next] {
+            send(&mut app, Message::Setup(event));
+        }
+        send(&mut app, Message::Setup(Ask::Voice(true)));
+        send(&mut app, Message::Setup(Ask::VoiceUnderstood(true)));
+        send(&mut app, Message::Setup(Ask::Next));
+        send(&mut app, Message::Setup(Ask::Layout(Layout::Official)));
+        assert!(!look::is_own(), "shown at once");
+        // Nothing is kept yet.
+        assert!(!app.store.uses_services() && !app.settings.client.online_services);
+        assert!(!app.settings.set_up && app.calling.loading.is_none());
+
+        send(&mut app, Message::Setup(Ask::Next));
+        assert!(app.setup.is_none() && app.setup_window.is_none());
+        assert!(app.store.uses_services() && app.calling.loading.is_some());
+        assert!(app.login_window.is_some() && app.account.is_some(), "it goes on by itself");
+        let kept = Settings::load(&app.paths.settings);
+        assert!(kept.set_up && kept.client.online_services);
+        assert_eq!(kept.client.layout, Layout::Official);
+        assert!(!kept.voice.enabled, "not before its library is here");
+        send(&mut app, Message::Call(calling::Event::Installed(Ok(()))));
+        assert!(Settings::load(&app.paths.settings).voice.enabled);
+        // That window's end is no news any more.
+        send(&mut app, Message::WindowClosed(window));
+        assert_ne!(app.flow.phase, model::Phase::Exiting);
+    }
+
+    #[test]
+    fn what_was_on_is_switched_off_by_the_first_questions() {
+        use crate::setup::Event as Ask;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.settings.client.online_services = true;
+        app.settings.voice.enabled = true;
+        app.store.use_services(true);
+        let _ = app.ask_setup();
+        for event in [Ask::Services(false), Ask::ServicesUnderstood(true), Ask::Next, Ask::Next] {
+            send(&mut app, Message::Setup(event));
+        }
+        send(&mut app, Message::Setup(Ask::Next));
+        assert!(app.setup.is_none() && !app.store.uses_services());
+        let kept = Settings::load(&app.paths.settings);
+        assert!(kept.set_up && !kept.client.online_services && !kept.voice.enabled);
     }
 
     #[test]

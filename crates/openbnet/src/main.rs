@@ -39,6 +39,7 @@ mod probe;
 mod reorder;
 mod rich_presence;
 mod settings;
+mod setup;
 mod shelf;
 mod shortcuts;
 mod slides;

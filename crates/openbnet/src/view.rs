@@ -51,6 +51,7 @@ mod library;
 mod panels;
 mod notify_settings;
 mod settings;
+mod setup;
 mod side;
 mod social;
 mod tip;
@@ -711,6 +712,7 @@ pub use profile::{
 };
 pub use social::{FRIENDS_WINDOW_SIZE, friends_window, wish_list};
 pub use profile::{SENT_REQUESTS_SIZE, sent_requests};
+pub use setup::{SIZE as SETUP_SIZE, window as setup};
 pub use add_friend::{FIELD as ADD_FRIEND_FIELD, SIZE as ADD_FRIEND_SIZE, window as add_friend};
 pub use social::NOTE_FIELD as FRIEND_NOTE;
 pub use group::DIALOG_FIELD;

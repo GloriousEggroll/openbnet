@@ -405,6 +405,26 @@ pub fn card(_: &Theme) -> container::Style {
     }
 }
 
+/// One of several answers in the questions of the first start.
+pub fn answer(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let background = match (chosen, over) {
+            (true, _) => mix(PANEL, ACCENT, 0.18),
+            (false, true) => PANEL_RAISED.get(),
+            (false, false) => PANEL.get(),
+        };
+        button::Style {
+            border: Border {
+                color: if chosen { ACCENT.get() } else { LINE.get() },
+                width: 1.0,
+                radius: round(6.0).into(),
+            },
+            ..flat(Some(background), TEXT.get(), 6)
+        }
+    }
+}
+
 /// A message that openbnet shows itself.
 pub fn toast(tone: Color) -> impl Fn(&Theme) -> container::Style {
     move |theme| container::Style {
@@ -574,11 +594,12 @@ pub fn action_bar(_: &Theme) -> container::Style {
     fill(PANEL)
 }
 
-/// Over the art at the right of a game's page: it begins in the page.
-pub fn fade_left(_: &Theme) -> container::Style {
-    gradient(
+/// Behind the art across a game's page: a little of the game's colour, so
+/// that the logo does not stand in the dark.
+pub fn band(accent: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| gradient(
         Degrees(90.0),
-        &[(0.0, page_tint(1.0)), (0.25, page_tint(0.75)), (0.6, page_tint(0.1)), (1.0, page_tint(0.0))],
+        &[(0.0, mix(PAGE, accent, 0.2)), (0.6, mix(PAGE, accent, 0.12)), (1.0, mix(PAGE, accent, 0.3))],
     )
 }
 

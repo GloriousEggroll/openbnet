@@ -19,11 +19,11 @@ use openbnet_core::locale;
 const LIST_WIDTH: f32 = 290.0;
 
 /// What "Connect to Battle.net's social and login services" switches on.
-const SERVICES: &str = mark!("Turns on friends, chat, groups, notifications, your status and automatic \
+pub(super) const SERVICES: &str = mark!("Turns on friends, chat, groups, notifications, your status and automatic \
     sign-in to games. While this is off, OpenBattlenet never connects to Battle.net's login server, \
     and you sign in to games in-game.");
 /// And what that may cost.
-const SERVICES_RISK: &str = mark!("Blizzard's license agreement does not allow third-party programs \
+pub(super) const SERVICES_RISK: &str = mark!("Blizzard's license agreement does not allow third-party programs \
     to connect this way. Turning this on could get your account suspended or closed.");
 
 fn check<'a>(

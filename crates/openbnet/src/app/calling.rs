@@ -69,6 +69,9 @@ pub struct Calling {
     pub asked: Option<Place>,
     /// It was answered with yes, and the library is on its way.
     agreed: bool,
+    /// It was in the questions of the first start, whose window is gone
+    /// when the library is here.
+    from_setup: bool,
     /// The room to join once it is on.
     wanted: Option<Room>,
     /// The bytes that came of the library, while it is downloaded.
@@ -473,6 +476,23 @@ impl App {
     }
 
     /// The user agreed: gets the library, then switches voice chat on.
+    /// Voice chat as it was answered in the questions of the first start.
+    pub(super) fn voice_from_setup(&mut self, on: bool) -> Task<Message> {
+        match (on, self.settings.voice.enabled) {
+            (true, false) => {
+                self.calling.from_setup = true;
+                self.install_voice()
+            }
+            (false, true) => self.voice_off(),
+            _ => Task::none(),
+        }
+    }
+
+    /// Looks whether there is a network, before anybody has to wait for it.
+    pub(super) fn look_for_network(&mut self) {
+        self.calling.offline = !cfg!(test) && is_offline();
+    }
+
     fn install_voice(&mut self) -> Task<Message> {
         if !self.settings.client.online_services {
             return Task::none();
@@ -512,10 +532,17 @@ impl App {
                 }
                 error => Trouble::Other(error.to_string()),
             });
+            // Nobody looks at the question any more, which would say so.
+            if std::mem::take(&mut self.calling.from_setup) && self.calling.asked.is_none() {
+                self.calling.agreed = false;
+                let text = t!("Voice chat could not be turned on. You can try again in Settings › Voice Chat.");
+                return self.notify(Notice::new(Tone::Warning, text));
+            }
             return Task::none();
         }
         // The question was closed meanwhile, or the services switched off.
-        let agreed = std::mem::take(&mut self.calling.agreed) && self.calling.asked.is_some();
+        let waits = std::mem::take(&mut self.calling.from_setup) || self.calling.asked.is_some();
+        let agreed = std::mem::take(&mut self.calling.agreed) && waits;
         if !agreed || !self.settings.client.online_services {
             if !self.settings.voice.enabled
                 && let Err(error) = library::remove(&self.paths.data_dir)

@@ -59,6 +59,8 @@ pub struct Settings {
     pub presence: crate::friends::Presence,
     /// The friends panel is folded away to the window's edge.
     pub social_collapsed: bool,
+    /// The bar at the left of openbnet's own layout shows icons only.
+    pub side_collapsed: bool,
     /// The lists of friends that are folded.
     pub folded_groups: std::collections::BTreeSet<crate::friends::Group>,
     /// Up to when each notification under the bell was seen and dismissed,
@@ -87,6 +89,8 @@ pub struct Settings {
     /// What "Additional command line arguments" held when it was switched
     /// off, by title id: back when it is switched on.
     pub launch_options_off: BTreeMap<String, String>,
+    /// The questions of the first start were answered ([`crate::setup`]).
+    pub set_up: bool,
     /// Settings › App.
     pub client: ClientSettings,
     /// Settings › Friends & Chat.

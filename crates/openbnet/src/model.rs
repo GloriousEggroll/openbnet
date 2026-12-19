@@ -569,6 +569,8 @@ pub enum Phase {
 pub enum Window {
     Client,
     Login,
+    /// The questions of the first start.
+    Setup,
     /// Patch notes, which belong to the client.
     Notes,
     /// Chats and groups.

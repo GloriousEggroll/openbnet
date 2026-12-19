@@ -298,6 +298,20 @@ sign-in, without anything secret.
 "Play without signing in", in the menu beside Play, leaves it to the game's
 own login screen. Other games always show theirs.
 
+## The first start
+
+Before anybody signs in, openbnet asks three things, in a window of its own:
+whether to use Battle.net's services, whether to use voice chat, and which
+layout to show. The first two come with what they may mean for the account,
+and need a tick that this was understood; neither is chosen beforehand.
+Closing the window ends openbnet, and it asks again at the next start. Who used
+openbnet before it asked is asked once too, with what is on already chosen.
+Everything can be changed in the settings.
+
+The pictures of the layouts (`crates/openbnet/assets/layout-*.webp`) are drawn
+by openbnet with scenery of its own, see `previews` in
+`src/view/snapshot_tests.rs`.
+
 ## Two looks
 
 Settings → App → LAYOUT chooses how the client looks, at once:
@@ -309,6 +323,9 @@ Settings → App → LAYOUT chooses how the client looks, at once:
 - **Use official layout**, after the official client: tabs and favorites
   across the top, a game's controls at the bottom left, in grey navy and a
   darker blue.
+
+The button at the bottom of the left bar folds it to its icons, as the one under
+the friends does with them.
 
 The friends list is at the right in both, and the chats window is arranged
 alike. `src/look.rs` has the choice and the

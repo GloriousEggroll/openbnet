@@ -29,9 +29,10 @@ approved or endorsed by Blizzard Entertainment**.
 
 ## Two ways to use it
 
-### Services off — how it starts
+### Services off
 
-This is the setting until you change it.
+OpenBattlenet asks you when it starts for the first time, before you sign in.
+This is how it stays if you say no.
 
 - OpenBattlenet signs you in on **Blizzard's website**, the way a web browser
   does, and reads your library from your account page.
@@ -45,9 +46,9 @@ This is the setting until you change it.
 
 ### Services on — your choice
 
-You turn this on under **Settings › App**, with "Connect to Battle.net's social
-and login services". OpenBattlenet first shows you what it means and asks you
-to confirm. You may be asked to sign in again.
+You turn this on when OpenBattlenet asks at its first start, or later under
+**Settings › App**, with "Connect to Battle.net's social and login services".
+Either way it first shows you what it means and asks you to confirm. You may be asked to sign in again.
 
 - OpenBattlenet connects to **Battle.net's login server**, the way the official
   app does.
@@ -168,8 +169,8 @@ Voice chat is off until you turn it on. This is what to know before you do.
   gives its own name.
 - **We do not disguise it.** OpenBattlenet does not pretend to be the Windows
   app to Vivox.
-- **It has its own switch.** Voice chat is turned on under Settings, Voice Chat,
-  and also needs the services to be on. Only then is the Vivox library
+- **It has its own switch.** Voice chat is turned on at the first start or under
+  Settings, Voice Chat, and also needs the services to be on. Only then is the Vivox library
   downloaded, from Unity's server. It is not open source and is not part of
   OpenBattlenet. It is meant for games made with Unity, and we found nothing in
   Unity's terms that clearly allows other uses. Turning voice chat off deletes

@@ -29,6 +29,7 @@ copyrighted assets. Settings → About says the same inside the program:
 | Account avatars of friends and of the account | Downloaded from Blizzard's public avatar CDN while openbnet runs; without one, a figure drawn for openbnet |
 | Home, Shop, events and patch notes | Blizzard's own web pages, shown inside openbnet |
 | openbnet's logo and interface icons | Drawn for openbnet |
+| Pictures of the two layouts at the first start | Drawn by openbnet itself, with made-up scenery |
 
 Downloaded pictures are kept in a cache on the user's computer. They are not
 in this repository or in a release. Games that openbnet installs are likewise

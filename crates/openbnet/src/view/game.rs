@@ -5,7 +5,7 @@
 use iced::border::Radius;
 use iced::widget::{
     Space, Stack, button, center, column, container, keyed_column, mouse_area, opaque,
-    responsive, row, scrollable, space, stack, text, tooltip, pin,
+    responsive, row, scrollable, space, stack, text, tooltip,
 };
 use iced::{Alignment, ContentFit, Element, Fill, Padding, Shrink, Size};
 use openbnet_content::{
@@ -86,39 +86,36 @@ fn beside_controls(app: &App) -> Element<'_, Message> {
 /// under it a bar with the controls, and under that the news.
 fn under_band(app: &App) -> Element<'_, Message> {
     responsive(move |page| {
-        let height = (page.height * 0.28).clamp(140.0, 240.0);
+        let height = (page.height * 0.32).clamp(160.0, 280.0);
         column![band(app, height), action_bar(app), beside_controls(app)].into()
     })
     .into()
 }
 
+/// The art at the left, where the publisher's is drawn to be, with the logo
+/// in the middle of what it leaves free.
 fn band(app: &App, height: f32) -> Element<'_, Message> {
-    /// How much of the art is above the band: faces are in its upper half.
-    const ABOVE: f32 = 0.22;
-    let art: Element<'_, Message> = match shown(app, app.art(), Slot::Background) {
+    let (art, width): (Element<'_, Message>, f32) = match shown(app, app.art(), Slot::Band) {
         Some(art) => {
-            let art = container(rounded_picture(art, ContentFit::Cover, 1.0, Radius::default()))
-                .width(ART.0)
-                .height(ART.1);
-            let above = (ART.1 * ABOVE).min(ART.1 - height);
-            // Only what is over the first layer is clipped by every renderer.
-            let art = stack![space(), pin(art).y(-above), blank(theme::fade_left), blank(theme::fade_bottom)];
-            container(art.width(ART.0).height(height).clip(true)).align_right(Fill).into()
+            let shape = match art {
+                Picture::Raster { width, height, .. } => *width as f32 / *height as f32,
+                Picture::Vector { .. } => 1.6,
+            };
+            let width = height * shape.clamp(1.0, 2.2);
+            (container(picture(art, ContentFit::Cover, 1.0)).width(width).height(height).into(), width)
         }
-        None => blank(theme::hero(theme::accent(app.title))),
+        None => (blank(theme::hero(theme::accent(app.title))), height),
     };
     let logo: Element<'_, Message> = match shown(app, app.logo(), Slot::Logo) {
         Some(logo) => container(picture(logo, ContentFit::Contain, 1.0))
             .width(height * 1.5)
             .height(height)
             .into(),
-        None => container(text(app.shelf.name_of(app.title)).size(32).font(bold()))
-            .height(Fill)
-            .padding([0, 24])
-            .align_y(Alignment::Center)
-            .into(),
+        None => text(app.shelf.name_of(app.title)).size(32).font(bold()).into(),
     };
-    stack![art, logo].width(Fill).height(height).into()
+    // The art fades away over its last part.
+    let logo = row![space().width(width * 0.66), center(logo)];
+    stack![blank(theme::band(theme::accent(app.title))), art, logo].width(Fill).height(height).into()
 }
 
 /// The controls beside each other: what to play, then Play.
