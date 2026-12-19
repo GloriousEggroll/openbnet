@@ -58,6 +58,11 @@ impl LoginConnection {
         &self.connection.game_accounts
     }
 
+    /// The code the server disconnected the client with, if it did.
+    pub fn goodbye(&self) -> Option<u64> {
+        self.connection.goodbye
+    }
+
     /// The number of the account, as the server told it.
     pub fn account(&self) -> Option<u64> {
         self.account
@@ -84,7 +89,7 @@ impl LoginConnection {
     /// The next call the server made, if one comes within about fifteen
     /// seconds. Call it again and again while the connection is wanted: it
     /// also answers the server's checks that the client is still there, and
-    /// after a minute of silence says so of its own accord.
+    /// after some seconds of silence says so of its own accord.
     pub fn next_call(&mut self) -> Result<Option<ServerCall>, Error> {
         self.connection.next_call()
     }
@@ -352,6 +357,8 @@ pub struct Account {
     fresh: Arc<AtomicBool>,
     /// Whether the login server is used, see [`Account::use_services`].
     services: Arc<AtomicBool>,
+    /// See [`Account::hold_off`].
+    held_off: Arc<AtomicBool>,
     /// See [`Account::use_tokens_from`].
     open: Arc<Mutex<Option<TokenSource>>>,
 }
@@ -370,6 +377,10 @@ impl std::fmt::Debug for TokenSource {
 impl LoginServer for Account {
     fn in_use(&self) -> bool {
         self.uses_services()
+    }
+
+    fn held_off(&self) -> bool {
+        self.held_off.load(Ordering::Relaxed)
     }
 
     fn open_token(&self, program: &str) -> Option<GameToken> {
@@ -405,6 +416,7 @@ impl Account {
             fresh: Arc::default(),
             services: Arc::default(),
             open: Arc::default(),
+            held_off: Arc::default(),
         }
     }
 
@@ -417,6 +429,7 @@ impl Account {
             fresh: Arc::default(),
             services: Arc::default(),
             open: Arc::default(),
+            held_off: Arc::default(),
         }
     }
 
@@ -435,6 +448,15 @@ impl Account {
     /// It holds for every copy of this `Account`.
     pub fn use_services(&self, on: bool) {
         self.services.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether to leave the login server to another client of the account:
+    /// signing in would end that one's connection. While on, nothing signs
+    /// in by itself, and what needs it fails with [`Error::LoginServer`].
+    /// What the user starts still does: [`Account::login_connection`] and
+    /// the sign-in windows. Holds for every copy of this `Account`.
+    pub fn hold_off(&self, on: bool) {
+        self.held_off.store(on, Ordering::Relaxed);
     }
 
     /// Where to ask for tokens before signing in for one: the open

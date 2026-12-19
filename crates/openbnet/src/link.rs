@@ -33,6 +33,9 @@ pub enum Update {
     Shown { friends: Vec<Friend>, notifications: Notifications },
     /// The stored login is no longer taken; the thread has ended.
     SignedOut,
+    /// The account signed in somewhere else, which ended the connection; so
+    /// has the thread.
+    SignedInElsewhere,
     /// The conversations with friends: each friend, their BattleTag, and
     /// whether something in it is unread.
     Conversations(Vec<(u64, String, bool)>),
@@ -432,6 +435,10 @@ fn run(
             Ok(mut connection) => {
                 let since = Instant::now();
                 let ended = follow(&mut connection, &mut presence, &mut kept, requests, updates);
+                let ended = match connection.goodbye() {
+                    Some(session::SIGNED_IN_ELSEWHERE) => Ok(Ended::Replaced),
+                    _ => ended,
+                };
                 // One that ends right after signing in counts as a failure:
                 // else it would be tried every few seconds for good.
                 if since.elapsed() >= LASTED {
@@ -446,6 +453,10 @@ fn run(
             Ok(Ended::Stopped) | Err(AccountError::ServicesOff) => return,
             Err(AccountError::SessionExpired) => {
                 let _ = updates.unbounded_send(Update::SignedOut);
+                return;
+            }
+            Ok(Ended::Replaced) => {
+                let _ = updates.unbounded_send(Update::SignedInElsewhere);
                 return;
             }
             Ok(Ended::Dropped) | Err(_) => {}
@@ -475,6 +486,9 @@ enum Ended {
     Stopped,
     /// The server closed it, or stopped answering.
     Dropped,
+    /// The account signed in somewhere else. Coming back would end that one,
+    /// so it is left to the user, as in the official client.
+    Replaced,
 }
 
 fn follow(
@@ -491,6 +505,8 @@ fn follow(
         eprintln!("openbnet: no session, so friends may not see openbnet online: {error}");
     }
     let mut alive = Instant::now();
+    // The session ended, though not by another sign-in: a new one is due.
+    let mut lost = false;
     let mut social = Social::start(connection, kept.marks().collect::<Vec<_>>())?;
     // The server tells only of unread conversations; those read meanwhile
     // stay until the user takes them off.
@@ -981,16 +997,19 @@ fn follow(
         if alive.elapsed() >= session::SESSION_ALIVE_EVERY {
             alive = Instant::now();
             if let Err(error) = session::keep_session(connection) {
-                // Ended, most likely by another sign-in: a new one.
-                eprintln!("openbnet: the session was not kept ({error}); opening another");
-                reopen_session(connection);
+                // The server may have said why: that is read first.
+                eprintln!("openbnet: the session was not kept ({error})");
+                lost = true;
             }
         }
         // Short, so that a status chosen meanwhile goes out at once.
         match connection.next_call_within(Duration::from_millis(200))? {
-            Some(call) if session::session_ended(&call) => {
-                alive = Instant::now();
-                reopen_session(connection);
+            Some(call) if let Some(status) = session::session_ended(&call) => {
+                eprintln!("openbnet: the session ended with status {status}");
+                if status == session::SIGNED_IN_ELSEWHERE {
+                    return Ok(Ended::Replaced);
+                }
+                lost = true;
             }
             Some(call)
                 if (!whispers || !doing || !in_app) && whisper::is_session_created(&call) =>
@@ -1041,6 +1060,10 @@ fn follow(
                 }
             }
             None if !connection.is_open() => return Ok(Ended::Dropped),
+            None if std::mem::take(&mut lost) => {
+                alive = Instant::now();
+                reopen_session(connection);
+            }
             None => {}
         }
     }
@@ -2016,10 +2039,9 @@ fn club_event(
     false
 }
 
-/// When openbnet took its session back last. Another sign-in of the same
-/// account, such as openbnet on another computer, ends openbnet's session;
-/// taking it back ends theirs. openbnet takes it back once, then leaves it to
-/// them for a while, so that the two do not take it from each other for good.
+/// When openbnet opened its session again last. The server ends one for other
+/// reasons than another sign-in too; should it go on doing so, openbnet does
+/// without for a while.
 static RECLAIMED: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
 const RECLAIM_WINDOW: Duration = Duration::from_secs(600);
 const RECLAIMS: usize = 2;
@@ -2031,7 +2053,7 @@ fn reopen_session(connection: &mut LoginConnection) {
         let mut reclaimed = RECLAIMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         reclaimed.retain(|at| at.elapsed() < RECLAIM_WINDOW);
         if reclaimed.len() >= RECLAIMS {
-            eprintln!("openbnet: another sign-in of this account keeps the session for now");
+            eprintln!("openbnet: the session ended too often; doing without for now");
             return;
         }
         reclaimed.push(Instant::now());

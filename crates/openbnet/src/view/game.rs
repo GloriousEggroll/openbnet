@@ -149,6 +149,10 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
         let words = t!("OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.");
         let note = text(words).size(12).color(theme::TEXT_SOFT);
         panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
+    } else if app.signed_in_elsewhere && app.could_sign_in(app.product()) {
+        let words = t!("OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.");
+        let note = text(words).size(12).color(theme::TEXT_SOFT);
+        panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
     }
     if let Some(heading) = model::picker_heading(title, !licenses.is_empty()) {
         panel = panel.push(caption(heading).color(theme::TEXT_SOFT));

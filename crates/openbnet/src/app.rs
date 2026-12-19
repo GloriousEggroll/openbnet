@@ -930,6 +930,11 @@ pub enum Message {
     ConfirmReset(bool),
     /// The answer to what switching Battle.net's services on means.
     ConfirmServices(bool),
+    /// Connects again after the account signed in somewhere else, which
+    /// ends that one's connection.
+    GoOnline,
+    /// Leaves the account to where it signed in.
+    StayOffline,
     /// Settings › Notifications.
     NotifyOption(NotifyOption, bool),
     NotifyPosition(crate::alerts::Position),
@@ -1343,6 +1348,11 @@ pub struct App {
     /// The services are on, but the login server has no login of this
     /// account that it takes: signing in again makes one.
     pub friends_need_sign_in: bool,
+    /// The account signed in somewhere else, which ended the connection:
+    /// openbnet stays offline until the user goes online.
+    pub signed_in_elsewhere: bool,
+    /// The question about that shows.
+    pub elsewhere_asked: bool,
     /// "Changes saved" shows, until the message with this number.
     pub saved_shown: Option<u64>,
     saved_count: u64,
@@ -1560,6 +1570,8 @@ impl App {
             reset_asked: false,
             services_asked: false,
             friends_need_sign_in: false,
+            signed_in_elsewhere: false,
+            elsewhere_asked: false,
             saved_shown: None,
             saved_count: 0,
             taskbar_told: None,
@@ -2967,6 +2979,29 @@ impl App {
                 self.link = None;
                 // The panel says how to get one.
                 self.friends_need_sign_in = self.settings.client.online_services;
+                Task::none()
+            }
+            Message::Social(link::Update::SignedInElsewhere) => {
+                // Signed out or switched off meanwhile: nothing to ask.
+                if !self.signed_in() || !self.settings.client.online_services {
+                    return Task::none();
+                }
+                self.link = None;
+                self.friends = None;
+                self.friend_card = None;
+                self.friend_menu = None;
+                self.friend_dialog = None;
+                self.store.hold_off(true);
+                self.signed_in_elsewhere = true;
+                self.elsewhere_asked = true;
+                Task::none()
+            }
+            Message::GoOnline => {
+                self.be_online_again();
+                self.connect()
+            }
+            Message::StayOffline => {
+                self.elsewhere_asked = false;
                 Task::none()
             }
             Message::Social(link::Update::Limits(limits)) => {
@@ -6054,7 +6089,8 @@ impl App {
             Message::Escape if self.voice.escape() => Task::none(),
             Message::CloseSettings | Message::Escape => {
                 // The dialog on top first.
-                if self.report.take().is_some()
+                if std::mem::take(&mut self.elsewhere_asked)
+                    || self.report.take().is_some()
                     || std::mem::take(&mut self.reset_asked)
                     || std::mem::take(&mut self.services_asked)
                     || self.chats.lightbox.take().is_some()
@@ -6672,6 +6708,7 @@ impl App {
             return Task::none();
         }
         self.friends_need_sign_in = false;
+        self.be_online_again();
         let (requests, updates) =
             link::start(self.store.clone(), self.settings.presence, self.kept_notifications());
         let link = requests.clone();
@@ -6682,6 +6719,13 @@ impl App {
         Task::run(updates, Message::Social)
     }
 
+    /// Forgets that the account signed in somewhere else.
+    fn be_online_again(&mut self) {
+        self.signed_in_elsewhere = false;
+        self.elsewhere_asked = false;
+        self.store.hold_off(false);
+    }
+
     /// Whether [`App::connect`] would open the connection.
     fn may_connect(&self) -> bool {
         self.link.is_none() && self.signed_in() && self.settings.client.online_services
@@ -6690,6 +6734,7 @@ impl App {
     /// Ends the connection; what it showed was the account's.
     fn disconnect(&mut self) {
         self.ask_link(link::Request::Stop);
+        self.be_online_again();
         self.link = None;
         self.friends = None;
         self.blocked.clear();
@@ -8759,8 +8804,9 @@ impl App {
             return Task::none();
         }
         // The token that signs a game in is the login server's: without
-        // Battle.net's services, the game asks for the login itself.
-        if !self.settings.client.online_services {
+        // Battle.net's services, or while the account is in use somewhere
+        // else, the game asks for the login itself.
+        if !self.settings.client.online_services || self.signed_in_elsewhere {
             return self.start(product, None);
         }
         let Some((handoff, license)) = self.handoff(product) else {
@@ -8818,7 +8864,7 @@ impl App {
 
     /// Whether Play will sign `product` in.
     pub fn signs_in(&self, product: &str) -> bool {
-        self.settings.client.online_services && self.could_sign_in(product)
+        self.settings.client.online_services && !self.signed_in_elsewhere && self.could_sign_in(product)
     }
 
     /// Whether Play would sign `product` in, were Battle.net's services on.
@@ -10275,6 +10321,31 @@ mod tests {
         send(&mut app, Message::ConfirmServices(true));
         send(&mut app, Message::ResetSettings);
         assert_eq!(on(&app), (false, false));
+    }
+
+    #[test]
+    fn a_sign_in_somewhere_else_leaves_it_to_the_user_to_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        let elsewhere = || Message::Social(link::Update::SignedInElsewhere);
+        send(&mut app, elsewhere());
+        assert!(!app.signed_in_elsewhere, "not with the services off");
+        app.settings.client.online_services = true;
+        app.friends = Some(Vec::new());
+        send(&mut app, elsewhere());
+        assert!(app.signed_in_elsewhere && app.elsewhere_asked);
+        assert!(app.link.is_none() && app.friends.is_none());
+        // Closing the question is staying offline.
+        send(&mut app, Message::Escape);
+        assert!(app.signed_in_elsewhere && !app.elsewhere_asked);
+        send(&mut app, Message::GoOnline);
+        assert!(!app.signed_in_elsewhere);
+        send(&mut app, elsewhere());
+        send(&mut app, Message::StayOffline);
+        assert!(app.signed_in_elsewhere && !app.elsewhere_asked);
+        app.disconnect();
+        assert!(!app.signed_in_elsewhere, "gone with the account");
     }
 
     #[test]

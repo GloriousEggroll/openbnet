@@ -45,6 +45,11 @@ pub(crate) trait LoginServer {
         None
     }
 
+    /// Whether signing in is to wait for the user, see [`crate::Account::hold_off`].
+    fn held_off(&self) -> bool {
+        false
+    }
+
     /// Signs in with `login` and gets a token for each of `programs`.
     /// [`Error::SessionExpired`] if the server no longer takes the login.
     fn tokens(&self, login: &GameToken, programs: &[&str], check: Check)
@@ -125,6 +130,9 @@ pub(crate) fn token(
     let Some(login) = login(store)? else { return Ok(None) };
     if let Some(token) = server.open_token(program) {
         return Ok(Some(token));
+    }
+    if server.held_off() {
+        return Err(Error::LoginServer("the account is in use somewhere else".to_owned()));
     }
     match server.tokens(&login, &[program], &mut no_check) {
         Ok(mut found) => Ok(found.tokens.pop()),
@@ -211,9 +219,14 @@ pub(crate) mod tests {
         pub down: bool,
         /// Whether a connection is open that gives tokens.
         pub open: bool,
+        pub held_off: bool,
     }
 
     impl LoginServer for FakeServer {
+        fn held_off(&self) -> bool {
+            self.held_off
+        }
+
         fn open_token(&self, program: &str) -> Option<GameToken> {
             self.open.then(|| GameToken::new(format!("token-{program}")))
         }
@@ -288,6 +301,19 @@ pub(crate) mod tests {
         // Signed out, the connection is not asked either.
         forget_login(&store).unwrap();
         assert_eq!(token(&store, &server, "WoW").unwrap(), None);
+    }
+
+    #[test]
+    fn nothing_signs_in_by_itself_while_the_account_is_in_use_elsewhere() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        let server = FakeServer { held_off: true, ..FakeServer::default() };
+        assert!(matches!(token(&store, &server, "WoW"), Err(Error::LoginServer(_))));
+        // Says nothing about the session: the user need not sign in again.
+        let lapsed = ensure_session(&store, &FakeSite, &server, &mut vec![cookie("old")]);
+        assert!(matches!(lapsed, Err(Error::LoginServer(_))));
+        assert!(server.asked.borrow().is_empty());
+        assert!(login(&store).unwrap().is_some(), "the login is kept");
     }
 
     #[test]

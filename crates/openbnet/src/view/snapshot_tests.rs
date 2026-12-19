@@ -3133,6 +3133,19 @@ fn services_snapshots() {
     render(&app, "services-sign-in-again");
     let again = messages(&app, |ui| press(ui, "Sign in again"));
     assert!(matches!(&again[..], [Message::SignInAgain]), "{again:?}");
+
+    // The account signed in somewhere else: asked, then left offline.
+    app.friends_need_sign_in = false;
+    let _ = app.update(Message::Social(crate::link::Update::SignedInElsewhere));
+    render(&app, "signed-in-elsewhere");
+    let back = messages(&app, |ui| press(ui, "Reconnect"));
+    assert!(matches!(&back[..], [Message::GoOnline]), "{back:?}");
+    let stay = messages(&app, |ui| press(ui, "Stay Offline"));
+    assert!(matches!(&stay[..], [Message::StayOffline]), "{stay:?}");
+    let _ = app.update(Message::StayOffline);
+    render(&app, "signed-in-elsewhere-offline");
+    let online = messages(&app, |ui| press(ui, "Go Online"));
+    assert!(matches!(&online[..], [Message::GoOnline]), "{online:?}");
 }
 
 #[test]

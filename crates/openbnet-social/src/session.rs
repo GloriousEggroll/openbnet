@@ -22,10 +22,16 @@ pub const SESSION_LISTENER: u32 =
 /// own, for one.
 pub const ON_SESSION_DESTROYED: u32 = 2;
 
-/// Whether `call` says that the session ended.
-pub fn session_ended(call: &crate::rpc::ServerCall) -> bool {
-    call.service == SESSION_LISTENER && call.method & 0x3fff_ffff == ON_SESSION_DESTROYED
+/// The status of a session that ended because the account signed in
+/// somewhere else.
+pub const SIGNED_IN_ELSEWHERE: u64 = 60;
+
+/// The status with which the session ended, if `call` says that it did.
+pub fn session_ended(call: &crate::rpc::ServerCall) -> Option<u64> {
+    let ended = call.service == SESSION_LISTENER && call.method & 0x3fff_ffff == ON_SESSION_DESTROYED;
+    ended.then(|| crate::proto::number(&call.body, 1).unwrap_or(0))
 }
+
 /// How often the official client says that its session is still in use is
 /// not known; this is often enough not to be dropped, and rare enough not to
 /// bother the server.
@@ -167,6 +173,19 @@ mod tests {
 
     fn friend(account: u64, tag: &str) -> Writer {
         Writer::new().number(1, account).number(2, 1).bytes(3, tag.as_bytes()).number(6, 1)
+    }
+
+    #[test]
+    fn a_session_that_ended_says_why() {
+        let call = |method, body: &[u8]| crate::rpc::ServerCall {
+            service: SESSION_LISTENER,
+            method,
+            body: body.to_vec(),
+        };
+        let status = crate::proto::Writer::new().number(1, 60).number(2, 7).finish();
+        assert_eq!(session_ended(&call(ON_SESSION_DESTROYED, &status)), Some(SIGNED_IN_ELSEWHERE));
+        assert_eq!(session_ended(&call(ON_SESSION_DESTROYED, &[])), Some(0));
+        assert_eq!(session_ended(&call(1, &status)), None);
     }
 
     #[test]

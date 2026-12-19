@@ -58,6 +58,8 @@ pub(super) enum Badge {
     Away,
     Busy,
     Offline,
+    /// Not connected, though the user wants to be.
+    Cut,
     /// No badge: the picture alone.
     None,
 }
@@ -96,6 +98,15 @@ impl Badge {
                     r#"stroke-linecap="round"/>"#,
                 ),
                 hex(theme::AWAY),
+                hex(theme::PAGE),
+            ),
+            Badge::Cut => format!(
+                concat!(
+                    r#"<path d="M8 2 15 14.2H1z" fill="{0}" stroke="{0}" stroke-width="1.6" "#,
+                    r#"stroke-linejoin="round"/>"#,
+                    r#"<path d="M8 6v4M8 12.2v.1" stroke="{1}" stroke-width="1.8" stroke-linecap="round"/>"#,
+                ),
+                hex(theme::WARNING),
                 hex(theme::PAGE),
             ),
             Badge::Busy => format!(
@@ -242,6 +253,10 @@ pub(super) fn shown_status(app: &App) -> (Badge, &'static str) {
         || app.friends_need_sign_in
     {
         (Badge::Offline, t!("Offline"))
+    } else if app.signed_in_elsewhere {
+        (Badge::Cut, t!("Offline"))
+    } else if app.connecting() {
+        (Badge::Cut, t!("Connecting…"))
     } else {
         let presence = app.settings.presence;
         (Badge::of_presence(presence), presence.shown())
@@ -282,6 +297,18 @@ fn panel_content(app: &App) -> Element<'_, Message> {
     if !app.settings.client.online_services {
         return column![header(app), services_off(), bottom(app)].spacing(12).height(Fill).into();
     }
+    if app.signed_in_elsewhere {
+        let online = button(center(text(t!("Go Online")).size(12).font(bold())))
+            .width(Fill)
+            .height(26)
+            .padding(0)
+            .style(theme::social_button)
+            .on_press(Message::GoOnline);
+        return column![header(app), online, space::vertical(), bottom(app)]
+            .spacing(12)
+            .height(Fill)
+            .into();
+    }
     column![
         header(app),
         tools(app),
@@ -291,6 +318,48 @@ fn panel_content(app: &App) -> Element<'_, Message> {
     .spacing(12)
     .height(Fill)
     .into()
+}
+
+/// What the publisher says about an account in use somewhere else.
+const ELSEWHERE_HELP: &str = "https://us.battle.net/support/en/article/BLZBNTBGS0000003C";
+
+/// The account signed in somewhere else: come back, which ends that one's
+/// connection, or leave it. The official client asks the same.
+pub(super) fn elsewhere_dialog(app: &App) -> Element<'_, Message> {
+    let choice = |label: &'static str, style: fn(&iced::Theme, button::Status) -> button::Style, message| {
+        button(text(label).size(13).font(bold())).padding([6, 16]).style(style).on_press(message)
+    };
+    let words = t!("Your Battle.net account was logged in somewhere else. If that was not you, change your \
+                    password and check your security settings.");
+    let help = row![
+        text(t!("More help")).size(12).color(theme::ACCENT_HOVER),
+        icon(Icon::External, 11, theme::ACCENT_HOVER),
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    let help = button(help)
+        .padding(0)
+        .style(button::text)
+        .on_press(Message::OpenSignedIn(ELSEWHERE_HELP));
+    let line = container(Space::new().width(Fill).height(1)).style(theme::hairline);
+    let content = column![
+        text(words).size(13).color(theme::TEXT),
+        row![
+            choice(t!("Reconnect"), theme::primary, Message::GoOnline),
+            choice(t!("Stay Offline"), theme::secondary, Message::StayOffline),
+        ]
+        .spacing(8),
+        line,
+        help,
+    ]
+    .spacing(14);
+    let scrim = container(space())
+        .width(Fill)
+        .height(Fill)
+        .style(theme::rounded(Radius::new(app.corner()), theme::scrim));
+    let card = iced::widget::opaque(container(content).width(340).padding(20).style(theme::menu));
+    let place = column![top::title_strip(app), center(card).padding(Padding::new(30.0).top(0))];
+    stack![iced::widget::opaque(scrim), place].into()
 }
 
 /// In place of the lists while Battle.net's services are off: there is
