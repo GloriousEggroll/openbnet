@@ -8779,8 +8779,11 @@ impl App {
         let license = license.clone();
         self.launching.insert(product.to_owned(), Launching::Starting);
         let (store, data_dir) = (self.store.clone(), self.paths.data_dir.clone());
+        let link = self.link.clone();
         Task::perform(
-            backend::blocking(move || Ok(handoff::find(&store, &data_dir, handoff))),
+            backend::blocking(move || {
+                Ok(handoff::find(&store, link.as_ref(), &data_dir, handoff))
+            }),
             move |found| {
                 let found = found.unwrap_or(Found::NoHelper);
                 Message::LoginFound(product, handoff, license.clone(), found)
@@ -8836,7 +8839,14 @@ impl App {
         }
         self.has_helper = Some(found != Found::NoHelper);
         match found {
-            Found::NoHelper => self.start(product, None),
+            Found::NoHelper => {
+                let text = t!(
+                    "Starting {name} without signing in: openbnet-gamelogin.exe is missing from this installation.",
+                    name = handoff.name()
+                );
+                let notice = about(&self.shelf, product, Tone::Error, text);
+                Task::batch([self.notify(notice), self.start(product, None)])
+            }
             Found::Failed(error) => {
                 let name = handoff.name();
                 let text = t!("Could not sign in to {name}: {error}", name = name, error = error);
@@ -10287,6 +10297,7 @@ mod tests {
         let mut app = warcraft(dir.path());
         press_play(&mut app, Found::NoHelper);
         assert_eq!(app.starts, [("wow".to_owned(), None)]);
+        assert!(app.notices.iter().any(|text| text.contains("openbnet-gamelogin.exe")));
         assert!(!app.signs_in("wow"));
 
         let mut app = warcraft(dir.path());

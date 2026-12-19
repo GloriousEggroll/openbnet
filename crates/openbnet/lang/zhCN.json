@@ -611,6 +611,7 @@
   "Start a Chat": "开始聊天",
   "Start all": "全部开始",
   "Start chatting now!": "立即开始聊天！",
+  "Starting {name} without signing in: openbnet-gamelogin.exe is missing from this installation.": "正在以未登录状态启动 {name}：此安装缺少 openbnet-gamelogin.exe。",
   "Startup": "启动",
   "Suggest": "推荐",
   "Suggest a Member to {name}": "向 {name} 推荐成员",

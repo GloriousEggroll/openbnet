@@ -63,6 +63,13 @@ impl LoginConnection {
         self.account
     }
 
+    /// A login for one launch of the game `program`, like
+    /// [`Account::game_token`] but without signing in again: the server ends
+    /// this connection when the client signs in on another.
+    pub fn game_token(&mut self, program: &str) -> Result<GameToken, Error> {
+        self.connection.game_token(program)
+    }
+
     /// Sends a request to `method` of `service` and waits for its answer.
     pub fn call(&mut self, service: u32, method: u32, body: &[u8]) -> Result<Vec<u8>, Error> {
         self.connection.call(service, method, body)

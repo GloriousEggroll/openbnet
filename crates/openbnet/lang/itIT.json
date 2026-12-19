@@ -613,6 +613,7 @@
   "Start a Chat": "Avvia una chat",
   "Start all": "Avvia tutto",
   "Start chatting now!": "Inizia subito a chattare!",
+  "Starting {name} without signing in: openbnet-gamelogin.exe is missing from this installation.": "{name} si avvia senza accesso: openbnet-gamelogin.exe manca in questa installazione.",
   "Startup": "Avvio",
   "Suggest": "Suggerisci",
   "Suggest a Member to {name}": "Suggerisci un membro per {name}",

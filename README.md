@@ -253,9 +253,10 @@ account risks either way.
 With [Battle.net's services](#battlenets-services) on, World of Warcraft
 starts signed in, on the license chosen on its page, and so
 does Diablo IV. Signing in to openbnet is enough. Blizzard's sign-in page
-ends with a token for the client, and openbnet keeps it. For every launch it
-shows that token to Blizzard's login server, which hands out another one for
-the game that works once. The same token renews openbnet's own session when
+ends with a token for the client, and openbnet keeps it. For every launch
+Blizzard's login server hands out another one for the game that works once,
+over the connection that friends and chat use. Only without that connection
+does openbnet sign in again for it, with the client's token. The same token renews openbnet's own session when
 the site has ended it.
 
 The client's token is as good as a password. openbnet keeps it in the

@@ -611,6 +611,7 @@
   "Start a Chat": "채팅 시작",
   "Start all": "모두 시작",
   "Start chatting now!": "지금 채팅을 시작하세요!",
+  "Starting {name} without signing in: openbnet-gamelogin.exe is missing from this installation.": "로그인하지 않고 {name}을(를) 시작합니다: 이 설치에 openbnet-gamelogin.exe 파일이 없습니다.",
   "Startup": "시작",
   "Suggest": "추천",
   "Suggest a Member to {name}": "{name}에 멤버 추천",

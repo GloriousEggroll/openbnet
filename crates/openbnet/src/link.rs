@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use openbnet_account::{Account, Error as AccountError, LoginConnection};
+use openbnet_account::{Account, Error as AccountError, GameToken, LoginConnection};
 use openbnet_social::notifications::{self, Id, Kind, Notifications};
 use openbnet_social::presence::{
     self, FieldShape, FriendPresence, Game, OwnStatus, Presences, Status as Seen, program_code,
@@ -166,9 +166,35 @@ pub struct Suggested {
     pub mutual: Vec<String>,
 }
 
+/// Where the login for a game goes. Dropped without an answer when the
+/// connection has none to give.
+#[derive(Debug, Clone)]
+pub struct TokenReply(Sender<GameToken>);
+
+impl PartialEq for TokenReply {
+    /// Every one is for a launch of its own.
+    fn eq(&self, _: &TokenReply) -> bool {
+        false
+    }
+}
+
+/// How long a launch waits for the connection, which may be busy.
+const TOKEN_WAIT: Duration = Duration::from_secs(15);
+
+/// Asks the open connection for a login for the game `program`. `None` if it
+/// has none to give: then [`Account::game_token`] signs in for one. Waits.
+pub fn game_token(link: &Sender<Request>, program: &str) -> Option<GameToken> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    let program = program.to_owned();
+    link.send(Request::GameToken { program, reply: TokenReply(reply) }).ok()?;
+    answer.recv_timeout(TOKEN_WAIT).ok()
+}
+
 /// What the app asks of the connection.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Request {
+    /// A login for one launch of a game: see [`game_token`].
+    GameToken { program: String, reply: TokenReply },
     /// Show friends this status.
     Publish(Presence),
     /// The bell was opened.
@@ -907,6 +933,12 @@ fn follow(
                     }
                     let _ = updates.unbounded_send(Update::MessageOfTheDaySaved(done.is_ok()));
                 }
+                Ok(Request::GameToken { program, reply }) => match connection.game_token(&program) {
+                    Ok(token) => {
+                        let _ = reply.0.send(token);
+                    }
+                    Err(error) => eprintln!("openbnet: no login for a game here ({error})"),
+                },
                 Ok(Request::Suggestions) => {
                     let update = suggestions(connection, &social.friends.friends);
                     let _ = updates.unbounded_send(update);
@@ -2303,4 +2335,26 @@ mod tests {
 /// code the official client has words for.
 fn refusal_words(error: &openbnet_social::Error) -> Option<&'static str> {
     friends::refusal_code(error).and_then(club::refusal_words).map(crate::tr::text)
+}
+
+#[cfg(test)]
+mod game_token_tests {
+    use super::*;
+
+    #[test]
+    fn a_game_s_login_comes_over_the_open_connection() {
+        let (link, requests) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let Ok(Request::GameToken { program, reply }) = requests.recv() else { panic!() };
+            assert_eq!(program, "Fen");
+            reply.0.send(GameToken::parse("US-0123456789abcdef").unwrap()).unwrap();
+            // The second is dropped unanswered, as while reconnecting.
+            drop(requests.recv());
+        });
+        assert!(game_token(&link, "Fen").is_some());
+        assert_eq!(game_token(&link, "Fen"), None);
+        server.join().unwrap();
+        // The thread has ended.
+        assert_eq!(game_token(&link, "Fen"), None);
+    }
 }

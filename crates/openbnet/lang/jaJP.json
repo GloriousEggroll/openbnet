@@ -611,6 +611,7 @@
   "Start a Chat": "チャットを開始",
   "Start all": "すべて開始",
   "Start chatting now!": "さっそくチャットを始めましょう！",
+  "Starting {name} without signing in: openbnet-gamelogin.exe is missing from this installation.": "{name}をログインせずに起動します：このインストールにはopenbnet-gamelogin.exeがありません。",
   "Startup": "起動",
   "Suggest": "推薦",
   "Suggest a Member to {name}": "{name}にメンバーを推薦",

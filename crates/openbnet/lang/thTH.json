@@ -611,6 +611,7 @@
   "Start a Chat": "เริ่มแชท",
   "Start all": "เริ่มทั้งหมด",
   "Start chatting now!": "เริ่มแชทเลย!",
+  "Starting {name} without signing in: openbnet-gamelogin.exe is missing from this installation.": "กำลังเริ่ม {name} โดยไม่เข้าสู่ระบบ: การติดตั้งนี้ไม่มี openbnet-gamelogin.exe",
   "Startup": "การเริ่มต้น",
   "Suggest": "แนะนำ",
   "Suggest a Member to {name}": "แนะนำสมาชิกให้ {name}",
