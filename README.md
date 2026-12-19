@@ -96,8 +96,17 @@ friend, through Vivox, the service the official client uses. It is off until
 switched on in Settings › Voice Chat, which downloads Unity's own Vivox
 library for Linux (about 13 MB). That library is not free software and is not
 part of openbnet; see `docs/ACCOUNT-SAFETY.md` for what using it means. It has
-been tried with the official client in all three. The keys for muting and push to
-talk work while one of openbnet's windows has the keyboard, not yet in games.
+been tried with the official client in all three.
+
+The keys for muting and push to talk work while one of openbnet's windows has
+the keyboard, and in games where the desktop offers the `GlobalShortcuts`
+portal (KDE Plasma, GNOME from 48, Hyprland). While in voice openbnet asks the desktop
+for them; the desktop decides which keys they are, and Settings › Voice Chat
+says which. Desktops know a program by its installed desktop file, see
+"Desktop integration", with `openbattlenet` on `PATH`. Hyprland gives no keys by itself: bind one to the `global`
+dispatcher with `openbattlenet:push-to-talk` or `openbattlenet:toggle-mute`.
+This has been tested with xdg-desktop-portal and a stand-in for the desktop
+behind it, not yet on those desktops.
 
 Not there yet: GIFs and emoji, creating and joining groups, adding
 friends, and answering friend requests. The first
@@ -444,7 +453,7 @@ notifications, or inside the window when there is no notification service.
 openbnet gives the desktop its window icon, on Wayland through
 `xdg-toplevel-icon`. Desktops without that protocol take the icon from the
 entry in the application menu. For that entry, install the files in
-[`crates/openbnet/assets`](crates/openbnet/assets), with `openbnet` on `PATH`:
+[`crates/openbnet/assets`](crates/openbnet/assets), with `openbattlenet` on `PATH`:
 
 ```sh
 install -Dm644 crates/openbnet/assets/openbattlenet.desktop -t ~/.local/share/applications

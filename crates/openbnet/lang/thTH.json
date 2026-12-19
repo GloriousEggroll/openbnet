@@ -905,5 +905,12 @@
   "Voice chat needs Battle.net's social and login services, which are off. You can turn them on in Settings › App.": "แชทเสียงต้องใช้บริการโซเชียลและการเข้าสู่ระบบของ Battle.net ซึ่งปิดอยู่ คุณเปิดได้ที่ การตั้งค่า › แอป",
   "Voice chat uses Vivox, a service of Unity, like the official app does. OpenBattlenet downloads Unity's own Vivox library (about 13 MB) and runs it on this computer. It is not free software, and Unity's terms apply to it.": "แชทเสียงใช้ Vivox ซึ่งเป็นบริการของ Unity เช่นเดียวกับแอปทางการ OpenBattlenet จะดาวน์โหลดไลบรารี Vivox ของ Unity (ประมาณ 13 MB) และเรียกใช้บนคอมพิวเตอร์เครื่องนี้ ไลบรารีนี้ไม่ใช่ซอฟต์แวร์เสรี และเป็นไปตามข้อกำหนดของ Unity",
   "wants to voice chat with you": "ต้องการแชทเสียงกับคุณ",
-  "{name} wants to voice chat with you": "{name} ต้องการแชทเสียงกับคุณ"
+  "{name} wants to voice chat with you": "{name} ต้องการแชทเสียงกับคุณ",
+  "the key set in the desktop's settings": "ปุ่มที่ตั้งไว้ในการตั้งค่าเดสก์ท็อป",
+  "Change in the desktop's settings": "เปลี่ยนในการตั้งค่าเดสก์ท็อป",
+  "Works only while a window of OpenBattlenet is active.": "ใช้ได้เฉพาะเมื่อหน้าต่างของ OpenBattlenet ทำงานอยู่",
+  "Works in games too: {key}": "ใช้ในเกมได้ด้วย: {key}",
+  "To use it in games too, bind a key to this in Hyprland: {name}": "หากต้องการใช้ในเกมด้วย ให้กำหนดปุ่มกับสิ่งนี้ใน Hyprland: {name}",
+  "To use it in games too, give it a key in the desktop's settings.": "หากต้องการใช้ในเกมด้วย ให้กำหนดปุ่มในการตั้งค่าเดสก์ท็อป",
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "หากต้องการใช้ในเกมด้วย ให้ติดตั้งรายการของ OpenBattlenet ในเมนูแอปพลิเคชัน"
 }

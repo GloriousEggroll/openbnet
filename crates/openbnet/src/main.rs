@@ -39,6 +39,7 @@ mod reorder;
 mod rich_presence;
 mod settings;
 mod shelf;
+mod shortcuts;
 mod slides;
 mod strip;
 mod theme;

@@ -905,5 +905,12 @@
   "Voice chat needs Battle.net's social and login services, which are off. You can turn them on in Settings › App.": "ボイスチャットにはBattle.netのソーシャルおよびログインサービスが必要ですが、オフになっています。「設定 › アプリ」でオンにできます。",
   "Voice chat uses Vivox, a service of Unity, like the official app does. OpenBattlenet downloads Unity's own Vivox library (about 13 MB) and runs it on this computer. It is not free software, and Unity's terms apply to it.": "ボイスチャットは公式アプリと同じく、UnityのサービスであるVivoxを使用します。OpenBattlenetはUnityのVivoxライブラリ（約13 MB）をダウンロードし、このコンピューターで実行します。これはフリーソフトウェアではなく、Unityの規約が適用されます。",
   "wants to voice chat with you": "があなたとボイスチャットしたがっています",
-  "{name} wants to voice chat with you": "{name}があなたとボイスチャットしたがっています"
+  "{name} wants to voice chat with you": "{name}があなたとボイスチャットしたがっています",
+  "the key set in the desktop's settings": "デスクトップの設定で指定したキー",
+  "Change in the desktop's settings": "デスクトップの設定で変更",
+  "Works only while a window of OpenBattlenet is active.": "OpenBattlenetのウィンドウがアクティブな間のみ機能します。",
+  "Works in games too: {key}": "ゲーム中も使えます: {key}",
+  "To use it in games too, bind a key to this in Hyprland: {name}": "ゲーム中も使うには、Hyprlandでこれにキーを割り当ててください: {name}",
+  "To use it in games too, give it a key in the desktop's settings.": "ゲーム中も使うには、デスクトップの設定でキーを割り当ててください。",
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "ゲーム中も使うには、OpenBattlenetをアプリケーションメニューに登録してください。"
 }

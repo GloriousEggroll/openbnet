@@ -905,5 +905,12 @@
   "Voice chat needs Battle.net's social and login services, which are off. You can turn them on in Settings › App.": "語音聊天需要 Battle.net 的社交和登入服務，而這些服務目前關閉。你可以在「設定 › 應用程式」中開啟。",
   "Voice chat uses Vivox, a service of Unity, like the official app does. OpenBattlenet downloads Unity's own Vivox library (about 13 MB) and runs it on this computer. It is not free software, and Unity's terms apply to it.": "語音聊天與官方應用程式一樣使用 Unity 的 Vivox 服務。OpenBattlenet 會下載 Unity 的 Vivox 程式庫（約 13 MB）並在這台電腦上執行。它不是自由軟體，適用 Unity 的條款。",
   "wants to voice chat with you": "想和你語音聊天",
-  "{name} wants to voice chat with you": "{name}想和你語音聊天"
+  "{name} wants to voice chat with you": "{name}想和你語音聊天",
+  "the key set in the desktop's settings": "桌面設定中指定的按鍵",
+  "Change in the desktop's settings": "在桌面設定中變更",
+  "Works only while a window of OpenBattlenet is active.": "僅在 OpenBattlenet 的視窗為使用中時有效。",
+  "Works in games too: {key}": "在遊戲中也有效：{key}",
+  "To use it in games too, bind a key to this in Hyprland: {name}": "若要在遊戲中也使用，請在 Hyprland 中為此綁定按鍵：{name}",
+  "To use it in games too, give it a key in the desktop's settings.": "若要在遊戲中也使用，請在桌面設定中為其指定按鍵。",
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "若要在遊戲中也使用，請將 OpenBattlenet 安裝到應用程式選單。"
 }

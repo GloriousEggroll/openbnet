@@ -14,6 +14,7 @@ tracking.
 - Your account: your BattleTag, region, games, licenses and prices, to show your library and start the right game.
 - Your friends and chats, only if you turn on Battle.net's social and login services: names, notes, status, messages, groups and block list, to show the friends list and chats. Messages you send, and reports you make about players, go to Blizzard. Your friends then see when you are online and the status you chose.
 - Your microphone: for the microphone test in the Voice Chat settings, where the sound is not saved or sent anywhere; and, only if you turn on voice chat and join one, to send your voice to the people in it. OpenBattlenet does not record it.
+- The keys you set for push to talk and muting: while you are in voice, OpenBattlenet asks your desktop to say when these are pressed, also in games. It cannot see any other key you press in other programs.
 
 ## What is kept on your computer
 

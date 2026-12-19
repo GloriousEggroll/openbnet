@@ -917,5 +917,12 @@
   "Voice chat needs Battle.net's social and login services, which are off. You can turn them on in Settings › App.": "El chat de voz necesita los servicios sociales y de inicio de sesión de Battle.net, que están desactivados. Puedes activarlos en Ajustes › Aplicación.",
   "Voice chat uses Vivox, a service of Unity, like the official app does. OpenBattlenet downloads Unity's own Vivox library (about 13 MB) and runs it on this computer. It is not free software, and Unity's terms apply to it.": "El chat de voz usa Vivox, un servicio de Unity, igual que la aplicación oficial. OpenBattlenet descarga la biblioteca Vivox de Unity (unos 13 MB) y la ejecuta en este ordenador. No es software libre y se le aplican las condiciones de Unity.",
   "wants to voice chat with you": "quiere hablar contigo por voz",
-  "{name} wants to voice chat with you": "{name} quiere hablar contigo por voz"
+  "{name} wants to voice chat with you": "{name} quiere hablar contigo por voz",
+  "the key set in the desktop's settings": "la tecla definida en los ajustes del escritorio",
+  "Change in the desktop's settings": "Cambiar en los ajustes del escritorio",
+  "Works only while a window of OpenBattlenet is active.": "Solo funciona mientras una ventana de OpenBattlenet está activa.",
+  "Works in games too: {key}": "También funciona en los juegos: {key}",
+  "To use it in games too, bind a key to this in Hyprland: {name}": "Para usarla también en los juegos, asigna una tecla a esto en Hyprland: {name}",
+  "To use it in games too, give it a key in the desktop's settings.": "Para usarla también en los juegos, asígnale una tecla en los ajustes del escritorio.",
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "Para usarla también en los juegos, instala la entrada de OpenBattlenet en el menú de aplicaciones."
 }

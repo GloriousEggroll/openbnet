@@ -22,10 +22,14 @@ use crate::cues::Cue;
 use crate::link;
 use crate::model::Tone;
 use crate::notify::Notice;
-use crate::voice::{Transmission, VoiceSettings};
+use crate::shortcuts::{self, Keys};
+use crate::voice::{Binding, Transmission, VoiceSettings};
 
 /// The name the voice library has for no microphone.
 const NO_DEVICE: &str = "No Device";
+
+/// For a key that the desktop does not name.
+const SOME_KEY: &str = mark!("the key set in the desktop's settings");
 
 /// What the pages of Unity's agreement are under.
 pub const TERMS: &str = "https://unity.com/legal/terms-of-service";
@@ -79,6 +83,8 @@ pub struct Calling {
     silenced: bool,
     /// The push-to-talk key is held.
     talking: bool,
+    /// What the desktop says of the keys.
+    pub keys: Keys,
     /// Those the user muted for themselves in this voice.
     pub unheard: BTreeSet<u64>,
     /// Who the voice service says is there.
@@ -119,6 +125,10 @@ pub enum Event {
     Helper(u64, Option<wire::Event>),
     Pressed(Key, Modifiers),
     Released(Key),
+    /// The desktop, about the keys while other windows are in front.
+    Keys(shortcuts::Event),
+    /// Opens the desktop's own settings of them.
+    ChangeKeys,
 }
 
 /// Whether the computer has no way out to any network, by the kernel's
@@ -369,21 +379,82 @@ impl App {
                     return Task::none();
                 };
                 let settings = &self.settings.voice;
-                if settings.toggle_mute_key.as_ref() == Some(&name) {
+                // Those the desktop tells of are not to count twice.
+                let here = |binding| {
+                    settings.key(binding) == Some(name.as_str()) && !self.calling.keys.has(binding)
+                };
+                if here(Binding::ToggleMute) {
                     return self.toggle_mute();
                 }
                 let talk = settings.transmission == Transmission::PushToTalk
-                    && settings.push_to_talk_key.as_ref() == Some(&name);
+                    && here(Binding::PushToTalk);
                 if talk && !self.calling.talking { self.talk(true) } else { Task::none() }
             }
             Event::Released(key) => {
                 // The key itself, or one of those held with it.
                 let bound = self.settings.voice.push_to_talk_key.as_deref().unwrap_or_default();
                 let released = crate::voice::pressed_name(&key, Modifiers::empty());
-                let ends = released.is_some_and(|name| bound.split('+').any(|part| part == name));
+                let ends = released.is_some_and(|name| bound.split('+').any(|part| part == name))
+                    && !self.calling.keys.has(Binding::PushToTalk);
                 if ends && self.calling.talking { self.talk(false) } else { Task::none() }
             }
+            Event::Keys(event) => self.keys_told(event),
+            Event::ChangeKeys => {
+                if let Keys::Given { desk: Some(desk), .. } = &self.calling.keys {
+                    let desk = desk.clone();
+                    std::thread::spawn(move || desk.open());
+                }
+                Task::none()
+            }
         }
+    }
+
+    /// The shortcuts to ask the desktop for now: while in voice, so that
+    /// games have their keys else, and while the settings show which keys
+    /// they are; not while a new key is awaited, which might be one of them.
+    pub fn shortcuts(&self, page_shown: bool) -> Option<Vec<shortcuts::Wanted>> {
+        let settings = &self.settings.voice;
+        let now = settings.enabled
+            && self.settings.client.online_services
+            && self.voice.listening.is_none()
+            && (page_shown || self.calling.current.is_some());
+        now.then(|| shortcuts::wanted(settings)).filter(|wanted| !wanted.is_empty())
+    }
+
+    fn keys_told(&mut self, event: shortcuts::Event) -> Task<Message> {
+        self.calling.keys = match event {
+            shortcuts::Event::Down(binding) => {
+                // Bound by the user where the desktop names no key
+                // (Hyprland): known from here on.
+                if let Keys::Given { keys, .. } = &mut self.calling.keys {
+                    let key = keys.entry(binding).or_default();
+                    if key.is_empty() {
+                        *key = crate::tr::text(SOME_KEY).to_owned();
+                    }
+                }
+                if self.calling.current.is_none() {
+                    return Task::none();
+                }
+                return match binding {
+                    Binding::ToggleMute => self.toggle_mute(),
+                    Binding::PushToTalk if !self.calling.talking => self.talk(true),
+                    Binding::PushToTalk => Task::none(),
+                };
+            }
+            shortcuts::Event::Up(Binding::PushToTalk) if self.calling.talking => {
+                return self.talk(false);
+            }
+            shortcuts::Event::Up(_) => return Task::none(),
+            shortcuts::Event::Asked => Keys::Asked,
+            shortcuts::Event::Refused => Keys::Refused,
+            shortcuts::Event::Unknown => Keys::Unknown,
+            shortcuts::Event::Given(keys, desk) => {
+                self.calling.keys = Keys::Given { keys, desk };
+                return Task::none();
+            }
+        };
+        // The desktop will not tell when the key is let go of.
+        if self.calling.talking { self.talk(false) } else { Task::none() }
     }
 
     /// The user agreed: gets the library, then switches voice chat on.

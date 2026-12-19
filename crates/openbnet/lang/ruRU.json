@@ -929,5 +929,12 @@
   "Voice chat needs Battle.net's social and login services, which are off. You can turn them on in Settings › App.": "Для голосового чата нужны социальные службы и службы входа Battle.net, а они выключены. Их можно включить в разделе «Настройки › Приложение».",
   "Voice chat uses Vivox, a service of Unity, like the official app does. OpenBattlenet downloads Unity's own Vivox library (about 13 MB) and runs it on this computer. It is not free software, and Unity's terms apply to it.": "Голосовой чат использует Vivox, службу компании Unity, как и официальное приложение. OpenBattlenet загружает библиотеку Vivox от Unity (около 13 МБ) и запускает ее на этом компьютере. Это не свободная программа, и к ней применяются условия Unity.",
   "wants to voice chat with you": "хочет поговорить с вами в голосовом чате",
-  "{name} wants to voice chat with you": "{name} хочет поговорить с вами в голосовом чате"
+  "{name} wants to voice chat with you": "{name} хочет поговорить с вами в голосовом чате",
+  "the key set in the desktop's settings": "клавиша, заданная в настройках рабочего стола",
+  "Change in the desktop's settings": "Изменить в настройках рабочего стола",
+  "Works only while a window of OpenBattlenet is active.": "Работает, только пока активно окно OpenBattlenet.",
+  "Works in games too: {key}": "Работает и в играх: {key}",
+  "To use it in games too, bind a key to this in Hyprland: {name}": "Чтобы использовать и в играх, назначьте в Hyprland клавишу для: {name}",
+  "To use it in games too, give it a key in the desktop's settings.": "Чтобы использовать и в играх, назначьте клавишу в настройках рабочего стола.",
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "Чтобы использовать и в играх, установите ярлык OpenBattlenet в меню приложений."
 }

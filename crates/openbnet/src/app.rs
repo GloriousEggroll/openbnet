@@ -1755,6 +1755,9 @@ impl App {
         let voice_shown = self.settings_open && self.settings_page == SettingsPage::VoiceChat;
         all.push(self.voice.subscription(&self.settings.voice, voice_shown));
         all.push(self.calling.subscription(&self.settings.voice, voice_shown));
+        if let Some(wanted) = self.shortcuts(voice_shown) {
+            all.push(Subscription::run_with(wanted, crate::shortcuts::run));
+        }
         Subscription::batch(all)
     }
 

@@ -3029,6 +3029,18 @@ fn a_chat_of_several_friends_is_made_renamed_and_left() {
     );
 }
 
+fn render_voice_page(app: &mut App, name: &str) {
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::VoiceChat;
+    // Down to the keys, at the end.
+    write_after(client(app), name, NORMAL, |ui| {
+        ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+        let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -2000.0 };
+        ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+    });
+    app.settings_open = false;
+}
+
 /// Settings › Voice Chat, with made-up devices and no sound server: the
 /// page, a microphone test, the lists open, a key awaited and set, push to
 /// talk, and the questions over the page.
@@ -3515,6 +3527,57 @@ fn voice_chat_snapshots() {
     );
     joined(&mut app, channel, 3);
     write(crate::view::chats(&app), "vchat-group-inside", BIG_CHATS);
+
+    // The keys, told by the desktop while a game is in front.
+    use crate::shortcuts::Event as Told;
+    use crate::voice::{Binding, Transmission};
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    assert_eq!(app.shortcuts(true), None);
+    app.settings.voice.transmission = Transmission::PushToTalk;
+    app.settings.voice.push_to_talk_key = Some("F8".to_owned());
+    app.settings.voice.toggle_mute_key = Some("F9".to_owned());
+    assert_eq!(app.shortcuts(false).map(|wanted| wanted.len()), Some(2));
+    app.voice.listening = Some(Binding::ToggleMute);
+    assert_eq!(app.shortcuts(true), None);
+    app.voice.listening = None;
+    let tell = |app: &mut App, told: Told| {
+        let _ = app.update(Message::Call(Event::Keys(told)));
+    };
+    let press = |app: &mut App, key: Named| {
+        let _ = app.update(Message::Call(Event::Pressed(Key::Named(key), Modifiers::empty())));
+    };
+    tell(&mut app, Told::Refused);
+    render_voice_page(&mut app, "voice-keys-here-only");
+    tell(&mut app, Told::Unknown);
+    render_voice_page(&mut app, "voice-keys-unknown");
+    // Without the desktop the window's own keyboard does it.
+    press(&mut app, Named::F9);
+    assert!(app.calling.muted);
+    press(&mut app, Named::F9);
+    assert!(!app.calling.muted);
+    let keys = [(Binding::PushToTalk, "F8".to_owned()), (Binding::ToggleMute, String::new())];
+    tell(&mut app, Told::Given(keys.into(), None));
+    render_voice_page(&mut app, "voice-keys-one-given");
+    // With it, the same press does not count twice.
+    press(&mut app, Named::F8);
+    assert_ne!(last(&app), Some(Cue::TalkOn));
+    tell(&mut app, Told::Down(Binding::PushToTalk));
+    assert_eq!(last(&app), Some(Cue::TalkOn));
+    tell(&mut app, Told::Up(Binding::PushToTalk));
+    assert_eq!(last(&app), Some(Cue::TalkOff));
+    // Nobody stays on the air when the desktop stops telling.
+    tell(&mut app, Told::Down(Binding::PushToTalk));
+    tell(&mut app, Told::Asked);
+    assert_eq!(last(&app), Some(Cue::TalkOff));
+    let keys = [(Binding::PushToTalk, "F8".to_owned()), (Binding::ToggleMute, String::new())];
+    tell(&mut app, Told::Given(keys.into(), None));
+    // Bound by the user without the desktop saying so.
+    tell(&mut app, Told::Down(Binding::ToggleMute));
+    assert!(app.calling.muted);
+    press(&mut app, Named::F9);
+    assert!(app.calling.muted);
+    tell(&mut app, Told::Down(Binding::ToggleMute));
+    assert!(!app.calling.muted);
 
     // A refusal leaves, with the sound for it.
     let refused = wire::Event::Failed { number: 3, step: wire::Step::Channel, code: 1 };

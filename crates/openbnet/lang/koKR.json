@@ -905,5 +905,12 @@
   "Voice chat needs Battle.net's social and login services, which are off. You can turn them on in Settings › App.": "음성 대화에는 Battle.net의 소셜 및 로그인 서비스가 필요하지만 꺼져 있습니다. 설정 › 앱에서 켤 수 있습니다.",
   "Voice chat uses Vivox, a service of Unity, like the official app does. OpenBattlenet downloads Unity's own Vivox library (about 13 MB) and runs it on this computer. It is not free software, and Unity's terms apply to it.": "음성 대화는 공식 앱과 마찬가지로 Unity의 서비스인 Vivox를 사용합니다. OpenBattlenet은 Unity의 Vivox 라이브러리(약 13 MB)를 다운로드하여 이 컴퓨터에서 실행합니다. 이는 자유 소프트웨어가 아니며 Unity의 약관이 적용됩니다.",
   "wants to voice chat with you": "님이 음성 대화를 원합니다",
-  "{name} wants to voice chat with you": "{name} 님이 음성 대화를 원합니다"
+  "{name} wants to voice chat with you": "{name} 님이 음성 대화를 원합니다",
+  "the key set in the desktop's settings": "데스크톱 설정에서 지정한 키",
+  "Change in the desktop's settings": "데스크톱 설정에서 변경",
+  "Works only while a window of OpenBattlenet is active.": "OpenBattlenet 창이 활성화되어 있을 때만 작동합니다.",
+  "Works in games too: {key}": "게임 중에도 작동합니다: {key}",
+  "To use it in games too, bind a key to this in Hyprland: {name}": "게임 중에도 사용하려면 Hyprland에서 다음에 키를 지정하세요: {name}",
+  "To use it in games too, give it a key in the desktop's settings.": "게임 중에도 사용하려면 데스크톱 설정에서 키를 지정하세요.",
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "게임 중에도 사용하려면 OpenBattlenet을 애플리케이션 메뉴에 설치하세요."
 }

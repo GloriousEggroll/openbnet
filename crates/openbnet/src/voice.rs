@@ -3,10 +3,9 @@
 //! microphone with their volumes, a microphone test with a level meter,
 //! open mic or push to talk, and the keys for push to talk and for muting.
 //!
-//! Being in voice is `app::calling`'s. The keys work while one of
-//! openbnet's windows has the keyboard; reaching them while a game is in
-//! front needs the desktop's global shortcuts (on Wayland, the
-//! `GlobalShortcuts` portal), which openbnet does not use yet.
+//! Being in voice is `app::calling`'s, and so are the keys while one of
+//! openbnet's windows has the keyboard; while a game is in front the desktop
+//! tells of them, see [`crate::shortcuts`].
 
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
@@ -120,7 +119,7 @@ impl Transmission {
 }
 
 /// What a key can be set for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Binding {
     PushToTalk,
     ToggleMute,
