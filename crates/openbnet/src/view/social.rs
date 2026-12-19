@@ -236,7 +236,11 @@ pub(super) fn shown_status(app: &App) -> (Badge, &'static str) {
     };
     if app.flow.signing_out() {
         (Badge::Offline, t!("Signing out…"))
-    } else if account.needs_sign_in {
+    } else if account.needs_sign_in
+        // Nobody sees it online: not connected to where friends are.
+        || !app.settings.client.online_services
+        || app.friends_need_sign_in
+    {
         (Badge::Offline, t!("Offline"))
     } else {
         let presence = app.settings.presence;
@@ -275,6 +279,9 @@ pub fn friends_window(app: &App) -> Element<'_, Message> {
 /// What the panel holds: the account, the tools, the lists and the way to
 /// the chats.
 fn panel_content(app: &App) -> Element<'_, Message> {
+    if !app.settings.client.online_services {
+        return column![header(app), services_off(), bottom(app)].spacing(12).height(Fill).into();
+    }
     column![
         header(app),
         tools(app),
@@ -284,6 +291,25 @@ fn panel_content(app: &App) -> Element<'_, Message> {
     .spacing(12)
     .height(Fill)
     .into()
+}
+
+/// In place of the lists while Battle.net's services are off: there is
+/// nobody to list, and where to switch them on.
+fn services_off<'a>() -> Element<'a, Message> {
+    let open = button(text(t!("Open Settings")).size(12).font(bold()))
+        .padding([6, 16])
+        .style(theme::secondary)
+        .on_press(Message::OpenAppSettings);
+    let words = column![
+        text(t!("Friends and chat are off.")).size(13).font(semibold()).color(theme::TEXT),
+        text(t!("Friends, chat, groups and notifications use Battle.net's social and login \
+                 services, which are off. You can turn them on in the settings."))
+            .size(12)
+            .color(theme::TEXT_MUTED),
+        open,
+    ]
+    .spacing(10);
+    container(words).padding([6, 8]).height(Fill).into()
 }
 
 /// The panel, or its folded strip.
@@ -590,18 +616,23 @@ fn lists(app: &App) -> Element<'_, Message> {
             content = content.push(friend_row(app, friend, now));
         }
         if app.friends.is_none() && group == Group::Friends {
-            content = content.push(
-                container(
-                    text(if app.connecting() {
-                        t!("Loading friends…")
-                    } else {
-                        t!("Friends are not connected.")
-                    })
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-                )
-                .padding([6, 8]),
-            );
+            let words = if app.connecting() {
+                t!("Loading friends…")
+            } else if app.friends_need_sign_in {
+                t!("Sign in again to connect friends and chat.")
+            } else {
+                t!("Friends are not connected.")
+            };
+            let words = text(words).size(12).color(theme::TEXT_MUTED);
+            // The login that friends and chat need comes with a sign-in.
+            let again = app.friends_need_sign_in.then(|| {
+                let can = app.account.as_ref().is_some_and(|account| account.can_sign_in_again());
+                button(text(t!("Sign in again")).size(12).font(bold()))
+                    .padding([6, 16])
+                    .style(theme::secondary)
+                    .on_press_maybe(can.then_some(Message::SignInAgain))
+            });
+            content = content.push(container(column![words, again].spacing(8)).padding([6, 8]));
         }
     }
     scrollable(content)
@@ -885,7 +916,8 @@ fn bottom(app: &App) -> Element<'_, Message> {
         .height(32)
         .padding(0)
         .style(theme::social_button)
-        .on_press(Message::OpenChats);
+        // Nothing to open without them.
+        .on_press_maybe(app.settings.client.online_services.then_some(Message::OpenChats));
     let collapse = button(center(icon(Icon::Collapse, 14, theme::TEXT_SOFT)))
         .width(28)
         .height(32)

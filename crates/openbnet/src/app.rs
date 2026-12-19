@@ -335,6 +335,8 @@ pub enum ClientOption {
     AutostartHidden(bool),
     StartPage(StartPage),
     SeveralInstances(bool),
+    /// Switching it on asks first, see [`Message::ConfirmServices`].
+    OnlineServices(bool),
 }
 
 /// An installed game under Settings › Game Settings.
@@ -921,6 +923,8 @@ pub enum Message {
     /// The answer to "Are you sure you want to reset your Notifications
     /// Settings back to their default values?": Reset or Cancel.
     ConfirmReset(bool),
+    /// The answer to what switching Battle.net's services on means.
+    ConfirmServices(bool),
     /// Settings › Notifications.
     NotifyOption(NotifyOption, bool),
     NotifyPosition(crate::alerts::Position),
@@ -1115,6 +1119,8 @@ pub enum Message {
     CancelSentRequest(u64),
     /// "Friend & Chat Settings".
     OpenFriendSettings,
+    /// Settings › App, where Battle.net's services are switched on.
+    OpenAppSettings,
     UndockFriends,
     DockFriends,
     ListSelect(u64),
@@ -1310,6 +1316,11 @@ pub struct App {
     pub notify_open: std::collections::BTreeSet<crate::alerts::Section>,
     /// "Reset to Defaults" of that page asks first.
     pub reset_asked: bool,
+    /// Switching Battle.net's services on asks first: what it means shows.
+    pub services_asked: bool,
+    /// The services are on, but the login server has no login of this
+    /// account that it takes: signing in again makes one.
+    pub friends_need_sign_in: bool,
     /// "Changes saved" shows, until the message with this number.
     pub saved_shown: Option<u64>,
     saved_count: u64,
@@ -1457,6 +1468,7 @@ impl App {
         } else {
             Account::new(&paths.data_dir)
         };
+        store.use_services(settings.client.online_services);
         let content = Content::new(&paths.cache_dir.join("content"));
         let downloads = Downloads::restore(&settings.downloads);
         App {
@@ -1522,6 +1534,8 @@ impl App {
             voice: crate::voice::Voice::default(),
             notify_open: [crate::alerts::Section::Friends].into(),
             reset_asked: false,
+            services_asked: false,
+            friends_need_sign_in: false,
             saved_shown: None,
             saved_count: 0,
             taskbar_told: None,
@@ -2654,8 +2668,32 @@ impl App {
             }
             ClientOption::StartPage(choice) => client.start_page = choice,
             ClientOption::SeveralInstances(on) => client.several_instances = on,
+            // Only once the user has read what it means.
+            ClientOption::OnlineServices(true) => {
+                self.services_asked = !client.online_services;
+                return Task::none();
+            }
+            ClientOption::OnlineServices(false) => {
+                client.online_services = false;
+                return Task::batch([self.apply_services(), self.saved_changes()]);
+            }
         }
         self.saved_changes()
+    }
+
+    /// Follows "Connect to Battle.net's social and login services": what
+    /// may use the login server, and the connection to it.
+    fn apply_services(&mut self) -> Task<Message> {
+        let on = self.settings.client.online_services;
+        self.store.use_services(on);
+        if on {
+            return self.connect();
+        }
+        // A game that waits to be signed in is not going to be.
+        self.cancel_game_sign_in();
+        self.friends_need_sign_in = false;
+        self.disconnect();
+        Task::none()
     }
 
     /// Everything under Settings › App but the language, as the official
@@ -2663,7 +2701,8 @@ impl App {
     fn reset_client_options(&mut self) -> Task<Message> {
         let language = self.settings.client.language.take();
         self.settings.client = crate::settings::ClientSettings { language, ..Default::default() };
-        self.save_autostart()
+        // The services are off again too, as at first.
+        Task::batch([self.apply_services(), self.save_autostart()])
     }
 
     fn save_autostart(&mut self) -> Task<Message> {
@@ -2882,6 +2921,8 @@ impl App {
             }
             Message::Social(link::Update::SignedOut) => {
                 self.link = None;
+                // The panel says how to get one.
+                self.friends_need_sign_in = self.settings.client.online_services;
                 Task::none()
             }
             Message::Social(link::Update::Limits(limits)) => {
@@ -4194,6 +4235,13 @@ impl App {
                     SettingsPage::Privacy | SettingsPage::About => return Task::none(),
                 }
                 self.save()
+            }
+            Message::ConfirmServices(on) => {
+                if !std::mem::take(&mut self.services_asked) || !on {
+                    return Task::none();
+                }
+                self.settings.client.online_services = true;
+                Task::batch([self.apply_services(), self.saved_changes()])
             }
             Message::ConfirmReset(reset) => {
                 self.reset_asked = false;
@@ -5878,6 +5926,12 @@ impl App {
                 let client = self.client_window.map_or_else(Task::none, window::gain_focus);
                 Task::batch([client, self.update(Message::OpenSettings)])
             }
+            Message::OpenAppSettings => {
+                self.menu = None;
+                self.settings_page = SettingsPage::App;
+                let client = self.client_window.map_or_else(Task::none, window::gain_focus);
+                Task::batch([client, self.update(Message::OpenSettings)])
+            }
             Message::UndockFriends => {
                 self.menu = None;
                 self.settings.friends_undocked = true;
@@ -5945,6 +5999,7 @@ impl App {
                 // The dialog on top first.
                 if self.report.take().is_some()
                     || std::mem::take(&mut self.reset_asked)
+                    || std::mem::take(&mut self.services_asked)
                     || self.chats.lightbox.take().is_some()
                     || self.key_dialog.take().is_some()
                     || self.close_modify()
@@ -6553,17 +6608,24 @@ impl App {
     }
 
     /// Opens the connection for friends, their status and the bell, unless
-    /// it is open or there is no one signed in.
+    /// it is open, there is no one signed in, or the user has not switched
+    /// Battle.net's services on.
     fn connect(&mut self) -> Task<Message> {
-        if self.link.is_some() || !self.signed_in() || cfg!(test) {
+        if !self.may_connect() || cfg!(test) {
             return Task::none();
         }
+        self.friends_need_sign_in = false;
         let (requests, updates) =
             link::start(self.store.clone(), self.settings.presence, self.kept_notifications());
         self.link = Some(requests);
         // Known from the start, so channels show blocked people as such.
         self.ask_link(link::Request::BlockList);
         Task::run(updates, Message::Social)
+    }
+
+    /// Whether [`App::connect`] would open the connection.
+    fn may_connect(&self) -> bool {
+        self.link.is_none() && self.signed_in() && self.settings.client.online_services
     }
 
     /// Ends the connection; what it showed was the account's.
@@ -7380,7 +7442,8 @@ impl App {
     /// account when it can be.
     fn open_signed_in(&mut self, page: String) -> Task<Message> {
         self.menu = None;
-        if !self.signed_in() {
+        // The token for it is the login server's.
+        if !self.signed_in() || !self.settings.client.online_services {
             return self.open_outside(page);
         }
         let account = self.store.clone();
@@ -8636,6 +8699,11 @@ impl App {
         if self.changing(product).is_some() {
             return Task::none();
         }
+        // The token that signs a game in is the login server's: without
+        // Battle.net's services, the game asks for the login itself.
+        if !self.settings.client.online_services {
+            return self.start(product, None);
+        }
         let Some((handoff, license)) = self.handoff(product) else {
             // Right after signing in, the licenses are still on their way.
             let loading = self.account.as_ref().is_some_and(|account| {
@@ -8691,6 +8759,11 @@ impl App {
 
     /// Whether Play will sign `product` in.
     pub fn signs_in(&self, product: &str) -> bool {
+        self.settings.client.online_services && self.could_sign_in(product)
+    }
+
+    /// Whether Play would sign `product` in, were Battle.net's services on.
+    pub fn could_sign_in(&self, product: &str) -> bool {
         self.has_helper != Some(false) && self.handoff(product).is_some()
     }
 
@@ -8787,9 +8860,9 @@ impl App {
         if let Some(account) = &mut self.account {
             account.game_sign_in_finished(result.is_ok());
         }
-        // It also left a new session.
+        // It also left a new session, and a login for friends and chat.
         let refresh = if result.is_ok() {
-            Task::batch([self.reopen_web(), self.refresh_library()])
+            Task::batch([self.reopen_web(), self.refresh_library(), self.connect()])
         } else {
             Task::none()
         };
@@ -9890,9 +9963,11 @@ mod tests {
         assert!(app.launching.is_empty());
     }
 
-    /// World of Warcraft, installed, with a license chosen.
+    /// World of Warcraft, installed, with a license chosen, and Battle.net's
+    /// services on, which sign games in.
     fn warcraft(dir: &std::path::Path) -> App {
         let mut app = app(dir);
+        app.settings.client.online_services = true;
         open_client(&mut app);
         let library = Library {
             fetched_at: 2,
@@ -10077,6 +10152,76 @@ mod tests {
         send(&mut app, Message::CancelGameSignIn);
         send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
         assert!(app.game_sign_in.is_none());
+    }
+
+    #[test]
+    fn without_battle_net_s_services_a_game_asks_for_the_login_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        app.settings.client.online_services = false;
+        // It would be signed in, which the game's page says.
+        assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
+        send(&mut app, Message::Play("wow"));
+        // At once, and nobody was asked for a token.
+        assert_eq!(app.starts, [("wow".to_owned(), None)]);
+        assert!(app.game_sign_in.is_none());
+    }
+
+    #[test]
+    fn battle_net_s_services_are_off_until_the_user_has_read_what_they_mean() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        let on = |app: &App| (app.settings.client.online_services, app.store.uses_services());
+        assert_eq!(on(&app), (false, false));
+        assert!(!app.may_connect());
+
+        // The box only asks.
+        let tick = |on| Message::ClientOption(ClientOption::OnlineServices(on));
+        send(&mut app, tick(true));
+        assert!(app.services_asked && on(&app) == (false, false));
+        for refuse in [Message::ConfirmServices(false), Message::Escape] {
+            send(&mut app, refuse);
+            assert!(!app.services_asked && on(&app) == (false, false));
+            send(&mut app, tick(true));
+        }
+        send(&mut app, Message::ConfirmServices(true));
+        assert!(!app.services_asked && on(&app) == (true, true));
+        assert!(app.may_connect());
+        assert!(Settings::load(&app.paths.settings).client.online_services, "saved");
+        // An answer nobody asked for switches nothing on.
+        send(&mut app, tick(false));
+        send(&mut app, Message::ConfirmServices(true));
+        assert_eq!(on(&app), (false, false));
+
+        // Off needs no question, and takes what they showed along.
+        send(&mut app, tick(true));
+        send(&mut app, Message::ConfirmServices(true));
+        app.friends = Some(Vec::new());
+        app.friends_need_sign_in = true;
+        send(&mut app, tick(false));
+        assert_eq!(on(&app), (false, false));
+        assert!(app.friends.is_none() && !app.friends_need_sign_in && !app.may_connect());
+        assert!(!Settings::load(&app.paths.settings).client.online_services);
+
+        // "Reset to Defaults" is off as well.
+        send(&mut app, tick(true));
+        send(&mut app, Message::ConfirmServices(true));
+        send(&mut app, Message::ResetSettings);
+        assert_eq!(on(&app), (false, false));
+    }
+
+    #[test]
+    fn a_login_the_server_does_not_take_asks_to_sign_in_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        // Not while the services are off: nothing was asked then.
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(!app.friends_need_sign_in);
+        app.settings.client.online_services = true;
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(app.friends_need_sign_in && app.link.is_none());
     }
 
     #[test]

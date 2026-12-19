@@ -20,6 +20,8 @@ fn code(program: u64) -> String {
 fn main() {
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
     let account = openbnet_account::Account::new(&home.join(".local/share/openbnet"));
+    // Run on purpose, to talk to the login server: whoever does has chosen to.
+    account.use_services(true);
     let mut connection = match account.login_connection() {
         Ok(connection) => connection,
         Err(error) => {

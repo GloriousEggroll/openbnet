@@ -50,6 +50,10 @@ Early. What works today:
 Sign-in and the library are new and have had little testing against real
 accounts; see [Signing in](#signing-in) for how to report a problem.
 
+Everything that uses Blizzard's login server is off until you switch it on:
+friends, their status, chat, groups, the bell, the status friends see, and
+signing games in. See [Battle.net's services](#battlenets-services).
+
 The friends panel looks and folds like the official one, and its account
 menu works: the status, copying the BattleTag, the account's pages and
 logging out. Redeem Code and My Gifts open in the client, signed in as the
@@ -200,9 +204,43 @@ answers of the account site. The raw answers hold personal data (BattleTag,
 game accounts, purchase history): look through them and remove what you do
 not want to share before attaching them to a report.
 
+## Battle.net's services
+
+Friends, chat, groups, the bell, the status friends see and signing games in
+all go through Blizzard's login server (`us.actual.battle.net`, port 1119),
+the one the official client keeps a connection to. Blizzard's license
+agreement does not allow programs of others to connect to it (section 1.C.ix:
+"any connection using third-party programs or tools not expressly authorized
+by Blizzard"), and Blizzard has not authorized openbnet. So openbnet does not
+use that server until you say so: Settings › App, "Connect to Battle.net's
+social and login services", which first shows what that means and asks.
+
+While it is off, which it is at first:
+
+- nothing connects to the login server. Signing in is on Blizzard's account
+  site alone, as in a web browser;
+- the library, the shop, game pages, installing, updating and starting games
+  work as before;
+- games ask for the login themselves, and the game's page says so;
+- the friends panel says that friends and chat are off, with a button to the
+  setting;
+- pages that openbnet opens in your browser are not signed in for you;
+- a session the site has ended can only come back through the site's own
+  long-lived cookie. Without that, the sign-in window comes back.
+
+Switching it on may ask you to sign in again, because the login that server
+takes comes from the client's sign-in page: the friends panel then has a
+"Sign in again" button. Switching it off ends the connection at once; a login
+kept from before stays in the keyring, unused, until you log out. "Reset to
+Defaults" on that page switches it off too.
+
+[docs/ACCOUNT-SAFETY.md](docs/ACCOUNT-SAFETY.md) says in plain words what an
+account risks either way.
+
 ## Signing in to games
 
-World of Warcraft starts signed in, on the license chosen on its page, and so
+With [Battle.net's services](#battlenets-services) on, World of Warcraft
+starts signed in, on the license chosen on its page, and so
 does Diablo IV. Signing in to openbnet is enough. Blizzard's sign-in page
 ends with a token for the client, and openbnet keeps it. For every launch it
 shows that token to Blizzard's login server, which hands out another one for
@@ -219,7 +257,8 @@ and removes the token again when the game ends.
 
 Where the login server (`us.actual.battle.net`, port 1119) cannot be reached,
 openbnet signs in to the account site alone, and Play asks for a sign-in
-later. `~/.local/share/openbnet/logs/sign-in.log` has the steps of the last
+later. With Battle.net's services off it is not asked at all, and the game
+shows its own login screen. `~/.local/share/openbnet/logs/sign-in.log` has the steps of the last
 sign-in, without anything secret.
 
 "Play without signing in", in the menu beside Play, leaves it to the game's

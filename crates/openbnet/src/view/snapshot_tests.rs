@@ -33,7 +33,10 @@ use crate::shelf::{self, Collection};
 use crate::theme;
 
 /// With the page of the selected game, and nearly all games as favorites.
+/// Battle.net's services are on, as for a user who chose them: most of what
+/// is drawn here is theirs. `services_snapshots` has them off.
 fn app(dir: &Path, mut settings: Settings) -> App {
+    settings.client.online_services = true;
     if let Ok(language) = std::env::var("OPENBNET_SNAPSHOT_LANGUAGE") {
         openbnet_core::locale::set(&language);
     }
@@ -2994,6 +2997,58 @@ fn voice_snapshots() {
 /// Settings › Notifications, in the states of the official recording:
 /// the top, toasts off, "Reset to Defaults" asking, and the categories
 /// scrolled to.
+/// Battle.net's services off, as at first: what says so, and the way to
+/// switch them on.
+#[test]
+fn services_snapshots() {
+    use crate::app::ClientOption;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), wow_settings());
+    app.settings.client.online_services = false;
+    app.account = with_licenses();
+    app.installs.insert(
+        "wow".to_owned(),
+        Installed::Present {
+            root: PathBuf::from("/games/World of Warcraft"),
+            version: "12.0.5.66102".to_owned(),
+            unfinished: None,
+        },
+    );
+    app.live.insert(("wow".to_owned(), Region::Eu), Live::Ready("12.0.5.66102".to_owned()));
+    app.umu = Some(Ok("/usr/bin/umu-run (system)".to_owned()));
+    // The game's page says that it asks for the login itself, and the
+    // panel that there is nobody to list.
+    assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
+    render(&app, "services-off");
+    let open = messages(&app, |ui| press(ui, "Open Settings"));
+    assert!(matches!(&open[..], [Message::OpenAppSettings]), "{open:?}");
+    let chats = messages(&app, |ui| press(ui, "Chats and Groups"));
+    assert!(chats.is_empty(), "{chats:?}");
+
+    let _ = app.update(Message::OpenAppSettings);
+    assert!(app.settings_open && app.settings_page == app::SettingsPage::App);
+    render(&app, "services-setting");
+    let tick = "Connect to Battle.net's social and login services";
+    let asked = messages(&app, |ui| press(ui, tick));
+    let on = Message::ClientOption(ClientOption::OnlineServices(true));
+    assert!(matches!(&asked[..], [Message::ClientOption(ClientOption::OnlineServices(true))]), "{asked:?}");
+    let _ = app.update(on);
+    assert!(app.services_asked && !app.settings.client.online_services);
+    render(&app, "services-ask");
+    let answer = messages(&app, |ui| press(ui, "I Understand, Turn On"));
+    assert!(matches!(&answer[..], [Message::ConfirmServices(true)]), "{answer:?}");
+    let _ = app.update(Message::ConfirmServices(true));
+    assert!(app.settings.client.online_services);
+    render(&app, "services-on");
+
+    // On, but the login server has no login of the account yet.
+    let _ = app.update(Message::CloseSettings);
+    let _ = app.update(Message::Social(crate::link::Update::SignedOut));
+    render(&app, "services-sign-in-again");
+    let again = messages(&app, |ui| press(ui, "Sign in again"));
+    assert!(matches!(&again[..], [Message::SignInAgain]), "{again:?}");
+}
+
 #[test]
 fn notify_settings_snapshots() {
     use crate::alerts::Section;

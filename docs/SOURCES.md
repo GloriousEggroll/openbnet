@@ -138,6 +138,13 @@ analysed.
   pages "openbnet (client for Battle.net)". It does not pretend to be the
   official client. The shop hides its top bar for anything with "Battle.net"
   in the name, which is part of the reason for the wording.
+- It connects to the login server only when the user has switched that on
+  (Settings › App, "Connect to Battle.net's social and login services"),
+  after being shown that Blizzard's license agreement does not allow programs
+  of others to. It is off at first. While it is off, nothing connects there:
+  signing in is on the account site alone, and games ask for the login
+  themselves. `Account::use_services` in `crates/openbnet-account` is the one
+  place that decides, and the tests beside it hold it to that.
 - To the login server it also gives its own name and version. It does sign in
   there as the program `App`, which is the official client's entry, and gives
   Windows as the platform: there is no entry for other clients.
@@ -158,6 +165,11 @@ analysed.
 
 ## Not settled
 
+- Blizzard's End User License Agreement (last revised March 21, 2024),
+  section 1.C.ix, prohibits "any connection using third-party programs or
+  tools not expressly authorized by Blizzard". openbnet is not authorized.
+  That is why the login server is the user's choice, and why
+  `ACCOUNT-SAFETY.md` tells users what they risk.
 - Whether using these interfaces agrees with Blizzard's terms of use has not
   been examined by anybody qualified. The same goes for the text searches.
   Both should be, before openbnet is published widely.

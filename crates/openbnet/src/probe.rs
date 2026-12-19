@@ -15,7 +15,8 @@
 //! game's page is built from, such as `osi`). It reuses the saved sign-in and
 //! never signs in. When `OPENBNET_CONTENT_PROBE_PROGRAM` also holds a program
 //! code (`Fen`, `WoW`…) it mints a one-time game token for it and tries that
-//! as a bearer token as well.
+//! as a bearer token as well: only if the user has Battle.net's services
+//! switched on, since that asks the login server.
 //!
 //! It also fetches the signed-in Home web page (`content-ui.battle.net`, which
 //! is under `.battle.net`, so the session cookie reaches it) anonymously and
@@ -45,8 +46,9 @@ const MARKERS: &[&str] = &[
 ];
 
 /// Runs the probe when `OPENBNET_CONTENT_PROBE` is set; otherwise returns at
-/// once, without touching the account store.
-pub fn run_if_asked(data_dir: &Path) {
+/// once, without touching the account store. `services` is the user's choice
+/// about the login server.
+pub fn run_if_asked(data_dir: &Path, services: bool) {
     let Some(content_id) = std::env::var(ENV_ID).ok().filter(|id| !id.is_empty()) else {
         return;
     };
@@ -55,6 +57,7 @@ pub fn run_if_asked(data_dir: &Path) {
         return;
     };
     let account = Account::new(data_dir);
+    account.use_services(services);
     let agent = agent();
 
     // Gathered once; the values themselves are never printed.

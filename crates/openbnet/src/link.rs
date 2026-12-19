@@ -407,7 +407,8 @@ fn run(
             Err(error) => Err(error),
         };
         match ended {
-            Ok(Ended::Stopped) => return,
+            // Switched off meanwhile: nothing was sent.
+            Ok(Ended::Stopped) | Err(AccountError::ServicesOff) => return,
             Err(AccountError::SessionExpired) => {
                 let _ = updates.unbounded_send(Update::SignedOut);
                 return;
