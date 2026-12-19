@@ -690,6 +690,17 @@ impl Presences {
         playing
     }
 
+    /// The launcher that `account` is signed in to on a computer, if any:
+    /// where a call reaches them.
+    pub fn launcher_of(&self, account: u64) -> Option<EntityId> {
+        let online = self.accounts.get(&account)?.online.values();
+        online.copied().find(|game| {
+            let known = self.game_accounts.get(game);
+            let program = known.and_then(|known| known.program).unwrap_or(game.high as u32);
+            program == LAUNCHER && known.and_then(|known| known.online) != Some(false)
+        })
+    }
+
     /// Notes that these game accounts were subscribed to.
     pub fn mark_subscribed(&mut self, games: &[EntityId]) {
         self.subscribed_game_accounts.extend(games);

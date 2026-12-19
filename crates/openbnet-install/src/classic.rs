@@ -33,6 +33,14 @@ use crate::progress::{Counters, State};
 use crate::{Error, Order, disk, pool};
 
 const PAGE: &str = "https://downloader.battle.net/download/getLegacy";
+/// The file `name` in the archive at `path`, of the kind that Blizzard's
+/// older games and its launcher keep their files in.
+pub fn file_in_archive(path: &std::path::Path, name: &str) -> std::io::Result<Vec<u8>> {
+    let mut file = Vec::new();
+    mpq::Archive::open(path)?.copy(name, &mut file)?;
+    Ok(file)
+}
+
 /// The program is less than 3 MB.
 const PROGRAM_LIMIT: u64 = 32 << 20;
 /// They are 256 KB.

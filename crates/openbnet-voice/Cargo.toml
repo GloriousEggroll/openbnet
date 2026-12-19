@@ -1,0 +1,29 @@
+[package]
+name = "openbnet-voice"
+description = "openbnet's voice chat: gets the Vivox library and runs it in a program of its own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "openbnet_voice"
+path = "src/lib.rs"
+
+[[bin]]
+name = "openbnet-voice"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = "1"
+libc = "0.2"
+libloading = "0.8"
+openbnet-core.workspace = true
+roxmltree = "0.21"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

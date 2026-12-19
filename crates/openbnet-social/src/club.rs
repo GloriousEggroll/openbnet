@@ -79,6 +79,7 @@ pub mod method {
     /// Not seen on the wire: between GetMembers (34) and AssignRole (37)
     /// the definitions have UpdateMemberState then UpdateSubscriberState.
     pub const UPDATE_MEMBER_STATE: u32 = 35;
+    pub const UPDATE_SUBSCRIBER_STATE: u32 = 36;
     pub const ASSIGN_ROLE: u32 = 37;
     pub const UNASSIGN_ROLE: u32 = 38;
     pub const SEND_INVITATION: u32 = 50;
@@ -108,6 +109,7 @@ pub mod method {
     pub const DESTROY_STREAM: u32 = 103;
     pub const UPDATE_STREAM_STATE: u32 = 106;
     pub const GET_STREAMS: u32 = 105;
+    pub const GET_STREAM_VOICE_TOKEN: u32 = 108;
     pub const CREATE_MESSAGE: u32 = 150;
     pub const DESTROY_MESSAGE: u32 = 151;
     pub const EDIT_MESSAGE: u32 = 152;
@@ -321,6 +323,8 @@ pub struct Member {
     /// When it joined, in the server's time; 0 when not said. A chat of
     /// several friends names itself after its members in this order.
     pub join_time: u64,
+    /// The channel whose voice they are in.
+    pub voice: Option<InVoice>,
 }
 
 /// `PresenceLevel`: what a member shows of what they play. None 0,
@@ -333,7 +337,7 @@ pub const WHISPER_RESTRICTED: u32 = 1;
 
 impl Member {
     /// A `Member`: id 1, BattleTag 2, roles 3, join time 5, presence
-    /// level 6, whisper level 8, active 50.
+    /// level 6, whisper level 8, active 50, voice 51.
     fn read(message: &[u8]) -> Option<Member> {
         let id = proto::bytes(message, 1)?;
         let best = numbers(message, 3).into_iter().min();
@@ -345,6 +349,7 @@ impl Member {
             presence_level: number32(message, 6),
             whisper_level: number32(message, 8),
             join_time: proto::number(message, 5).unwrap_or(0),
+            voice: proto::bytes(message, 51).and_then(InVoice::read),
         })
     }
 }
@@ -541,6 +546,47 @@ pub struct Membership {
     pub invitations: Vec<Invitation>,
 }
 
+/// A member in the voice of a channel: a `MemberVoiceState`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InVoice {
+    /// Who they are in the voice service.
+    pub id: String,
+    pub stream: u64,
+    /// They muted themselves.
+    pub muted: bool,
+}
+
+impl InVoice {
+    /// Id 1, channel 2, joined 3, microphone 4; `None` for one not in voice.
+    fn read(state: &[u8]) -> Option<InVoice> {
+        (proto::number(state, 3) == Some(1)).then(|| InVoice {
+            id: text(state, 1),
+            stream: proto::number(state, 2).unwrap_or(0),
+            muted: proto::number(state, 4).is_some_and(|microphone| microphone != 0),
+        })
+    }
+}
+
+/// What the server told of a member: whether they are online, and in
+/// voice. `None` for what it left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberNow {
+    pub account: u64,
+    pub active: Option<bool>,
+    pub voice: Option<Option<InVoice>>,
+}
+
+impl MemberNow {
+    /// A `SubscriberStateAssignment`: member 1, active 2, voice 3.
+    fn read(assignment: &[u8]) -> Option<MemberNow> {
+        Some(MemberNow {
+            account: proto::bytes(assignment, 1).and_then(member_account)?,
+            active: proto::number(assignment, 2).map(|active| active != 0),
+            voice: proto::bytes(assignment, 3).map(InVoice::read),
+        })
+    }
+}
+
 /// A change the server told of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -554,6 +600,9 @@ pub enum Event {
     /// A member suggested someone be invited; told to those who may see
     /// suggestions.
     SuggestionAdded { club: u64, suggestion: SentInvitation },
+    /// Members came or went, or joined or left the voice of a channel, or
+    /// muted themselves.
+    StatesChanged { club: u64, states: Vec<MemberNow> },
     /// A suggestion was taken up, declined, canceled or ran out.
     SuggestionRemoved { club: u64, suggestion: u64 },
     /// What follows [`open`]: the group as it is, the account's role in it,
@@ -638,6 +687,9 @@ pub fn event(call: &ServerCall) -> Option<Event> {
             Event::SettingsChanged { club, settings: Settings::read(proto::bytes(assignment, 2)?) }
         }
         listener::UNSUBSCRIBE => Event::Unsubscribed(club),
+        listener::SUBSCRIBER_STATE_CHANGED => {
+            Event::StatesChanged { club, states: all(4).filter_map(MemberNow::read).collect() }
+        }
         listener::STATE_CHANGED => {
             let change = proto::bytes(body, 5).unwrap_or_default();
             Event::ClubChanged {

@@ -3285,6 +3285,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbnet-voice"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "libc",
+ "libloading",
+ "openbnet-core",
+ "roxmltree 0.21.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+]
+
+[[package]]
 name = "openbnet-weblogin"
 version = "0.1.0"
 dependencies = [
