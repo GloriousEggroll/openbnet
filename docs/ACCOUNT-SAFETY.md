@@ -1,6 +1,6 @@
 # Is my Battle.net account safe with OpenBattlenet?
 
-Last updated: December 18, 2026.
+Last updated: December 19, 2026.
 
 This explains, in plain terms, what OpenBattlenet does with your Battle.net
 account, what it never does, and how safe your account really is. It is an
@@ -13,20 +13,17 @@ approved or endorsed by Blizzard Entertainment**.
 ## In short
 
 - **Your password is never seen by OpenBattlenet.** You type it on Blizzard's
-  own sign-in page, shown in a window. OpenBattlenet cannot read what you type
+  own sign-in page, shown in a window. OpenBattlenet does not read what you type
   there.
 - **Your sign-in is kept safely on your own computer**, in your desktop's
   keyring. It is never sent to the developers or to anyone but Blizzard.
-- **It behaves like an ordinary, honest client.** It does the same things you
-  would do in the official app — sign in, chat, see friends, launch games you
-  own — and nothing more.
-- **It never cheats, never automates play, and never changes your games.** It
-  is these things that actually get accounts banned, and OpenBattlenet does
-  none of them.
-- **But it is an unofficial client, and that is not risk-free.** Blizzard
-  supports only its own app. Using any third-party client is your choice, and
-  we cannot promise Blizzard will never object. See
-  [The honest part](#the-honest-part).
+- **It does what you would do in the official app**: sign in, chat, see
+  friends, install and launch games.
+- **It never cheats, never automates play, and never changes a running game.**
+- **But Blizzard's license agreement does not allow it.** It prohibits
+  connecting with third-party programs Blizzard has not authorized, and
+  Blizzard has not authorized this one. **Your account could be suspended or
+  closed for using it.** See [The honest part](#the-honest-part).
 
 ## How signing in works
 
@@ -47,14 +44,14 @@ Signing out deletes them. More detail is in [PRIVACY.md](PRIVACY.md).
 
 ## How it talks to Battle.net
 
-For chat, friends, your library and launching games, OpenBattlenet speaks
-Blizzard's real Battle.net protocol — the same language the official app
-speaks. It aims to send only **well-formed, ordinary requests, at human
-speed**: the same actions you would take yourself in the official client.
+For chat, friends and signing in to games, OpenBattlenet connects to the same
+Battle.net servers as the official app and speaks their protocol. Blizzard has
+not published that protocol for others to use.
 
-It does **not** flood the servers, send malformed or impossible requests, or do
-anything automatically that a person wouldn't. Behaving like a normal client is
-the best protection there is, and it is what OpenBattlenet is built to do.
+Blizzard's login server has no entry for other clients. So OpenBattlenet signs
+in there **through the official app's entry** (the program code `App`, on
+Windows), while giving its own name and version, `openbattlenet`. It does not
+hide what it is, and Blizzard can tell.
 
 ## What it never does
 
@@ -64,47 +61,41 @@ These are promises you can check in the source code:
 - It **never sends your data to the developers** or to anyone but Blizzard and
   the services listed in [PRIVACY.md](PRIVACY.md). OpenBattlenet has no servers
   of its own.
-- It **never pretends to be the official client.** It does not use Blizzard's
-  secret keys or the official app's built-in identity to disguise itself. (This
-  is why some account-tailored content shows its general version instead — see
-  [OFFICIAL-TOKEN-ONLY.md](OFFICIAL-TOKEN-ONLY.md).)
-- It **never modifies, injects into, or automates your games.** No cheats, no
-  bots, no boosting.
+- It **never hides its name.** Its own requests say `openbattlenet`. It
+  contains none of Blizzard's keys or secrets. It does use the official app's
+  entry on the login server, as described above.
+- It **never modifies a running game or automates play.** No cheats, no bots.
 - It **never bypasses Blizzard's security**, and Blizzard's software was never
   disassembled to build it (see [SOURCES.md](SOURCES.md)).
 
 ## The honest part
 
-We will not tell you your account is 100% safe, because that would not be true
-of any unofficial client, and a false promise would be its own risk to you.
-Here is the real picture:
+We will not tell you your account is safe, because we cannot know that.
 
-- **OpenBattlenet is not the official app, and Blizzard can tell.** It is a
-  different program, running on Linux through Proton. Blizzard's servers can
-  distinguish it in ways no third-party client fully controls (how the
-  connection looks, the platform, and more). OpenBattlenet does **not** try to
-  forge the official app's identity to hide this, because doing so would mean
-  impersonating Blizzard's own software — a line we will not cross, for your
-  safety and on principle.
-- **Blizzard's terms cover the official client.** Using a third-party client is
-  at your own discretion. We cannot speak for Blizzard, and we cannot guarantee
-  they will never act against unofficial clients.
-- **We are not aware of OpenBattlenet causing any account action**, and it is
-  built carefully to avoid anything that would put your account at extra risk.
-  That is a careful design, not a guarantee.
+- **The license agreement prohibits it.** [Blizzard's End User License
+  Agreement](https://www.blizzard.com/en-us/legal/fba4d00f-c7e4-4883-b8b9-1b4500a402ea/blizzard-end-user-license-agreement)
+  (last revised March 21, 2024), section 1.C.ix, prohibits "any connection
+  using third-party programs or tools not expressly authorized by Blizzard".
+  Section 1.C says Blizzard may suspend or revoke your license for breaking
+  these rules. That could cost you access to your games.
+- **Blizzard can tell.** OpenBattlenet gives its own name, and there are other
+  differences too.
+- **We do not know how Blizzard treats this in practice.** We have no agreement
+  with Blizzard and no data on whether accounts have been acted against. Not
+  having heard of a case would not mean there is none.
+- This is our reading, not legal advice.
 
 A simple way to think about your safety:
 
 | Part | Risk | Why |
 | --- | --- | --- |
-| Your password and credentials | **Low** | Never seen by OpenBattlenet; kept only on your computer, in your keyring |
-| Being banned for cheating or botting | **None from OpenBattlenet** | It never cheats, automates, or touches your games that way |
-| Blizzard objecting to an unofficial client | **Unknown, and not zero** | Blizzard supports only its own app; this is outside our control |
+| Your password | **Low** | You type it on Blizzard's page; OpenBattlenet does not read or keep it |
+| Your saved sign-in | **Low, if your computer is secure** | Kept in your keyring. Anyone who can read it can use your account |
+| Action for cheating or botting | **Low** | It has no cheats or automation, but we cannot speak for Blizzard's detection |
+| Action for using an unauthorized client | **Real, size unknown** | The license agreement prohibits it, and Blizzard decides |
 
-**If keeping your account perfectly safe matters above everything else, the
-official Battle.net client is the only one Blizzard supports.** OpenBattlenet is
-for people who want to use Battle.net on Linux and accept that an independent
-client carries some risk that cannot be measured or removed.
+**If you cannot afford to lose your account, use the official Battle.net
+client.**
 
 ## Your controls
 
