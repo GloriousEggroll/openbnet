@@ -3571,6 +3571,10 @@ fn voice_chat_snapshots() {
     assert_eq!(last(&app), Some(Cue::TalkOff));
     let keys = [(Binding::PushToTalk, "F8".to_owned()), (Binding::ToggleMute, String::new())];
     tell(&mut app, Told::Given(keys.into(), None));
+    // Turned off in the desktop's settings while held.
+    tell(&mut app, Told::Down(Binding::PushToTalk));
+    tell(&mut app, Told::Given([(Binding::ToggleMute, String::new())].into(), None));
+    assert_eq!(last(&app), Some(Cue::TalkOff));
     // Bound by the user without the desktop saying so.
     tell(&mut app, Told::Down(Binding::ToggleMute));
     assert!(app.calling.muted);

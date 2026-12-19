@@ -449,8 +449,14 @@ impl App {
             shortcuts::Event::Refused => Keys::Refused,
             shortcuts::Event::Unknown => Keys::Unknown,
             shortcuts::Event::Given(keys, desk) => {
-                self.calling.keys = Keys::Given { keys, desk };
-                return Task::none();
+                // Turned off, perhaps while held: ends below.
+                let talks = keys.contains_key(&Binding::PushToTalk);
+                let given = Keys::Given { keys, desk };
+                if talks {
+                    self.calling.keys = given;
+                    return Task::none();
+                }
+                given
             }
         };
         // The desktop will not tell when the key is let go of.

@@ -387,14 +387,14 @@ fn serve(
     let options = HashMap::from([("handle_token", Value::from("openbnet_bind"))]);
     let request = call(connection, SHORTCUTS, "BindShortcuts", &(&session, asked, "", options))?;
     let request: OwnedObjectPath = request.body().deserialize()?;
-    let mut given = match answer(&mut messages, &request)? {
+    let given = match answer(&mut messages, &request)? {
         Answer::Yes(results) => results.get("shortcuts").map(|value| keys(value)).unwrap_or_default(),
         Answer::No => return Ok(End::Closed),
         Answer::End(end) => return Ok(end),
     };
     let desk = (version >= 2)
         .then(|| Desk { connection: connection.clone(), session: session.clone() });
-    let _ = events.unbounded_send(Event::Given(given.clone(), desk.clone()));
+    let _ = events.unbounded_send(Event::Given(given, desk.clone()));
 
     let mut held: BTreeMap<Binding, Instant> = BTreeMap::new();
     for message in messages {
@@ -433,15 +433,13 @@ fn serve(
                 if from != *session {
                     continue;
                 }
-                // Only those that changed may be named.
-                for (id, about) in &changed {
-                    if let Some(binding) = binding(id) {
-                        let key = about.get("trigger_description");
-                        let key = key.and_then(|key| key.downcast_ref::<&str>().ok());
-                        given.insert(binding, key.unwrap_or_default().to_owned());
-                    }
-                }
-                Event::Given(given.clone(), desk.clone())
+                // All there are now: one that was turned off is missing.
+                let now = changed.iter().filter_map(|(id, about)| {
+                    let key = about.get("trigger_description");
+                    let key = key.and_then(|key| key.downcast_ref::<&str>().ok());
+                    Some((binding(id)?, key.unwrap_or_default().to_owned()))
+                });
+                Event::Given(now.collect(), desk.clone())
             }
             _ => continue,
         };
@@ -775,14 +773,15 @@ mod tests {
         assert!(matches!(next(&mut told), Event::Up(Binding::PushToTalk)));
         assert!(matches!(next(&mut told), Event::Down(Binding::ToggleMute)));
 
-        // Another key was chosen in the desktop's settings.
+        // Another key was chosen in the desktop's settings, and the other
+        // shortcut turned off.
         let about = HashMap::from([("trigger_description", Value::from("Pause"))]);
         let body = (ObjectPath::try_from(SESSION_PATH).unwrap(), vec![("toggle-mute", about)]);
         let changed = "ShortcutsChanged";
         desktop.connection.emit_signal(None::<&str>, PORTAL_PATH, SHORTCUTS, changed, &body).unwrap();
         let Event::Given(keys, _) = next(&mut told) else { panic!("not changed") };
         assert_eq!(keys[&Binding::ToggleMute], "Pause");
-        assert_eq!(keys[&Binding::PushToTalk], "CTRL+v");
+        assert_eq!(keys.get(&Binding::PushToTalk), None);
 
         desk.open();
         assert_eq!(desktop.log.recv().unwrap(), format!("configure {SESSION_PATH}"));
@@ -825,7 +824,7 @@ mod tests {
     }
 
     /// For trying it with a real portal: prints what the portal of the
-    /// session's bus says for ten seconds. Never in the user's session.
+    /// session's bus says until its input ends. Never in the user's session.
     #[test]
     #[ignore = "needs a session of its own with a portal"]
     fn a_real_portal() {
@@ -835,7 +834,7 @@ mod tests {
         let connect = || connection::Builder::session()?.method_timeout(PATIENCE).build();
         let thread = std::thread::spawn(move || listen(connect, &line, &both(), &events));
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(10));
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
             drop(guard);
         });
         while let Some(event) = iced::futures::executor::block_on(told.next()) {

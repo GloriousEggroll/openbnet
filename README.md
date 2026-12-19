@@ -100,13 +100,13 @@ been tried with the official client in all three.
 
 The keys for muting and push to talk work while one of openbnet's windows has
 the keyboard, and in games where the desktop offers the `GlobalShortcuts`
-portal (KDE Plasma, GNOME from 48, Hyprland). While in voice openbnet asks the desktop
+portal (KDE Plasma, GNOME from 48, Hyprland, Tessel). While in voice openbnet asks the desktop
 for them; the desktop decides which keys they are, and Settings › Voice Chat
 says which. Desktops know a program by its installed desktop file, see
 "Desktop integration", with `openbattlenet` on `PATH`. Hyprland gives no keys by itself: bind one to the `global`
 dispatcher with `openbattlenet:push-to-talk` or `openbattlenet:toggle-mute`.
-This has been tested with xdg-desktop-portal and a stand-in for the desktop
-behind it, not yet on those desktops.
+This has been tested with the portal of the Tessel desktop, not yet on the
+others.
 
 Not there yet: GIFs and emoji, creating and joining groups, adding
 friends, and answering friend requests. The first
