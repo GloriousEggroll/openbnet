@@ -913,6 +913,7 @@ fn follow(
         }
         if !counted && started.elapsed() >= FIELDS_AFTER {
             counted = true;
+            print_rich_presence(connection, &social.presences);
             print_field_counts(&social.presences);
         }
         if alive.elapsed() >= session::SESSION_ALIVE_EVERY {
@@ -1955,6 +1956,40 @@ fn print_field_counts(presences: &Presences) {
     match field {
         Some(field) => eprintln!("openbnet: the avatar field: {field} ({how})"),
         None => eprintln!("openbnet: no avatar field: none fits on its own"),
+    }
+}
+
+/// Tells how the fields of game accounts are used and where the server says
+/// the texts of rich presences are. Nothing about whose they are, nor what
+/// the fields hold; the files are the same for everyone.
+fn print_rich_presence(connection: &mut LoginConnection, presences: &Presences) {
+    eprintln!("openbnet: fields of game accounts:");
+    for ((program, group, field), used) in presences.game_fields() {
+        eprintln!(
+            "openbnet:   {} {group} {field}: set {} times, kinds {:?}, {} with a space",
+            program_code(*program),
+            used.set,
+            used.kinds,
+            used.spaced,
+        );
+    }
+    let streams = presences.rich_presence_streams();
+    eprintln!("openbnet: files with rich presence texts: {}", streams.len());
+    for (program, stream) in streams {
+        let name = program_code(program);
+        match openbnet_social::resources::content_handle(connection, program, stream) {
+            Ok(Some(file)) => {
+                let hash: String = file.hash.iter().map(|byte| format!("{byte:02x}")).collect();
+                eprintln!(
+                    "openbnet:   {name} {stream:#x}: region {}, usage {}, hash {hash}, at {}",
+                    program_code(file.region),
+                    program_code(file.usage),
+                    file.url.as_deref().unwrap_or("no address"),
+                );
+            }
+            Ok(None) => eprintln!("openbnet:   {name} {stream:#x}: an answer without a file"),
+            Err(error) => eprintln!("openbnet:   {name} {stream:#x}: {error}"),
+        }
     }
 }
 

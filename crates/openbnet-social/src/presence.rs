@@ -18,7 +18,7 @@
 //! which openbnet does not make. What each field means was read from what
 //! the server sends: see the constants in [`key`].
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::Error;
 use crate::proto::{self, EntityId, Writer};
@@ -339,6 +339,19 @@ pub struct Presences {
     accounts: HashMap<u64, AccountFields>,
     game_accounts: HashMap<EntityId, GameAccountFields>,
     subscribed_game_accounts: HashSet<EntityId>,
+    game_fields: BTreeMap<(u32, u32, u32), GameField>,
+}
+
+/// How a field of game accounts is used, without what it holds: for finding
+/// the one with the text of the rich presence.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct GameField {
+    /// How often it was set.
+    pub set: usize,
+    /// The fields of a variant its values used: 5 is a text, 7 a message.
+    pub kinds: BTreeSet<u32>,
+    /// How many of its texts have a space, as a sentence does.
+    pub spaced: usize,
 }
 
 impl Presences {
@@ -365,6 +378,16 @@ impl Presences {
                 }
                 push_new(&mut changed.accounts, state.entity.low);
             } else if kind == GAME_ACCOUNT_KIND {
+                for change in &state.changes {
+                    let Some(value) = change.value else { continue };
+                    let key = (change.program, change.group, change.field);
+                    let field = self.game_fields.entry(key).or_default();
+                    field.set += 1;
+                    let kinds = proto::fields(value).unwrap_or_default();
+                    field.kinds.extend(kinds.iter().map(|(kind, _)| *kind));
+                    field.spaced +=
+                        usize::from(proto::string(value, 5).is_some_and(|text| text.contains(' ')));
+                }
                 let game = self.game_accounts.entry(state.entity).or_default();
                 let changes = state.changes.iter().filter(ours);
                 changes.filter(|c| c.group == key::GAME_ACCOUNT).for_each(|c| game.apply(c));
@@ -376,6 +399,19 @@ impl Presences {
             }
         }
         Some(changed)
+    }
+
+    /// How the fields of game accounts are used, by program, group and
+    /// number.
+    pub fn game_fields(&self) -> &BTreeMap<(u32, u32, u32), GameField> {
+        &self.game_fields
+    }
+
+    /// The files that hold the texts of the friends' rich presences: each
+    /// program and stream once.
+    pub fn rich_presence_streams(&self) -> BTreeSet<(u32, u32)> {
+        let texts = self.game_accounts.values().filter_map(|fields| fields.rich_presence);
+        texts.map(|text| (text.program, text.stream)).collect()
     }
 
     /// Notes that these game accounts were subscribed to.
