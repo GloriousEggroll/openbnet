@@ -96,7 +96,7 @@ friend, through Vivox, the service the official client uses. It is off until
 switched on in Settings › Voice Chat, which downloads Unity's own Vivox
 library for Linux (about 13 MB). That library is not free software and is not
 part of openbnet; see `docs/ACCOUNT-SAFETY.md` for what using it means. It has
-not been tried in a real call yet. The keys for muting and push to
+been tried with the official client in all three. The keys for muting and push to
 talk work while one of openbnet's windows has the keyboard, not yet in games.
 
 Not there yet: GIFs and emoji, creating and joining groups, adding

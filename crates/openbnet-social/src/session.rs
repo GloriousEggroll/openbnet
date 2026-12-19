@@ -33,8 +33,9 @@ pub fn session_ended(call: &crate::rpc::ServerCall) -> Option<u64> {
 }
 
 /// How often to say that the session is still in use. The official client
-/// sends a small request that is answered at this interval, most likely the
-/// same one.
+/// sends a small request that is answered at this interval. It is not this
+/// one, or not always: the server was seen to refuse it as disabled, which
+/// says nothing about the session.
 pub const SESSION_ALIVE_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The code of the client's own program.

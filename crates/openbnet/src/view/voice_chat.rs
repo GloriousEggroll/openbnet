@@ -20,6 +20,9 @@ use crate::voice::Transmission;
 const GREEN: Color = theme::ONLINE;
 /// Around the card of a ring.
 const CARD_LINE: Color = RULE;
+/// Official: `.avatar-container.voice-features.speaking .overlay`, 1.5 px of
+/// `--blz-blue-500` inside the picture's edge.
+const SPEAKING: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
 
 fn hint<'a>(content: impl Into<Element<'a, Message>>, words: String) -> Element<'a, Message> {
     super::tip::tip(
@@ -70,6 +73,27 @@ pub(super) fn rail_picture<'a>(size: f32, round: bool) -> Element<'a, Message> {
         .into()
 }
 
+/// The picture of someone who may be in the voice of `room`, in a blue ring
+/// while they speak there.
+pub(super) fn picture<'a>(
+    app: &'a App,
+    room: Room,
+    account: u64,
+    size: f32,
+    badge: Option<Badge>,
+    on: Color,
+) -> Element<'a, Message> {
+    let picture = super::chat::picture(app, account, size, badge, on);
+    if !app.calling.is_in(room) || !app.speaks(account) {
+        return picture;
+    }
+    let ring = container(Space::new().width(size).height(size)).style(move |_| container::Style {
+        border: Border { color: SPEAKING, width: 1.5, radius: (size / 2.0).into() },
+        ..container::Style::default()
+    });
+    stack![picture, ring].into()
+}
+
 /// The small pictures of those in a channel's voice, under its name.
 pub(super) fn company<'a>(app: &'a App, room: Room, on: Color) -> Option<Element<'a, Message>> {
     let mut there = app.in_voice(room);
@@ -91,7 +115,7 @@ pub(super) fn company<'a>(app: &'a App, room: Room, on: Color) -> Option<Element
                 })
                 .into();
         }
-        super::chat::picture(app, account, 16.0, None, on)
+        picture(app, room, account, 16.0, None, on)
     });
     Some(row(pictures).spacing(4).wrap().into())
 }
@@ -171,7 +195,7 @@ pub(super) fn beside<'a>(app: &'a App, peer: u64, width: f32) -> Option<Element<
         return None;
     }
     let person = |account: u64, name: String, badge, below, end: Option<Element<'a, Message>>| {
-        let picture = super::chat::picture(app, account, 24.0, Some(badge), BODY);
+        let picture = picture(app, room, account, 24.0, Some(badge), BODY);
         let name = text(name).size(12).color(NAME).wrapping(text::Wrapping::None);
         let words = container(column![name, below]).width(Fill).clip(true);
         row![picture, words, end].spacing(8).align_y(Alignment::Center)

@@ -557,14 +557,30 @@ pub struct InVoice {
 }
 
 impl InVoice {
-    /// Id 1, channel 2, joined 3, microphone 4; `None` for one not in voice.
+    /// Id 1, channel 2, joined 3, microphone 4, active 5; `None` for one not
+    /// in voice. One who left can still be told of as joined, so both marks
+    /// count.
     fn read(state: &[u8]) -> Option<InVoice> {
-        (proto::number(state, 3) == Some(1)).then(|| InVoice {
+        let marked = |field| proto::number(state, field) == Some(1);
+        (marked(3) && marked(5)).then(|| InVoice {
             id: text(state, 1),
             stream: proto::number(state, 2).unwrap_or(0),
             muted: proto::number(state, 4).is_some_and(|microphone| microphone != 0),
         })
     }
+}
+
+/// How a call of the server marks the voice of members, for finding out what
+/// the marks mean: joined, active and the microphone, and not whose.
+pub fn voice_marks(call: &ServerCall) -> Vec<[Option<u64>; 3]> {
+    if (call.service, call.method) != (LISTENER, listener::SUBSCRIBER_STATE_CHANGED) {
+        return Vec::new();
+    }
+    let states = proto::all_bytes(&call.body, 4).into_iter();
+    states
+        .filter_map(|state| proto::bytes(state, 3))
+        .map(|voice| [3, 5, 4].map(|field| proto::number(voice, field)))
+        .collect()
 }
 
 /// What the server told of a member: whether they are online, and in
@@ -2703,5 +2719,16 @@ mod tests {
         assert_eq!(proto::number(&unknown, 4), None, "a group's is left as it is");
         let on = Settings { streams: Vec::new(), enabled: true, push: Some(true) }.write().finish();
         assert_eq!(proto::number(&on, 4), Some(0));
+    }
+
+    #[test]
+    fn one_who_left_voice_may_still_be_marked_as_joined() {
+        let state = |joined, active| {
+            let voice = Writer::new().bytes(1, b"who").number(2, 3).number(3, joined);
+            voice.number(5, active).finish()
+        };
+        assert_eq!(InVoice::read(&state(1, 1)).map(|voice| voice.stream), Some(3));
+        assert_eq!(InVoice::read(&state(1, 0)), None);
+        assert_eq!(InVoice::read(&state(0, 0)), None);
     }
 }

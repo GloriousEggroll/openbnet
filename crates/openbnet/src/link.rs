@@ -738,8 +738,10 @@ fn follow(
     if let Err(error) = session::open_session(connection, &games) {
         eprintln!("openbnet: no session, so friends may not see openbnet online: {error}");
     }
-    let mut alive = Instant::now();
-    // The session ended, though not by another sign-in: a new one is due.
+    // `None` once the server does not want to hear of it.
+    let mut alive = Some(Instant::now());
+    // The session ended, though not by another sign-in: everything is
+    // started anew, as groups and voice belong to the session.
     let mut lost = false;
     let mut social = Social::start(connection, kept.marks().collect::<Vec<_>>())?;
     // The server tells only of unread conversations; those read meanwhile
@@ -1240,12 +1242,22 @@ fn follow(
             print_rich_presence(connection, &social.presences, &text_files, own);
             print_field_counts(&social.presences);
         }
-        if alive.elapsed() >= session::SESSION_ALIVE_EVERY {
-            alive = Instant::now();
-            if let Err(error) = session::keep_session(connection) {
-                // The server may have said why: that is read first.
-                eprintln!("openbnet: the session was not kept ({error})");
-                lost = true;
+        if alive.is_some_and(|alive| alive.elapsed() >= session::SESSION_ALIVE_EVERY) {
+            alive = Some(Instant::now());
+            match session::keep_session(connection) {
+                Ok(()) => {}
+                // It answered, so the connection is well, and the session
+                // too unless the server says otherwise: it only does not
+                // take this call (3025, "method disabled").
+                Err(error) if friends::refusal_code(&error).is_some() => {
+                    eprintln!("openbnet: the server wants no word that the session is in use ({error})");
+                    alive = None;
+                }
+                Err(error) => {
+                    // The server may have said why: that is read first.
+                    eprintln!("openbnet: the session was not kept ({error})");
+                    lost = true;
+                }
             }
         }
         // Short, so that a status chosen meanwhile goes out at once.
@@ -1283,6 +1295,16 @@ fn follow(
                     eprintln!("openbnet: call {name} {} ({} bytes)", call.method, call.body.len());
                 }
                 speaking.handle(connection, &social, &call, updates);
+                // To learn how the server marks who is in voice.
+                for [joined, active, microphone] in club::voice_marks(&call) {
+                    let mark = |mark: Option<u64>| mark.map_or("-".to_owned(), |mark| mark.to_string());
+                    eprintln!(
+                        "openbnet: a member's voice: joined {}, active {}, microphone {}",
+                        mark(joined),
+                        mark(active),
+                        mark(microphone)
+                    );
+                }
                 // Whispers are for the window, and for the bell too.
                 if let Some(event) = whisper::event(&call) {
                     whisper_event(event, updates);
@@ -1309,8 +1331,10 @@ fn follow(
             }
             None if !connection.is_open() => return Ok(Ended::Dropped),
             None if std::mem::take(&mut lost) => {
-                alive = Instant::now();
-                reopen_session(connection);
+                if may_return() {
+                    return Ok(Ended::Dropped);
+                }
+                alive = None;
             }
             None => {}
         }
@@ -2298,22 +2322,17 @@ static RECLAIMED: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::ne
 const RECLAIM_WINDOW: Duration = Duration::from_secs(600);
 const RECLAIMS: usize = 2;
 
-/// Opens a session again, so that friends go on seeing openbnet online,
-/// unless it was taken back too often lately.
-fn reopen_session(connection: &mut LoginConnection) {
-    {
-        let mut reclaimed = RECLAIMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        reclaimed.retain(|at| at.elapsed() < RECLAIM_WINDOW);
-        if reclaimed.len() >= RECLAIMS {
-            eprintln!("openbnet: the session ended too often; doing without for now");
-            return;
-        }
-        reclaimed.push(Instant::now());
+/// Whether to come back after the session ended, unless that happened too
+/// often lately: something else may want it as much.
+fn may_return() -> bool {
+    let mut reclaimed = RECLAIMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    reclaimed.retain(|at| at.elapsed() < RECLAIM_WINDOW);
+    if reclaimed.len() >= RECLAIMS {
+        eprintln!("openbnet: the session ended too often; doing without for now");
+        return false;
     }
-    let games = connection.game_accounts().to_vec();
-    if let Err(error) = session::open_session(connection, &games) {
-        eprintln!("openbnet: no new session: {error}");
-    }
+    reclaimed.push(Instant::now());
+    true
 }
 
 /// Shows friends `presence`. A refusal leaves the connection as it is; a

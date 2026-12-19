@@ -613,7 +613,14 @@ impl App {
             // It ended: by itself when long unused, else it broke.
             None => {
                 self.calling.helper = None;
-                if current.is_some() { self.leave_voice() } else { Task::none() }
+                match current.map(|current| current.stage) {
+                    // It ended just as it was asked for something.
+                    Some(Stage::Joining) => {
+                        self.voice_failed(t!("Voice chat could not be started.").to_owned())
+                    }
+                    Some(Stage::In) => self.leave_voice(),
+                    None => Task::none(),
+                }
             }
         }
     }
@@ -633,30 +640,24 @@ impl App {
         self.puzzle();
     }
 
-    /// Tells once if nobody here can be found by what the group calls them:
-    /// the shapes of the names only.
+    /// Tells once if someone who speaks is none of those the group says are
+    /// in voice: the shapes of the names only.
     fn puzzle(&mut self) {
         let Some(Room::Channel { group, channel }) = self.calling.inside() else { return };
-        let others: Vec<&Person> = self.calling.people.iter().filter(|person| !person.own).collect();
         let Some(group) = self.chats.group(group) else { return };
-        let own = self.own_account();
-        let named: Vec<&InVoice> = group
-            .members
-            .iter()
-            .filter(|member| Some(member.account) != own)
-            .filter_map(|member| member.voice.as_ref().filter(|voice| voice.stream == channel))
-            .collect();
-        let (Some(person), Some(voice)) = (others.first(), named.first()) else { return };
-        let matched = others.iter().any(|person| {
-            named.iter().any(|voice| {
-                !voice.id.is_empty()
-                    && (person.account.contains(&voice.id) || person.uri.contains(&voice.id))
-            })
-        });
-        if !matched && !self.calling.puzzled {
+        let voices = group.members.iter().filter_map(|member| member.voice.as_ref());
+        let ids: Vec<&str> =
+            voices.filter(|voice| voice.stream == channel).map(|voice| voice.id.as_str()).collect();
+        let is_known = |person: &Person| {
+            let names = |id: &&str| person.account.contains(id) || person.uri.contains(id);
+            ids.iter().filter(|id| !id.is_empty()).any(|id| names(id))
+        };
+        let mut others = self.calling.people.iter().filter(|person| !person.own && person.speaking);
+        let Some(person) = others.find(|person| !is_known(person)) else { return };
+        if !self.calling.puzzled {
+            let shapes: Vec<String> = ids.iter().map(|id| shape(id)).collect();
             eprintln!(
-                "openbnet: voice names do not match: the group's are like {:?}, the service's like {:?}",
-                shape(&voice.id),
+                "openbnet: someone speaking is not among the group's: theirs are like {shapes:?}, this one like {:?}",
                 shape(&person.account)
             );
             self.calling.puzzled = true;

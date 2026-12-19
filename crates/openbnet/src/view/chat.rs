@@ -778,7 +778,8 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group, open: u64) -> El
     let line = |member: &'a crate::chat::Member| -> Element<'a, Message> {
         let blocked = Some(member.account) != own && is_blocked(app, member.account);
         let badge = if shown_online(app, member) { Badge::Online } else { Badge::Offline };
-        let picture = picture(app, member.account, 24.0, Some(badge), BODY);
+        let picture =
+            super::voice_chat::picture(app, room, member.account, 24.0, Some(badge), BODY);
         // A right click opens the menu on them.
         if !named {
             let anchor = container(picture).center_x(Fill);
