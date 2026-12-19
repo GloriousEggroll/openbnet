@@ -1,0 +1,21 @@
+[package]
+name = "openbnet-webview"
+description = "openbnet's sign-in window: one page in an embedded WebKitGTK view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "openbnet-webview"
+path = "src/main.rs"
+
+[dependencies]
+# Only for the feature: gtk4 0.11.5 puts `Accessible` behind `v4_10`, and
+# webkit6 0.6.1 does not compile without it. The code uses webkit6's
+# re-exports of gtk, glib and gio so there is one copy of each.
+gtk4 = { version = "0.11", features = ["v4_10"] }
+serde.workspace = true
+serde_json.workspace = true
+webkit6 = { version = "0.6.1", features = ["v2_42"] }

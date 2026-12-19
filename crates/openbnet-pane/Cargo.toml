@@ -1,0 +1,22 @@
+[package]
+name = "openbnet-pane"
+description = "Shows a web page inside openbnet's own window: frames and input for the openbnet-webpane helper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+libc = "0.2"
+memmap2 = "0.9"
+rustix = { version = "1", features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url = "2"
+
+[dev-dependencies]
+# The example window, with the features the launcher uses.
+iced = { version = "0.14", features = ["advanced", "image-without-codecs", "tokio"] }
+tempfile.workspace = true

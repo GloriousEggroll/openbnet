@@ -1,0 +1,13 @@
+[package]
+name = "openbnet-social"
+description = "Friends, status and notifications of openbnet, over Blizzard's login server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+openbnet-account.workspace = true
+
+[dev-dependencies]

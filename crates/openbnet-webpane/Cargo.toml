@@ -1,0 +1,21 @@
+[package]
+name = "openbnet-webpane"
+description = "openbnet's web pane: renders one page off screen with WPE WebKit for the launcher to show"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "openbnet-webpane"
+path = "src/main.rs"
+
+[dependencies]
+gio = "0.22"
+glib = "0.22"
+openbnet-pane.workspace = true
+rustix = { version = "1", features = ["stdio"] }
+soup = { package = "soup3", version = "0.9" }
+wpe-platform = "2.54"
+wpe-webkit = "2.54"

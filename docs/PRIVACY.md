@@ -1,0 +1,54 @@
+# OpenBattlenet privacy policy
+
+Last updated: December 18, 2026.
+
+OpenBattlenet is an independent, open-source program. It is not made,
+approved or endorsed by Blizzard Entertainment. It has no servers of its own:
+it runs on your computer and talks directly to the services listed here. Its
+developers receive no data from it. It has no advertising, analytics or
+tracking.
+
+## What it uses and why
+
+- Your sign-in: you type your password on Blizzard's own sign-in page. OpenBattlenet does not read or store it. It keeps the session and the login token that result, to keep you signed in and to sign you in to games.
+- Your account: your BattleTag, region, games, licenses and prices, to show your library and start the right game.
+- Your friends and chats: names, notes, status, messages, groups and block list, to show the friends list and chats. Messages you send, and reports you make about players, go to Blizzard.
+- Your microphone: only for the microphone test in the Voice Chat settings. The sound is not saved or sent anywhere.
+
+## What is kept on your computer
+
+- The session and login token are kept in your desktop's keyring. Without a keyring, they are in files that only your user can read.
+- Your BattleTag and library are in ~/.local/share/openbnet/account.
+- Your settings are in ~/.config/openbnet/settings.json. They include your notifications, with the names of the people and groups they are about.
+- Game and sign-in logs are in ~/.local/share/openbnet/logs. Games write what they like to their log.
+- Pictures, news and catalog files from Blizzard are in ~/.cache/openbnet. Nothing there is used for longer than 30 days after it was downloaded: it is then deleted, or downloaded again.
+- Chat messages are not written to disk. They stay on Blizzard's servers.
+
+These are the usual places; your system may use others.
+
+## Who it talks to
+
+Every service you connect to sees your IP address.
+
+- Blizzard: for sign-in, friends, chats, games, the shop, news and pictures. Blizzard's privacy policy applies: https://www.blizzard.com/privacy
+- Companies that deliver Blizzard's files and pictures for it, such as Akamai.
+- GIPHY: when you open the GIF list, search for a GIF or use /giphy, GIPHY gets your search words and language. When a chat shows a GIF, it is loaded from GIPHY. You can turn that off under Settings, Friends & Chat. GIPHY's privacy policy applies: https://giphy.com/privacy
+- umu-launcher and Proton: umu may download Proton and its other parts from their own servers when you start a game.
+
+Games you start, web pages you open in your browser, and links in chats have their own privacy policies.
+
+## Your choices
+
+- Signing out deletes the session, login token, BattleTag and library from your computer. Settings, notifications, logs and the cache stay.
+- To remove everything, sign out, then delete the openbnet folders in ~/.local/share, ~/.config and ~/.cache.
+- To see or delete what Blizzard has about you, ask Blizzard.
+
+OpenBattlenet is not meant for children under 13.
+
+## Blizzard's data
+
+Data from Blizzard is provided "as is", without any warranty that it is correct, complete or available. OpenBattlenet does not sell it, use it for advertising, or pass it on to anyone else.
+
+## Changes
+
+Changes to this policy come with a new version of OpenBattlenet and a new date above.

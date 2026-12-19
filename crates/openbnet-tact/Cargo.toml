@@ -1,0 +1,23 @@
+[package]
+name = "openbnet-tact"
+description = "Content layer of openbnet: build/CDN configs, BLTE, encoding and install manifests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+# Builders of small made-up files, for the tests of other crates.
+fixtures = []
+
+[dependencies]
+openbnet-core.workspace = true
+
+flate2 = "1.1"
+hex.workspace = true
+md-5.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

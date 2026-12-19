@@ -1,0 +1,80 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/openbnet-core",
+    "crates/openbnet-tact",
+    "crates/openbnet-install",
+    "crates/openbnet-runner",
+    "crates/openbnet-weblogin",
+    "crates/openbnet-account",
+    "crates/openbnet-social",
+    "crates/openbnet-content",
+    "crates/openbnet-webview",
+    "crates/openbnet-gamelogin",
+    "crates/openbnet-pane",
+    "crates/openbnet-webpane",
+    "crates/openbnet-webpane/xkbcommon-sys",
+    "crates/openbnet",
+]
+exclude = ["vendor"]
+# `openbnet-webview` (the sign-in window) needs the GTK 4 and WebKitGTK 6.0
+# development files, so a plain `cargo build` leaves it out; build it with
+# `cargo build -p openbnet-webview` or `--workspace`. The same goes for
+# `openbnet-webpane` (web pages inside the launcher) and WPE WebKit 2.0.
+# `openbnet-gamelogin` is a Windows program: build it with
+# `cargo build --release -p openbnet-gamelogin --target x86_64-pc-windows-gnu`.
+default-members = [
+    "crates/openbnet-core",
+    "crates/openbnet-tact",
+    "crates/openbnet-install",
+    "crates/openbnet-runner",
+    "crates/openbnet-weblogin",
+    "crates/openbnet-account",
+    "crates/openbnet-social",
+    "crates/openbnet-content",
+    "crates/openbnet-pane",
+    "crates/openbnet",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+authors = ["The openbnet contributors"]
+
+[workspace.dependencies]
+openbnet-core = { path = "crates/openbnet-core" }
+openbnet-account = { path = "crates/openbnet-account" }
+openbnet-social = { path = "crates/openbnet-social" }
+openbnet-content = { path = "crates/openbnet-content" }
+openbnet-pane = { path = "crates/openbnet-pane" }
+openbnet-install = { path = "crates/openbnet-install" }
+openbnet-tact = { path = "crates/openbnet-tact" }
+openbnet-runner = { path = "crates/openbnet-runner" }
+openbnet-weblogin = { path = "crates/openbnet-weblogin" }
+
+directories = "6"
+hex = "0.4"
+md-5 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3"
+thiserror = "2"
+ureq = "3"
+
+# Spares `openbnet-webpane` from needing clang to build; see the file there.
+[patch.crates-io]
+xkbcommon-sys = { path = "crates/openbnet-webpane/xkbcommon-sys" }
+# With one addition; see `vendor/README.md`.
+iced_winit = { path = "vendor/iced_winit" }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Converts every frame's pixels, which is too slow unoptimised to be usable
+# in a debug build.
+[profile.dev.package.openbnet-pane]
+opt-level = 3

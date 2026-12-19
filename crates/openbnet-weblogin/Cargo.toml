@@ -1,0 +1,20 @@
+[package]
+name = "openbnet-weblogin"
+description = "Runs a web browser with a throw-away profile and reads back its page URLs and cookies"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+base64 = "0.23"
+libc = "0.2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Plain `ws://` to Firefox on localhost only, so no TLS features.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+tempfile.workspace = true

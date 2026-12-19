@@ -1,0 +1,397 @@
+# OpenBattlenet (openbnet)
+
+An open-source game launcher for Battle.net titles on Linux, written in Rust.
+It talks to the public content-delivery protocols directly and runs the
+Windows builds through [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher)
+and Proton, without the official desktop app.
+
+openbnet is an independent project. It is not affiliated with or endorsed by
+Blizzard Entertainment; see [NOTICE](NOTICE).
+
+## Status
+
+Early. What works today:
+
+- Live build information for every title in the catalog, from the public
+  version service (no account needed).
+- Adopting an existing installation: point openbnet at a game folder made by
+  the official client (or any compatible installer) and it reads the
+  installed product and version from `.build.info`.
+- Launching through umu with the executable and arguments the build's own
+  product config specifies. Each version of a game has its own umu id, such as
+  `umu-fenris`, and so its own Wine prefix.
+- Resolving a build's content metadata (build config, encoding table, install
+  manifest) with every object hash-verified.
+- Showing which installed games have an update (checked every half hour).
+- Installing and updating games without the official client and without umu,
+  one at a time, with a queue that can be paused and survives a restart. This
+  is new and has had little testing.
+- Choosing the Proton version in the settings, under openbnet's icon. The
+  region is the one of the account.
+- Signing in with a Battle.net account, in openbnet's own sign-in window.
+- The library of owned games, read from the account: which catalog titles
+  the account has, and which are free to play.
+- Signing in to World of Warcraft when it starts, on the license you choose.
+- Blizzard's home page, a library with search and collections, and a favorites bar.
+- Game pages with the current artwork, banners and news, World of Warcraft's
+  version tabs, and a choice between several World of Warcraft licenses.
+- The shop and the anniversary page inside the window.
+- Blizzard's notices about maintenance and outages, on the page of the game
+  concerned, and its announcements under "What's New".
+
+Sign-in and the library are new and have had little testing against real
+accounts; see [Signing in](#signing-in) for how to report a problem.
+
+The friends panel looks and folds like the official one, and its account
+menu works: the status, copying the BattleTag, the account's pages and
+logging out. Redeem Code and My Gifts open in the client, signed in as the
+account, at the pages Blizzard's redirection service names for its region;
+Change BattleTag opens the shop's BattleTag Change page, as in the official
+client, and a new BattleTag shows once the page is left. Account Settings
+opens in the browser, signed in with a token the login server makes for
+that one use.
+
+Friends, their status and the bell come over the connection to Blizzard's
+login server that the official client also keeps open while it runs
+(`crates/openbnet-social`): the friends list with favorites, whether each
+friend is online, away, busy or offline and what they play, and friend
+requests under the bell with its red number of unread ones. What was seen
+or dismissed there is kept on this computer, as the official client keeps
+it. openbnet opens a session with the client's own game account, as the
+official client does, so friends see it online on the desktop, with the
+status chosen in it.
+
+"Chats and Groups", and Start Chat on a friend's card, open the chat window
+as in the official client: conversations with friends and the account's
+groups with their channels, their messages by day, and a box to write in.
+
+Not there yet: voice, GIFs and emoji, creating and joining groups, adding
+friends, and answering friend requests. The first
+version of the install manifest is the only one supported, so products
+with a newer one (`scor`) cannot be installed. Games with encrypted plain files are untested.
+
+## Building
+
+```sh
+cargo build --release --workspace
+./target/release/openbattlenet
+```
+
+This builds three programs: `openbattlenet`, the launcher, `openbnet-webview`, its
+sign-in window, and `openbnet-webpane`, which renders the shop's pages for the
+launcher. Keep them in the same directory.
+
+A fourth, `openbnet-gamelogin.exe`, signs games in. It is a small Windows
+program, because only one can write to the registry of a game's prefix, and
+has to be built separately:
+
+```sh
+cargo build --release -p openbnet-gamelogin --target x86_64-pc-windows-gnu
+cp target/x86_64-pc-windows-gnu/release/openbnet-gamelogin.exe target/release/
+```
+
+On Fedora this needs `rust-std-static-x86_64-pc-windows-gnu`, `mingw64-gcc`
+and `mingw64-winpthreads-static`. It belongs beside `openbattlenet`, or in
+`../libexec/openbnet` relative to it. Without it games still start, and show
+their own login screen.
+
+Requirements:
+
+- A Rust toolchain, 1.92 or newer (the minimum the GUI dependencies accept),
+  and a C compiler.
+- For the sign-in window, the GTK 4 and WebKitGTK 6.0 development files:
+
+  | Distribution | Packages |
+  |---|---|
+  | Fedora | `webkitgtk6.0-devel gtk4-devel` |
+  | Debian, Ubuntu | `libwebkitgtk-6.0-dev libgtk-4-dev` |
+  | Arch | `webkitgtk-6.0 gtk4` |
+
+- For the shop's pages, WPE WebKit 2.54 or newer with its platform API,
+  libsoup 3 and libxkbcommon. On Fedora:
+  `wpewebkit-devel libsoup3-devel libxkbcommon-devel`.
+
+The launcher itself is pure Rust and needs none of them. A plain
+`cargo build --release` builds only the launcher; without the other two it
+offers to sign in through your web browser and opens the shop there.
+
+Useful while developing:
+
+```sh
+cargo test --workspace
+cargo run -p openbnet-core --example versions      # live version of every product
+cargo run -p openbnet-tact --example plan -- w3    # what an install of w3 would contain
+cargo run -p openbnet-account --example account -- status   # also: sign-in, library, sign-out
+```
+
+## Signing in
+
+openbnet starts the way the official client does, and the client only shows
+while you are signed in. With a saved session, a small window says "Logging
+in" while openbnet asks the site whether the session still works. If it does,
+the client opens; if not, the sign-in window comes. Closing that without
+signing in quits, and logging out brings it back. When the site cannot be
+reached, openbnet offers to try again.
+
+The site ends a session about half an hour after its last use, so openbnet
+uses it every ten minutes while the client is open. If it ends all the same,
+the client closes and the sign-in window comes back, though not before a
+running game has ended.
+
+The sign-in window shows the official Battle.net sign-in page in an embedded
+WebKitGTK view. While the page is not one of
+Battle.net's own, such as that of a company one can sign in with, the window
+names its site at the top, since there is no address bar. openbnet does not
+read or store what you type there. All it adds to the page is a style that
+hides the scroll bars, and a small script that adds "Keep me logged in" below
+the password and tells openbnet whether it is ticked; once you are signed in, it reads
+the view's cookies. The view keeps nothing on disk.
+
+Without "Keep me logged in", openbnet asks you to sign in again the next time
+it starts.
+
+The credentials are the session's cookies, which are as good as a password
+for the account site, and the tokens described under
+[Signing in to games](#signing-in-to-games). They are kept in the desktop's
+keyring through the Secret Service, which GNOME Keyring, KDE's wallet,
+Tessel's keyring and others provide. If the keyring is locked, openbnet asks
+to unlock it when you do something that needs it, never in the background,
+and never falls back to a file. On a system without any keyring the
+credentials are in `session.json` and `game-tokens.json` under `~/.local/share/openbnet/account/`, readable only
+by you. That directory also holds your BattleTag and account id, and
+`library.json`, the games found on the account at the last refresh.
+
+Logging out deletes all of them; an expired session does not. Logging out does not
+end the session on Blizzard's side; that session expires by itself.
+
+If the sign-in window is not installed or cannot start, openbnet offers to
+sign in with your web browser instead: a Firefox- or Chromium-based browser
+is started with a throw-away profile on the same page. This is a fallback
+with known gaps: Flatpak and Snap browsers are not supported, Firefox is
+driven through a port on localhost while its window is open, and Helium has
+been seen to stall on the sign-in page.
+
+Environment variables:
+
+| Variable | Effect |
+|---|---|
+| `OPENBNET_WEBVIEW` | path of the `openbnet-webview` program to use |
+| `OPENBNET_WEBPANE` | path of the `openbnet-webpane` program to use |
+| `OPENBNET_GAMELOGIN` | path of the `openbnet-gamelogin.exe` program to use |
+| `OPENBNET_BROWSER` | browser for the fallback, as a path or a name on `PATH` |
+| `OPENBNET_ACCOUNT_DUMP` | a directory to write diagnostics to, see below |
+
+When sign-in does not finish or the library looks wrong, run openbnet once
+with `OPENBNET_ACCOUNT_DUMP=/some/empty/dir`. It then writes there:
+`sign-in.txt` (which pages the window was on, without their query strings,
+and what each session check said, with cookie names but never values),
+`failures.txt` (parts of the account that could not be read) and the raw
+answers of the account site. The raw answers hold personal data (BattleTag,
+game accounts, purchase history): look through them and remove what you do
+not want to share before attaching them to a report.
+
+## Signing in to games
+
+World of Warcraft starts signed in, on the license chosen on its page, and so
+does Diablo IV. Signing in to openbnet is enough. Blizzard's sign-in page
+ends with a token for the client, and openbnet keeps it. For every launch it
+shows that token to Blizzard's login server, which hands out another one for
+the game that works once. The same token renews openbnet's own session when
+the site has ended it.
+
+The client's token is as good as a password. openbnet keeps it in the
+desktop's keyring or, without one, in a file only you can read:
+`~/.local/share/openbnet/account/game-tokens.json`. Logging out deletes it.
+A game's token is passed to `openbnet-gamelogin.exe` in a file only you can
+read, which that program deletes. It puts the token, encrypted, into the
+registry of the game's prefix, where the game looks for it, starts the game,
+and removes the token again when the game ends.
+
+Where the login server (`us.actual.battle.net`, port 1119) cannot be reached,
+openbnet signs in to the account site alone, and Play asks for a sign-in
+later. `~/.local/share/openbnet/logs/sign-in.log` has the steps of the last
+sign-in, without anything secret.
+
+"Play without signing in", in the menu beside Play, leaves it to the game's
+own login screen. Other games always show theirs.
+
+## Languages
+
+Settings → App → APP LANGUAGE offers the official client's 15 languages, for
+the client itself and for the publisher's news, shop and pages. The client's
+own words are in English in the code (`t!`, `tn!`, `mark!` in `src/tr.rs`) and
+in the other languages in `crates/openbnet/lang/<code>.json`, under the English
+text. They are OpenBattlenet's own translations, made by machine and not yet
+read by native speakers: corrections are welcome. A text with a number has one
+entry for each of the language's plural forms. `cargo test` fails if a language
+lacks a text, has one that is no longer used, or lost a `{name}`.
+
+`OPENBNET_SNAPSHOT_LANGUAGE=deDE` with `OPENBNET_SNAPSHOT_DIR` draws the
+snapshots in another language, to see whether everything fits.
+
+## Proton and launch options
+
+"PROTON VERSION (GLOBAL)" under Settings → Game Settings is what games run
+with. Each installed game has a section there (also "Game Settings" under the
+gear next to Play), with its text and spoken language, its folder, and:
+
+- **PROTON OVERRIDE** picks another version for this game. If that version is
+  uninstalled, the global one is used.
+- **Additional command line arguments** work as Steam's launch options. `%command%` (or `%COMMAND%`) stands for
+  the game. Before it, `NAME=value` is an environment variable and anything
+  else a program to start the game with; what comes after are arguments for
+  the game. Without `%command%`, everything is an argument.
+
+```
+PROTON_ENABLE_WAYLAND=1 mangohud %command% -windowed
+```
+
+Quotation marks keep words with spaces together. Unlike in Steam, no shell
+reads the line, so `~` and `$HOME` are not replaced.
+
+## Finding your way
+
+- **Home** shows the publisher's current offers and news. The copy from last
+  time shows at once and is refreshed behind it.
+- **Games** lists what you own or have located, what is installed, your
+  favorites, and everything in the catalog. "Last Played" counts launches
+  from openbnet only. Your own games are sorted by it at first, all others in
+  Blizzard's order ("Featured").
+- **Install** on a game's page asks for the folder and the language. The
+  folder is `~/Games/Battle.net/<game>` unless you change it. A folder
+  picked with "Change…" gets one for the game inside it. The **Download
+  Manager** at the top right shows what is installed, updated and waiting.
+  Closing the client pauses everything; it goes on when you say so. An update
+  that the official client has paused shows as paused here too, and either
+  client can go on with what the other has begun. Close the one before you
+  open the other. A game
+  cannot be played while its files change, and is not updated while it runs.
+  Cancelling an install (the gear beside the button) leaves its files for you
+  to delete.
+  Games you do not have show their page in the shop instead of the news.
+  A click on a game asks the shop whether you have it now.
+  After a visit to the shop, openbnet looks at your account again, and once
+  more a minute or two later, so that what you bought shows.
+- **Favorites** are the icons below the tabs. The bar starts out with your
+  games and is yours from then on: "+" adds one, a right click removes one,
+  and icons can be dragged into another order.
+- **Home**, **Shop** and **Battle.net Anniversary** are web pages. They show inside the
+  window, signed in if openbnet is, and stay on Blizzard's sites: other links
+  open in your browser. The view stores nothing on disk and is closed at
+  log-out and after five minutes out of sight, because it takes several
+  hundred megabytes. On a scaled display they are drawn at two thirds of the
+  size, as in the official client. Without `openbnet-webpane`, or without a GPU,
+  the home page is a simpler one of openbnet's own, and the others open in your
+  browser.
+- The home page is the version for everyone: the official client gives it a
+  token of the account, which openbnet does not have, and shows other slides
+  and recommendations. For mature content openbnet asks for your age once.
+- The arrows beside the tabs go back and forward in a web page, and
+  otherwise step through the installed games.
+
+Tabs of events, like the anniversary's, are there for a time. The publisher's
+catalog says from when until when, and openbnet follows it. It does not say
+what such a tab is called or leads to: for a game, openbnet takes the game's
+name and its page in the shop; other events have to be added to
+`crates/openbnet/src/events.rs`, and openbnet says so on standard error when it
+meets one it does not know.
+
+## Game pages
+
+A game's page has, as far as the publisher offers them, a banner, featured
+cards, rows of videos, recommendations of the shop and the latest news, with
+"Load More" for older articles. The recommendations have the account's own
+prices and show what it has in its library already, which openbnet asks the
+shop for with the saved session. In the same way it learns whether the account
+has Diablo IV's "Lord of Hatred", which comes with a logo and art of its own.
+It also learns there whether an upgrade is to be had, for the green
+button above the page. "Patch Notes" shows Blizzard's page with them in a small
+window. Everything else is the version of these pages
+that is the same for everyone, so the official client, which picks some cards
+for the account, can show a slightly different choice.
+
+Icons, logos, backgrounds, banners and news on the game pages are not part of
+openbnet. They are fetched from Blizzard's public servers while the launcher
+runs, without any account data, and cached in `~/.cache/openbnet/content/`.
+Links into the shop open on its tab, all others in your web browser.
+
+World of Warcraft's versions share one list across three tabs; picking a
+version goes to the tab it belongs to. If your account has several World of
+Warcraft licenses, the one you pick is remembered for each version and passed
+to the game.
+
+Games that only the publisher's catalog knows, such as Call of Duty, have a
+page as well and can be located and started like the others. Whether a game
+runs under Proton, with its anti-cheat for example, is another matter.
+
+## Desktop integration
+
+openbnet draws its own title bar. Errors and other messages arrive as desktop
+notifications, or inside the window when there is no notification service.
+
+openbnet gives the desktop its window icon, on Wayland through
+`xdg-toplevel-icon`. Desktops without that protocol take the icon from the
+entry in the application menu. For that entry, install the files in
+[`crates/openbnet/assets`](crates/openbnet/assets), with `openbnet` on `PATH`:
+
+```sh
+install -Dm644 crates/openbnet/assets/openbattlenet.desktop -t ~/.local/share/applications
+install -Dm644 crates/openbnet/assets/openbattlenet.svg -t ~/.local/share/icons/hicolor/scalable/apps
+```
+
+## umu-launcher
+
+Games are started with `umu-run`:
+
+1. If `/usr/bin/umu-run` exists, it is used.
+2. Otherwise openbnet uses the umu-launcher zipapp that is embedded in its own
+   binary, unpacking it to `~/.local/share/openbnet/umu/<version>/umu-run` on
+   first use. The zipapp needs only `python3`.
+
+The bundled zipapp is pinned by version and SHA-256 under
+[`crates/openbnet-runner/vendor/umu`](crates/openbnet-runner/vendor/umu) and
+is updated with `scripts/update-umu.sh <version>`.
+
+By default games run with GE-Proton11-19, without it with the newest installed
+GE-Proton, or with one that umu downloads if there is none. The settings offer every installed Proton.
+
+## Layout
+
+| Crate | Contents |
+|---|---|
+| `crates/openbnet-core` | version service client, product configs, catalog, detection of existing installations |
+| `crates/openbnet-tact` | content layer: build/CDN configs, BLTE, encoding table, install and download manifests, game storage |
+| `crates/openbnet-install` | installing and updating games |
+| `crates/openbnet-runner` | umu resolution (system or bundled) and launching |
+| `crates/openbnet-weblogin` | starting the sign-in window (or a browser) and reading back its pages and cookies |
+| `crates/openbnet-webview` | the sign-in window itself: one page in a GTK 4 / WebKitGTK view |
+| `crates/openbnet-pane` | the launcher's side of web pages inside its window |
+| `crates/openbnet-webpane` | the program that renders them off screen, with WPE WebKit |
+| `crates/openbnet-gamelogin` | the Windows program that signs a game in and starts it |
+| `crates/openbnet-account` | the session, signing in and out, and the owned-games library |
+| `crates/openbnet-content` | the publisher's catalog, home page, artwork and news, and their cache |
+| `crates/openbnet` | the GUI |
+
+## How this code is written
+
+openbnet is implemented from public format documentation
+([wowdev.wiki](https://wowdev.wiki/TACT)) and from observing the public
+endpoints and, for the library, the account site's own pages. Other clients may be consulted for *what* they do,
+but their source is not copied or translated. No Blizzard software, game
+data, artwork, logos or fonts are checked into this repository, and tests use
+synthetic fixtures only.
+
+[docs/SOURCES.md](docs/SOURCES.md) lists where the knowledge of Battle.net comes from.
+
+## License
+
+GPL-3.0-or-later; see [COPYING](COPYING). The bundled umu-launcher zipapp is
+GPL-3.0 and is listed with its own notices in [NOTICE](NOTICE). The sign-in
+window links to the system's GTK 4 and WebKitGTK (LGPL), which are not
+bundled. Several Rust
+dependencies are Apache-2.0-only, which is compatible with GPL version 3 but
+not with version 2, so the project cannot be relicensed as GPL-2.0-only.
+
+Emoji are drawn with [Twemoji](https://github.com/jdecked/twemoji), © Twitter,
+Inc and other contributors, under CC-BY 4.0; the list of emoji comes from
+Unicode's `emoji-test.txt`, under the Unicode License v3.

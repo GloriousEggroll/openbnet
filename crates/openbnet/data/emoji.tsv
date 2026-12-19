@@ -1,0 +1,1911 @@
+# Emoji for the picker of the chat window, from emoji-test.txt of Unicode
+# Emoji 18.0 (https://unicode.org/Public/emoji/latest/), up to Emoji 16.0.
+# Copyright © 1991-2026 Unicode, Inc. Used under the Unicode License v3
+# (https://www.unicode.org/license.txt). Made by a script: group, emoji,
+# whether it takes a skin tone (1), and its name, separated by tabs.
+0	😀	0	grinning face
+0	😃	0	grinning face with big eyes
+0	😄	0	grinning face with smiling eyes
+0	😁	0	beaming face with smiling eyes
+0	😆	0	grinning squinting face
+0	😅	0	grinning face with sweat
+0	🤣	0	rolling on the floor laughing
+0	😂	0	face with tears of joy
+0	🙂	0	slightly smiling face
+0	🙃	0	upside-down face
+0	🫠	0	melting face
+0	😉	0	winking face
+0	😊	0	smiling face with smiling eyes
+0	😇	0	smiling face with halo
+0	🥰	0	smiling face with hearts
+0	😍	0	smiling face with heart-eyes
+0	🤩	0	star-struck
+0	😘	0	face blowing a kiss
+0	😗	0	kissing face
+0	☺️	0	smiling face
+0	😚	0	kissing face with closed eyes
+0	😙	0	kissing face with smiling eyes
+0	🥲	0	smiling face with tear
+0	😋	0	face savoring food
+0	😛	0	face with tongue
+0	😜	0	winking face with tongue
+0	🤪	0	zany face
+0	😝	0	squinting face with tongue
+0	🤑	0	money-mouth face
+0	🤗	0	smiling face with open hands
+0	🤭	0	face with hand over mouth
+0	🫢	0	face with open eyes and hand over mouth
+0	🫣	0	face with peeking eye
+0	🤫	0	shushing face
+0	🤔	0	thinking face
+0	🫡	0	saluting face
+0	🤐	0	zipper-mouth face
+0	🤨	0	face with raised eyebrow
+0	😐	0	neutral face
+0	😑	0	expressionless face
+0	😶	0	face without mouth
+0	🫥	0	dotted line face
+0	😶‍🌫️	0	face in clouds
+0	😏	0	smirking face
+0	😒	0	unamused face
+0	🙄	0	face with rolling eyes
+0	😬	0	grimacing face
+0	😮‍💨	0	face exhaling
+0	🤥	0	lying face
+0	🫨	0	shaking face
+0	🙂‍↔️	0	head shaking horizontally
+0	🙂‍↕️	0	head shaking vertically
+0	😌	0	relieved face
+0	😔	0	pensive face
+0	😪	0	sleepy face
+0	🤤	0	drooling face
+0	😴	0	sleeping face
+0	🫩	0	face with bags under eyes
+0	😷	0	face with medical mask
+0	🤒	0	face with thermometer
+0	🤕	0	face with head-bandage
+0	🤢	0	nauseated face
+0	🤮	0	face vomiting
+0	🤧	0	sneezing face
+0	🥵	0	hot face
+0	🥶	0	cold face
+0	🥴	0	woozy face
+0	😵	0	face with crossed-out eyes
+0	😵‍💫	0	face with spiral eyes
+0	🤯	0	exploding head
+0	🤠	0	cowboy hat face
+0	🥳	0	partying face
+0	🥸	0	disguised face
+0	😎	0	smiling face with sunglasses
+0	🤓	0	nerd face
+0	🧐	0	face with monocle
+0	😕	0	confused face
+0	🫤	0	face with diagonal mouth
+0	😟	0	worried face
+0	🙁	0	slightly frowning face
+0	☹️	0	frowning face
+0	😮	0	face with open mouth
+0	😯	0	hushed face
+0	😲	0	astonished face
+0	😳	0	flushed face
+0	🥺	0	pleading face
+0	🥹	0	face holding back tears
+0	😦	0	frowning face with open mouth
+0	😧	0	anguished face
+0	😨	0	fearful face
+0	😰	0	anxious face with sweat
+0	😥	0	sad but relieved face
+0	😢	0	crying face
+0	😭	0	loudly crying face
+0	😱	0	face screaming in fear
+0	😖	0	confounded face
+0	😣	0	persevering face
+0	😞	0	disappointed face
+0	😓	0	downcast face with sweat
+0	😩	0	weary face
+0	😫	0	tired face
+0	🥱	0	yawning face
+0	😤	0	face with steam from nose
+0	😡	0	enraged face
+0	😠	0	angry face
+0	🤬	0	face with symbols on mouth
+0	😈	0	smiling face with horns
+0	👿	0	angry face with horns
+0	💀	0	skull
+0	☠️	0	skull and crossbones
+0	💩	0	pile of poo
+0	🤡	0	clown face
+0	👹	0	ogre
+0	👺	0	goblin
+0	👻	0	ghost
+0	👽	0	alien
+0	👾	0	alien monster
+0	🤖	0	robot
+0	😺	0	grinning cat
+0	😸	0	grinning cat with smiling eyes
+0	😹	0	cat with tears of joy
+0	😻	0	smiling cat with heart-eyes
+0	😼	0	cat with wry smile
+0	😽	0	kissing cat
+0	🙀	0	weary cat
+0	😿	0	crying cat
+0	😾	0	pouting cat
+0	🙈	0	see-no-evil monkey
+0	🙉	0	hear-no-evil monkey
+0	🙊	0	speak-no-evil monkey
+0	💌	0	love letter
+0	💘	0	heart with arrow
+0	💝	0	heart with ribbon
+0	💖	0	sparkling heart
+0	💗	0	growing heart
+0	💓	0	beating heart
+0	💞	0	revolving hearts
+0	💕	0	two hearts
+0	💟	0	heart decoration
+0	❣️	0	heart exclamation
+0	💔	0	broken heart
+0	❤️‍🔥	0	heart on fire
+0	❤️‍🩹	0	mending heart
+0	❤️	0	red heart
+0	🩷	0	pink heart
+0	🧡	0	orange heart
+0	💛	0	yellow heart
+0	💚	0	green heart
+0	💙	0	blue heart
+0	🩵	0	light blue heart
+0	💜	0	purple heart
+0	🤎	0	brown heart
+0	🖤	0	black heart
+0	🩶	0	grey heart
+0	🤍	0	white heart
+0	💋	0	kiss mark
+0	💯	0	hundred points
+0	💢	0	anger symbol
+0	💥	0	collision
+0	💫	0	dizzy
+0	💦	0	sweat droplets
+0	💨	0	dashing away
+0	🕳️	0	hole
+0	💬	0	speech balloon
+0	👁️‍🗨️	0	eye in speech bubble
+0	🗨️	0	left speech bubble
+0	🗯️	0	right anger bubble
+0	💭	0	thought balloon
+0	💤	0	ZZZ
+0	👋	1	waving hand
+0	🤚	1	raised back of hand
+0	🖐️	0	hand with fingers splayed
+0	✋	1	raised hand
+0	🖖	1	vulcan salute
+0	🫱	1	rightwards hand
+0	🫲	1	leftwards hand
+0	🫳	1	palm down hand
+0	🫴	1	palm up hand
+0	🫷	1	leftwards pushing hand
+0	🫸	1	rightwards pushing hand
+0	👌	1	OK hand
+0	🤌	1	pinched fingers
+0	🤏	1	pinching hand
+0	✌️	0	victory hand
+0	🤞	1	crossed fingers
+0	🫰	1	hand with index finger and thumb crossed
+0	🤟	1	love-you gesture
+0	🤘	1	sign of the horns
+0	🤙	1	call me hand
+0	👈	1	backhand index pointing left
+0	👉	1	backhand index pointing right
+0	👆	1	backhand index pointing up
+0	🖕	1	middle finger
+0	👇	1	backhand index pointing down
+0	☝️	0	index pointing up
+0	🫵	1	index pointing at the viewer
+0	👍	1	thumbs up
+0	👎	1	thumbs down
+0	✊	1	raised fist
+0	👊	1	oncoming fist
+0	🤛	1	left-facing fist
+0	🤜	1	right-facing fist
+0	👏	1	clapping hands
+0	🙌	1	raising hands
+0	🫶	1	heart hands
+0	👐	1	open hands
+0	🤲	1	palms up together
+0	🤝	1	handshake
+0	🙏	1	folded hands
+0	✍️	0	writing hand
+0	💅	1	nail polish
+0	🤳	1	selfie
+0	💪	1	flexed biceps
+0	🦾	0	mechanical arm
+0	🦿	0	mechanical leg
+0	🦵	1	leg
+0	🦶	1	foot
+0	👂	1	ear
+0	🦻	1	ear with hearing aid
+0	👃	1	nose
+0	🧠	0	brain
+0	🫀	0	anatomical heart
+0	🫁	0	lungs
+0	🦷	0	tooth
+0	🦴	0	bone
+0	👀	0	eyes
+0	👁️	0	eye
+0	👅	0	tongue
+0	👄	0	mouth
+0	🫦	0	biting lip
+0	👶	1	baby
+0	🧒	1	child
+0	👦	1	boy
+0	👧	1	girl
+0	🧑	1	person
+0	👱	1	person: blond hair
+0	👨	1	man
+0	🧔	1	person: beard
+0	🧔‍♂️	1	man: beard
+0	🧔‍♀️	1	woman: beard
+0	👨‍🦰	1	man: red hair
+0	👨‍🦱	1	man: curly hair
+0	👨‍🦳	1	man: white hair
+0	👨‍🦲	1	man: bald
+0	👩	1	woman
+0	👩‍🦰	1	woman: red hair
+0	🧑‍🦰	1	person: red hair
+0	👩‍🦱	1	woman: curly hair
+0	🧑‍🦱	1	person: curly hair
+0	👩‍🦳	1	woman: white hair
+0	🧑‍🦳	1	person: white hair
+0	👩‍🦲	1	woman: bald
+0	🧑‍🦲	1	person: bald
+0	👱‍♀️	1	woman: blond hair
+0	👱‍♂️	1	man: blond hair
+0	🧓	1	older person
+0	👴	1	old man
+0	👵	1	old woman
+0	🙍	1	person frowning
+0	🙍‍♂️	1	man frowning
+0	🙍‍♀️	1	woman frowning
+0	🙎	1	person pouting
+0	🙎‍♂️	1	man pouting
+0	🙎‍♀️	1	woman pouting
+0	🙅	1	person gesturing NO
+0	🙅‍♂️	1	man gesturing NO
+0	🙅‍♀️	1	woman gesturing NO
+0	🙆	1	person gesturing OK
+0	🙆‍♂️	1	man gesturing OK
+0	🙆‍♀️	1	woman gesturing OK
+0	💁	1	person tipping hand
+0	💁‍♂️	1	man tipping hand
+0	💁‍♀️	1	woman tipping hand
+0	🙋	1	person raising hand
+0	🙋‍♂️	1	man raising hand
+0	🙋‍♀️	1	woman raising hand
+0	🧏	1	deaf person
+0	🧏‍♂️	1	deaf man
+0	🧏‍♀️	1	deaf woman
+0	🙇	1	person bowing
+0	🙇‍♂️	1	man bowing
+0	🙇‍♀️	1	woman bowing
+0	🤦	1	person facepalming
+0	🤦‍♂️	1	man facepalming
+0	🤦‍♀️	1	woman facepalming
+0	🤷	1	person shrugging
+0	🤷‍♂️	1	man shrugging
+0	🤷‍♀️	1	woman shrugging
+0	🧑‍⚕️	1	health worker
+0	👨‍⚕️	1	man health worker
+0	👩‍⚕️	1	woman health worker
+0	🧑‍🎓	1	student
+0	👨‍🎓	1	man student
+0	👩‍🎓	1	woman student
+0	🧑‍🏫	1	teacher
+0	👨‍🏫	1	man teacher
+0	👩‍🏫	1	woman teacher
+0	🧑‍⚖️	1	judge
+0	👨‍⚖️	1	man judge
+0	👩‍⚖️	1	woman judge
+0	🧑‍🌾	1	farmer
+0	👨‍🌾	1	man farmer
+0	👩‍🌾	1	woman farmer
+0	🧑‍🍳	1	cook
+0	👨‍🍳	1	man cook
+0	👩‍🍳	1	woman cook
+0	🧑‍🔧	1	mechanic
+0	👨‍🔧	1	man mechanic
+0	👩‍🔧	1	woman mechanic
+0	🧑‍🏭	1	factory worker
+0	👨‍🏭	1	man factory worker
+0	👩‍🏭	1	woman factory worker
+0	🧑‍💼	1	office worker
+0	👨‍💼	1	man office worker
+0	👩‍💼	1	woman office worker
+0	🧑‍🔬	1	scientist
+0	👨‍🔬	1	man scientist
+0	👩‍🔬	1	woman scientist
+0	🧑‍💻	1	technologist
+0	👨‍💻	1	man technologist
+0	👩‍💻	1	woman technologist
+0	🧑‍🎤	1	singer
+0	👨‍🎤	1	man singer
+0	👩‍🎤	1	woman singer
+0	🧑‍🎨	1	artist
+0	👨‍🎨	1	man artist
+0	👩‍🎨	1	woman artist
+0	🧑‍✈️	1	pilot
+0	👨‍✈️	1	man pilot
+0	👩‍✈️	1	woman pilot
+0	🧑‍🚀	1	astronaut
+0	👨‍🚀	1	man astronaut
+0	👩‍🚀	1	woman astronaut
+0	🧑‍🚒	1	firefighter
+0	👨‍🚒	1	man firefighter
+0	👩‍🚒	1	woman firefighter
+0	👮	1	police officer
+0	👮‍♂️	1	man police officer
+0	👮‍♀️	1	woman police officer
+0	🕵️	0	detective
+0	🕵️‍♂️	0	man detective
+0	🕵️‍♀️	0	woman detective
+0	💂	1	guard
+0	💂‍♂️	1	man guard
+0	💂‍♀️	1	woman guard
+0	🥷	1	ninja
+0	👷	1	construction worker
+0	👷‍♂️	1	man construction worker
+0	👷‍♀️	1	woman construction worker
+0	🫅	1	person with crown
+0	🤴	1	prince
+0	👸	1	princess
+0	👳	1	person wearing turban
+0	👳‍♂️	1	man wearing turban
+0	👳‍♀️	1	woman wearing turban
+0	👲	1	person with skullcap
+0	🧕	1	woman with headscarf
+0	🤵	1	person in tuxedo
+0	🤵‍♂️	1	man in tuxedo
+0	🤵‍♀️	1	woman in tuxedo
+0	👰	1	person with veil
+0	👰‍♂️	1	man with veil
+0	👰‍♀️	1	woman with veil
+0	🤰	1	pregnant woman
+0	🫃	1	pregnant man
+0	🫄	1	pregnant person
+0	🤱	1	breast-feeding
+0	👩‍🍼	1	woman feeding baby
+0	👨‍🍼	1	man feeding baby
+0	🧑‍🍼	1	person feeding baby
+0	👼	1	baby angel
+0	🎅	1	Santa Claus
+0	🤶	1	Mrs. Claus
+0	🧑‍🎄	1	Mx Claus
+0	🦸	1	superhero
+0	🦸‍♂️	1	man superhero
+0	🦸‍♀️	1	woman superhero
+0	🦹	1	supervillain
+0	🦹‍♂️	1	man supervillain
+0	🦹‍♀️	1	woman supervillain
+0	🧙	1	mage
+0	🧙‍♂️	1	man mage
+0	🧙‍♀️	1	woman mage
+0	🧚	1	fairy
+0	🧚‍♂️	1	man fairy
+0	🧚‍♀️	1	woman fairy
+0	🧛	1	vampire
+0	🧛‍♂️	1	man vampire
+0	🧛‍♀️	1	woman vampire
+0	🧜	1	merperson
+0	🧜‍♂️	1	merman
+0	🧜‍♀️	1	mermaid
+0	🧝	1	elf
+0	🧝‍♂️	1	man elf
+0	🧝‍♀️	1	woman elf
+0	🧞	0	genie
+0	🧞‍♂️	0	man genie
+0	🧞‍♀️	0	woman genie
+0	🧟	0	zombie
+0	🧟‍♂️	0	man zombie
+0	🧟‍♀️	0	woman zombie
+0	🧌	0	troll
+0	💆	1	person getting massage
+0	💆‍♂️	1	man getting massage
+0	💆‍♀️	1	woman getting massage
+0	💇	1	person getting haircut
+0	💇‍♂️	1	man getting haircut
+0	💇‍♀️	1	woman getting haircut
+0	🚶	1	person walking
+0	🚶‍♂️	1	man walking
+0	🚶‍♀️	1	woman walking
+0	🚶‍➡️	1	person walking facing right
+0	🚶‍♀️‍➡️	1	woman walking facing right
+0	🚶‍♂️‍➡️	1	man walking facing right
+0	🧍	1	person standing
+0	🧍‍♂️	1	man standing
+0	🧍‍♀️	1	woman standing
+0	🧎	1	person kneeling
+0	🧎‍♂️	1	man kneeling
+0	🧎‍♀️	1	woman kneeling
+0	🧎‍➡️	1	person kneeling facing right
+0	🧎‍♀️‍➡️	1	woman kneeling facing right
+0	🧎‍♂️‍➡️	1	man kneeling facing right
+0	🧑‍🦯	1	person with white cane
+0	🧑‍🦯‍➡️	1	person with white cane facing right
+0	👨‍🦯	1	man with white cane
+0	👨‍🦯‍➡️	1	man with white cane facing right
+0	👩‍🦯	1	woman with white cane
+0	👩‍🦯‍➡️	1	woman with white cane facing right
+0	🧑‍🦼	1	person in motorized wheelchair
+0	🧑‍🦼‍➡️	1	person in motorized wheelchair facing right
+0	👨‍🦼	1	man in motorized wheelchair
+0	👨‍🦼‍➡️	1	man in motorized wheelchair facing right
+0	👩‍🦼	1	woman in motorized wheelchair
+0	👩‍🦼‍➡️	1	woman in motorized wheelchair facing right
+0	🧑‍🦽	1	person in manual wheelchair
+0	🧑‍🦽‍➡️	1	person in manual wheelchair facing right
+0	👨‍🦽	1	man in manual wheelchair
+0	👨‍🦽‍➡️	1	man in manual wheelchair facing right
+0	👩‍🦽	1	woman in manual wheelchair
+0	👩‍🦽‍➡️	1	woman in manual wheelchair facing right
+0	🏃	1	person running
+0	🏃‍♂️	1	man running
+0	🏃‍♀️	1	woman running
+0	🏃‍➡️	1	person running facing right
+0	🏃‍♀️‍➡️	1	woman running facing right
+0	🏃‍♂️‍➡️	1	man running facing right
+0	💃	1	woman dancing
+0	🕺	1	man dancing
+0	🕴️	0	person in suit levitating
+0	👯	0	people with bunny ears
+0	👯‍♂️	0	men with bunny ears
+0	👯‍♀️	0	women with bunny ears
+0	🧖	1	person in steamy room
+0	🧖‍♂️	1	man in steamy room
+0	🧖‍♀️	1	woman in steamy room
+0	🧗	1	person climbing
+0	🧗‍♂️	1	man climbing
+0	🧗‍♀️	1	woman climbing
+0	🤺	0	person fencing
+0	🏇	1	horse racing
+0	⛷️	0	skier
+0	🏂	1	snowboarder
+0	🏌️	0	person golfing
+0	🏌️‍♂️	0	man golfing
+0	🏌️‍♀️	0	woman golfing
+0	🏄	1	person surfing
+0	🏄‍♂️	1	man surfing
+0	🏄‍♀️	1	woman surfing
+0	🚣	1	person rowing boat
+0	🚣‍♂️	1	man rowing boat
+0	🚣‍♀️	1	woman rowing boat
+0	🏊	1	person swimming
+0	🏊‍♂️	1	man swimming
+0	🏊‍♀️	1	woman swimming
+0	⛹️	0	person bouncing ball
+0	⛹️‍♂️	0	man bouncing ball
+0	⛹️‍♀️	0	woman bouncing ball
+0	🏋️	0	person lifting weights
+0	🏋️‍♂️	0	man lifting weights
+0	🏋️‍♀️	0	woman lifting weights
+0	🚴	1	person biking
+0	🚴‍♂️	1	man biking
+0	🚴‍♀️	1	woman biking
+0	🚵	1	person mountain biking
+0	🚵‍♂️	1	man mountain biking
+0	🚵‍♀️	1	woman mountain biking
+0	🤸	1	person cartwheeling
+0	🤸‍♂️	1	man cartwheeling
+0	🤸‍♀️	1	woman cartwheeling
+0	🤼	0	people wrestling
+0	🤼‍♂️	0	men wrestling
+0	🤼‍♀️	0	women wrestling
+0	🤽	1	person playing water polo
+0	🤽‍♂️	1	man playing water polo
+0	🤽‍♀️	1	woman playing water polo
+0	🤾	1	person playing handball
+0	🤾‍♂️	1	man playing handball
+0	🤾‍♀️	1	woman playing handball
+0	🤹	1	person juggling
+0	🤹‍♂️	1	man juggling
+0	🤹‍♀️	1	woman juggling
+0	🧘	1	person in lotus position
+0	🧘‍♂️	1	man in lotus position
+0	🧘‍♀️	1	woman in lotus position
+0	🛀	1	person taking bath
+0	🛌	1	person in bed
+0	🧑‍🤝‍🧑	1	people holding hands
+0	👭	1	women holding hands
+0	👫	1	woman and man holding hands
+0	👬	1	men holding hands
+0	💏	1	kiss
+0	👩‍❤️‍💋‍👨	1	kiss: woman, man
+0	👨‍❤️‍💋‍👨	1	kiss: man, man
+0	👩‍❤️‍💋‍👩	1	kiss: woman, woman
+0	💑	1	couple with heart
+0	👩‍❤️‍👨	1	couple with heart: woman, man
+0	👨‍❤️‍👨	1	couple with heart: man, man
+0	👩‍❤️‍👩	1	couple with heart: woman, woman
+0	👨‍👩‍👦	0	family: man, woman, boy
+0	👨‍👩‍👧	0	family: man, woman, girl
+0	👨‍👩‍👧‍👦	0	family: man, woman, girl, boy
+0	👨‍👩‍👦‍👦	0	family: man, woman, boy, boy
+0	👨‍👩‍👧‍👧	0	family: man, woman, girl, girl
+0	👨‍👨‍👦	0	family: man, man, boy
+0	👨‍👨‍👧	0	family: man, man, girl
+0	👨‍👨‍👧‍👦	0	family: man, man, girl, boy
+0	👨‍👨‍👦‍👦	0	family: man, man, boy, boy
+0	👨‍👨‍👧‍👧	0	family: man, man, girl, girl
+0	👩‍👩‍👦	0	family: woman, woman, boy
+0	👩‍👩‍👧	0	family: woman, woman, girl
+0	👩‍👩‍👧‍👦	0	family: woman, woman, girl, boy
+0	👩‍👩‍👦‍👦	0	family: woman, woman, boy, boy
+0	👩‍👩‍👧‍👧	0	family: woman, woman, girl, girl
+0	👨‍👦	0	family: man, boy
+0	👨‍👦‍👦	0	family: man, boy, boy
+0	👨‍👧	0	family: man, girl
+0	👨‍👧‍👦	0	family: man, girl, boy
+0	👨‍👧‍👧	0	family: man, girl, girl
+0	👩‍👦	0	family: woman, boy
+0	👩‍👦‍👦	0	family: woman, boy, boy
+0	👩‍👧	0	family: woman, girl
+0	👩‍👧‍👦	0	family: woman, girl, boy
+0	👩‍👧‍👧	0	family: woman, girl, girl
+0	🗣️	0	speaking head
+0	👤	0	bust in silhouette
+0	👥	0	busts in silhouette
+0	🫂	0	people hugging
+0	👪	0	family
+0	🧑‍🧑‍🧒	0	family: adult, adult, child
+0	🧑‍🧑‍🧒‍🧒	0	family: adult, adult, child, child
+0	🧑‍🧒	0	family: adult, child
+0	🧑‍🧒‍🧒	0	family: adult, child, child
+0	👣	0	footprints
+0	🫆	0	fingerprint
+1	🐵	0	monkey face
+1	🐒	0	monkey
+1	🦍	0	gorilla
+1	🦧	0	orangutan
+1	🐶	0	dog face
+1	🐕	0	dog
+1	🦮	0	guide dog
+1	🐕‍🦺	0	service dog
+1	🐩	0	poodle
+1	🐺	0	wolf
+1	🦊	0	fox
+1	🦝	0	raccoon
+1	🐱	0	cat face
+1	🐈	0	cat
+1	🐈‍⬛	0	black cat
+1	🦁	0	lion
+1	🐯	0	tiger face
+1	🐅	0	tiger
+1	🐆	0	leopard
+1	🐴	0	horse face
+1	🫎	0	moose
+1	🫏	0	donkey
+1	🐎	0	horse
+1	🦄	0	unicorn
+1	🦓	0	zebra
+1	🦌	0	deer
+1	🦬	0	bison
+1	🐮	0	cow face
+1	🐂	0	ox
+1	🐃	0	water buffalo
+1	🐄	0	cow
+1	🐷	0	pig face
+1	🐖	0	pig
+1	🐗	0	boar
+1	🐽	0	pig nose
+1	🐏	0	ram
+1	🐑	0	ewe
+1	🐐	0	goat
+1	🐪	0	camel
+1	🐫	0	two-hump camel
+1	🦙	0	llama
+1	🦒	0	giraffe
+1	🐘	0	elephant
+1	🦣	0	mammoth
+1	🦏	0	rhinoceros
+1	🦛	0	hippopotamus
+1	🐭	0	mouse face
+1	🐁	0	mouse
+1	🐀	0	rat
+1	🐹	0	hamster
+1	🐰	0	rabbit face
+1	🐇	0	rabbit
+1	🐿️	0	chipmunk
+1	🦫	0	beaver
+1	🦔	0	hedgehog
+1	🦇	0	bat
+1	🐻	0	bear
+1	🐻‍❄️	0	polar bear
+1	🐨	0	koala
+1	🐼	0	panda
+1	🦥	0	sloth
+1	🦦	0	otter
+1	🦨	0	skunk
+1	🦘	0	kangaroo
+1	🦡	0	badger
+1	🐾	0	paw prints
+1	🦃	0	turkey
+1	🐔	0	chicken
+1	🐓	0	rooster
+1	🐣	0	hatching chick
+1	🐤	0	baby chick
+1	🐥	0	front-facing baby chick
+1	🐦	0	bird
+1	🐧	0	penguin
+1	🕊️	0	dove
+1	🦅	0	eagle
+1	🦆	0	duck
+1	🦢	0	swan
+1	🦉	0	owl
+1	🦤	0	dodo
+1	🪶	0	feather
+1	🦩	0	flamingo
+1	🦚	0	peacock
+1	🦜	0	parrot
+1	🪽	0	wing
+1	🐦‍⬛	0	black bird
+1	🪿	0	goose
+1	🐦‍🔥	0	phoenix
+1	🐸	0	frog
+1	🐊	0	crocodile
+1	🐢	0	turtle
+1	🦎	0	lizard
+1	🐍	0	snake
+1	🐲	0	dragon face
+1	🐉	0	dragon
+1	🦕	0	sauropod
+1	🦖	0	T-Rex
+1	🐳	0	spouting whale
+1	🐋	0	whale
+1	🐬	0	dolphin
+1	🦭	0	seal
+1	🐟	0	fish
+1	🐠	0	tropical fish
+1	🐡	0	blowfish
+1	🦈	0	shark
+1	🐙	0	octopus
+1	🐚	0	spiral shell
+1	🪸	0	coral
+1	🪼	0	jellyfish
+1	🦀	0	crab
+1	🦞	0	lobster
+1	🦐	0	shrimp
+1	🦑	0	squid
+1	🦪	0	oyster
+1	🐌	0	snail
+1	🦋	0	butterfly
+1	🐛	0	bug
+1	🐜	0	ant
+1	🐝	0	honeybee
+1	🪲	0	beetle
+1	🐞	0	lady beetle
+1	🦗	0	cricket
+1	🪳	0	cockroach
+1	🕷️	0	spider
+1	🕸️	0	spider web
+1	🦂	0	scorpion
+1	🦟	0	mosquito
+1	🪰	0	fly
+1	🪱	0	worm
+1	🦠	0	microbe
+1	💐	0	bouquet
+1	🌸	0	cherry blossom
+1	💮	0	white flower
+1	🪷	0	lotus
+1	🏵️	0	rosette
+1	🌹	0	rose
+1	🥀	0	wilted flower
+1	🌺	0	hibiscus
+1	🌻	0	sunflower
+1	🌼	0	blossom
+1	🌷	0	tulip
+1	🪻	0	hyacinth
+1	🌱	0	seedling
+1	🪴	0	potted plant
+1	🌲	0	evergreen tree
+1	🌳	0	deciduous tree
+1	🌴	0	palm tree
+1	🌵	0	cactus
+1	🌾	0	sheaf of rice
+1	🌿	0	herb
+1	☘️	0	shamrock
+1	🍀	0	four leaf clover
+1	🍁	0	maple leaf
+1	🍂	0	fallen leaf
+1	🍃	0	leaf fluttering in wind
+1	🪹	0	empty nest
+1	🪺	0	nest with eggs
+1	🍄	0	mushroom
+1	🪾	0	leafless tree
+2	🍇	0	grapes
+2	🍈	0	melon
+2	🍉	0	watermelon
+2	🍊	0	tangerine
+2	🍋	0	lemon
+2	🍋‍🟩	0	lime
+2	🍌	0	banana
+2	🍍	0	pineapple
+2	🥭	0	mango
+2	🍎	0	red apple
+2	🍏	0	green apple
+2	🍐	0	pear
+2	🍑	0	peach
+2	🍒	0	cherries
+2	🍓	0	strawberry
+2	🫐	0	blueberries
+2	🥝	0	kiwi fruit
+2	🍅	0	tomato
+2	🫒	0	olive
+2	🥥	0	coconut
+2	🥑	0	avocado
+2	🍆	0	eggplant
+2	🥔	0	potato
+2	🥕	0	carrot
+2	🌽	0	ear of corn
+2	🌶️	0	hot pepper
+2	🫑	0	bell pepper
+2	🥒	0	cucumber
+2	🥬	0	leafy green
+2	🥦	0	broccoli
+2	🧄	0	garlic
+2	🧅	0	onion
+2	🥜	0	peanuts
+2	🫘	0	beans
+2	🌰	0	chestnut
+2	🫚	0	ginger root
+2	🫛	0	pea pod
+2	🍄‍🟫	0	brown mushroom
+2	🫜	0	root vegetable
+2	🍞	0	bread
+2	🥐	0	croissant
+2	🥖	0	baguette bread
+2	🫓	0	flatbread
+2	🥨	0	pretzel
+2	🥯	0	bagel
+2	🥞	0	pancakes
+2	🧇	0	waffle
+2	🧀	0	cheese wedge
+2	🍖	0	meat on bone
+2	🍗	0	poultry leg
+2	🥩	0	cut of meat
+2	🥓	0	bacon
+2	🍔	0	hamburger
+2	🍟	0	french fries
+2	🍕	0	pizza
+2	🌭	0	hot dog
+2	🥪	0	sandwich
+2	🌮	0	taco
+2	🌯	0	burrito
+2	🫔	0	tamale
+2	🥙	0	stuffed flatbread
+2	🧆	0	falafel
+2	🥚	0	egg
+2	🍳	0	cooking
+2	🥘	0	shallow pan of food
+2	🍲	0	pot of food
+2	🫕	0	fondue
+2	🥣	0	bowl with spoon
+2	🥗	0	green salad
+2	🍿	0	popcorn
+2	🧈	0	butter
+2	🧂	0	salt
+2	🥫	0	canned food
+2	🍱	0	bento box
+2	🍘	0	rice cracker
+2	🍙	0	rice ball
+2	🍚	0	cooked rice
+2	🍛	0	curry rice
+2	🍜	0	steaming bowl
+2	🍝	0	spaghetti
+2	🍠	0	roasted sweet potato
+2	🍢	0	oden
+2	🍣	0	sushi
+2	🍤	0	fried shrimp
+2	🍥	0	fish cake with swirl
+2	🥮	0	moon cake
+2	🍡	0	dango
+2	🥟	0	dumpling
+2	🥠	0	fortune cookie
+2	🥡	0	takeout box
+2	🍦	0	soft ice cream
+2	🍧	0	shaved ice
+2	🍨	0	ice cream
+2	🍩	0	doughnut
+2	🍪	0	cookie
+2	🎂	0	birthday cake
+2	🍰	0	shortcake
+2	🧁	0	cupcake
+2	🥧	0	pie
+2	🍫	0	chocolate bar
+2	🍬	0	candy
+2	🍭	0	lollipop
+2	🍮	0	custard
+2	🍯	0	honey pot
+2	🍼	0	baby bottle
+2	🥛	0	glass of milk
+2	☕	0	hot beverage
+2	🫖	0	teapot
+2	🍵	0	teacup without handle
+2	🍶	0	sake
+2	🍾	0	bottle with popping cork
+2	🍷	0	wine glass
+2	🍸	0	cocktail glass
+2	🍹	0	tropical drink
+2	🍺	0	beer mug
+2	🍻	0	clinking beer mugs
+2	🥂	0	clinking glasses
+2	🥃	0	tumbler glass
+2	🫗	0	pouring liquid
+2	🥤	0	cup with straw
+2	🧋	0	bubble tea
+2	🧃	0	beverage box
+2	🧉	0	mate
+2	🧊	0	ice
+2	🥢	0	chopsticks
+2	🍽️	0	fork and knife with plate
+2	🍴	0	fork and knife
+2	🥄	0	spoon
+2	🔪	0	kitchen knife
+2	🫙	0	jar
+2	🏺	0	amphora
+3	🌍	0	globe showing Europe-Africa
+3	🌎	0	globe showing Americas
+3	🌏	0	globe showing Asia-Australia
+3	🌐	0	globe with meridians
+3	🗺️	0	world map
+3	🗾	0	map of Japan
+3	🧭	0	compass
+3	🏔️	0	snow-capped mountain
+3	⛰️	0	mountain
+3	🌋	0	volcano
+3	🗻	0	mount fuji
+3	🏕️	0	camping
+3	🏖️	0	beach with umbrella
+3	🏜️	0	desert
+3	🏝️	0	desert island
+3	🏞️	0	national park
+3	🏟️	0	stadium
+3	🏛️	0	classical building
+3	🏗️	0	building construction
+3	🧱	0	brick
+3	🪨	0	rock
+3	🪵	0	wood
+3	🛖	0	hut
+3	🏘️	0	houses
+3	🏚️	0	derelict house
+3	🏠	0	house
+3	🏡	0	house with garden
+3	🏢	0	office building
+3	🏣	0	Japanese post office
+3	🏤	0	post office
+3	🏥	0	hospital
+3	🏦	0	bank
+3	🏨	0	hotel
+3	🏩	0	love hotel
+3	🏪	0	convenience store
+3	🏫	0	school
+3	🏬	0	department store
+3	🏭	0	factory
+3	🏯	0	Japanese castle
+3	🏰	0	castle
+3	💒	0	wedding
+3	🗼	0	Tokyo tower
+3	🗽	0	Statue of Liberty
+3	⛪	0	church
+3	🕌	0	mosque
+3	🛕	0	hindu temple
+3	🕍	0	synagogue
+3	⛩️	0	shinto shrine
+3	🕋	0	kaaba
+3	⛲	0	fountain
+3	⛺	0	tent
+3	🌁	0	foggy
+3	🌃	0	night with stars
+3	🏙️	0	cityscape
+3	🌄	0	sunrise over mountains
+3	🌅	0	sunrise
+3	🌆	0	cityscape at dusk
+3	🌇	0	sunset
+3	🌉	0	bridge at night
+3	♨️	0	hot springs
+3	🎠	0	carousel horse
+3	🛝	0	playground slide
+3	🎡	0	ferris wheel
+3	🎢	0	roller coaster
+3	💈	0	barber pole
+3	🎪	0	circus tent
+3	🚂	0	locomotive
+3	🚃	0	railway car
+3	🚄	0	high-speed train
+3	🚅	0	bullet train
+3	🚆	0	train
+3	🚇	0	metro
+3	🚈	0	light rail
+3	🚉	0	station
+3	🚊	0	tram
+3	🚝	0	monorail
+3	🚞	0	mountain railway
+3	🚋	0	tram car
+3	🚌	0	bus
+3	🚍	0	oncoming bus
+3	🚎	0	trolleybus
+3	🚐	0	minibus
+3	🚑	0	ambulance
+3	🚒	0	fire engine
+3	🚓	0	police car
+3	🚔	0	oncoming police car
+3	🚕	0	taxi
+3	🚖	0	oncoming taxi
+3	🚗	0	automobile
+3	🚘	0	oncoming automobile
+3	🚙	0	sport utility vehicle
+3	🛻	0	pickup truck
+3	🚚	0	delivery truck
+3	🚛	0	articulated lorry
+3	🚜	0	tractor
+3	🏎️	0	racing car
+3	🏍️	0	motorcycle
+3	🛵	0	motor scooter
+3	🦽	0	manual wheelchair
+3	🦼	0	motorized wheelchair
+3	🛺	0	auto rickshaw
+3	🚲	0	bicycle
+3	🛴	0	kick scooter
+3	🛹	0	skateboard
+3	🛼	0	roller skate
+3	🚏	0	bus stop
+3	🛣️	0	motorway
+3	🛤️	0	railway track
+3	🛢️	0	oil drum
+3	⛽	0	fuel pump
+3	🛞	0	wheel
+3	🚨	0	police car light
+3	🚥	0	horizontal traffic light
+3	🚦	0	vertical traffic light
+3	🛑	0	stop sign
+3	🚧	0	construction
+3	⚓	0	anchor
+3	🛟	0	ring buoy
+3	⛵	0	sailboat
+3	🛶	0	canoe
+3	🚤	0	speedboat
+3	🛳️	0	passenger ship
+3	⛴️	0	ferry
+3	🛥️	0	motor boat
+3	🚢	0	ship
+3	✈️	0	airplane
+3	🛩️	0	small airplane
+3	🛫	0	airplane departure
+3	🛬	0	airplane arrival
+3	🪂	0	parachute
+3	💺	0	seat
+3	🚁	0	helicopter
+3	🚟	0	suspension railway
+3	🚠	0	mountain cableway
+3	🚡	0	aerial tramway
+3	🛰️	0	satellite
+3	🚀	0	rocket
+3	🛸	0	flying saucer
+3	🛎️	0	bellhop bell
+3	🧳	0	luggage
+3	⌛	0	hourglass done
+3	⏳	0	hourglass not done
+3	⌚	0	watch
+3	⏰	0	alarm clock
+3	⏱️	0	stopwatch
+3	⏲️	0	timer clock
+3	🕰️	0	mantelpiece clock
+3	🕛	0	twelve o’clock
+3	🕧	0	twelve-thirty
+3	🕐	0	one o’clock
+3	🕜	0	one-thirty
+3	🕑	0	two o’clock
+3	🕝	0	two-thirty
+3	🕒	0	three o’clock
+3	🕞	0	three-thirty
+3	🕓	0	four o’clock
+3	🕟	0	four-thirty
+3	🕔	0	five o’clock
+3	🕠	0	five-thirty
+3	🕕	0	six o’clock
+3	🕡	0	six-thirty
+3	🕖	0	seven o’clock
+3	🕢	0	seven-thirty
+3	🕗	0	eight o’clock
+3	🕣	0	eight-thirty
+3	🕘	0	nine o’clock
+3	🕤	0	nine-thirty
+3	🕙	0	ten o’clock
+3	🕥	0	ten-thirty
+3	🕚	0	eleven o’clock
+3	🕦	0	eleven-thirty
+3	🌑	0	new moon
+3	🌒	0	waxing crescent moon
+3	🌓	0	first quarter moon
+3	🌔	0	waxing gibbous moon
+3	🌕	0	full moon
+3	🌖	0	waning gibbous moon
+3	🌗	0	last quarter moon
+3	🌘	0	waning crescent moon
+3	🌙	0	crescent moon
+3	🌚	0	new moon face
+3	🌛	0	first quarter moon face
+3	🌜	0	last quarter moon face
+3	🌡️	0	thermometer
+3	☀️	0	sun
+3	🌝	0	full moon face
+3	🌞	0	sun with face
+3	🪐	0	ringed planet
+3	⭐	0	star
+3	🌟	0	glowing star
+3	🌠	0	shooting star
+3	🌌	0	milky way
+3	☁️	0	cloud
+3	⛅	0	sun behind cloud
+3	⛈️	0	cloud with lightning and rain
+3	🌤️	0	sun behind small cloud
+3	🌥️	0	sun behind large cloud
+3	🌦️	0	sun behind rain cloud
+3	🌧️	0	cloud with rain
+3	🌨️	0	cloud with snow
+3	🌩️	0	cloud with lightning
+3	🌪️	0	tornado
+3	🌫️	0	fog
+3	🌬️	0	wind face
+3	🌀	0	cyclone
+3	🌈	0	rainbow
+3	🌂	0	closed umbrella
+3	☂️	0	umbrella
+3	☔	0	umbrella with rain drops
+3	⛱️	0	umbrella on ground
+3	⚡	0	high voltage
+3	❄️	0	snowflake
+3	☃️	0	snowman
+3	⛄	0	snowman without snow
+3	☄️	0	comet
+3	🔥	0	fire
+3	💧	0	droplet
+3	🌊	0	water wave
+4	🎃	0	jack-o-lantern
+4	🎄	0	Christmas tree
+4	🎆	0	fireworks
+4	🎇	0	sparkler
+4	🧨	0	firecracker
+4	✨	0	sparkles
+4	🎈	0	balloon
+4	🎉	0	party popper
+4	🎊	0	confetti ball
+4	🎋	0	tanabata tree
+4	🎍	0	pine decoration
+4	🎎	0	Japanese dolls
+4	🎏	0	carp streamer
+4	🎐	0	wind chime
+4	🎑	0	moon viewing ceremony
+4	🧧	0	red envelope
+4	🎀	0	ribbon
+4	🎁	0	wrapped gift
+4	🎗️	0	reminder ribbon
+4	🎟️	0	admission tickets
+4	🎫	0	ticket
+4	🎖️	0	military medal
+4	🏆	0	trophy
+4	🏅	0	sports medal
+4	🥇	0	1st place medal
+4	🥈	0	2nd place medal
+4	🥉	0	3rd place medal
+4	⚽	0	soccer ball
+4	⚾	0	baseball
+4	🥎	0	softball
+4	🏀	0	basketball
+4	🏐	0	volleyball
+4	🏈	0	american football
+4	🏉	0	rugby football
+4	🎾	0	tennis
+4	🥏	0	flying disc
+4	🎳	0	bowling
+4	🏏	0	cricket game
+4	🏑	0	field hockey
+4	🏒	0	ice hockey
+4	🥍	0	lacrosse
+4	🏓	0	ping pong
+4	🏸	0	badminton
+4	🥊	0	boxing glove
+4	🥋	0	martial arts uniform
+4	🥅	0	goal net
+4	⛳	0	flag in hole
+4	⛸️	0	ice skate
+4	🎣	0	fishing pole
+4	🤿	0	diving mask
+4	🎽	0	running shirt
+4	🎿	0	skis
+4	🛷	0	sled
+4	🥌	0	curling stone
+4	🎯	0	bullseye
+4	🪀	0	yo-yo
+4	🪁	0	kite
+4	🔫	0	water pistol
+4	🎱	0	pool 8 ball
+4	🔮	0	crystal ball
+4	🪄	0	magic wand
+4	🎮	0	video game
+4	🕹️	0	joystick
+4	🎰	0	slot machine
+4	🎲	0	game die
+4	🧩	0	puzzle piece
+4	🧸	0	teddy bear
+4	🪅	0	piñata
+4	🪩	0	mirror ball
+4	🪆	0	nesting dolls
+4	♠️	0	spade suit
+4	♥️	0	heart suit
+4	♦️	0	diamond suit
+4	♣️	0	club suit
+4	♟️	0	chess pawn
+4	🃏	0	joker
+4	🀄	0	mahjong red dragon
+4	🎴	0	flower playing cards
+4	🎭	0	performing arts
+4	🖼️	0	framed picture
+4	🎨	0	artist palette
+4	🧵	0	thread
+4	🪡	0	sewing needle
+4	🧶	0	yarn
+4	🪢	0	knot
+5	👓	0	glasses
+5	🕶️	0	sunglasses
+5	🥽	0	goggles
+5	🥼	0	lab coat
+5	🦺	0	safety vest
+5	👔	0	necktie
+5	👕	0	t-shirt
+5	👖	0	jeans
+5	🧣	0	scarf
+5	🧤	0	gloves
+5	🧥	0	coat
+5	🧦	0	socks
+5	👗	0	dress
+5	👘	0	kimono
+5	🥻	0	sari
+5	🩱	0	one-piece swimsuit
+5	🩲	0	briefs
+5	🩳	0	shorts
+5	👙	0	bikini
+5	👚	0	woman’s clothes
+5	🪭	0	folding hand fan
+5	👛	0	purse
+5	👜	0	handbag
+5	👝	0	clutch bag
+5	🛍️	0	shopping bags
+5	🎒	0	backpack
+5	🩴	0	thong sandal
+5	👞	0	man’s shoe
+5	👟	0	running shoe
+5	🥾	0	hiking boot
+5	🥿	0	flat shoe
+5	👠	0	high-heeled shoe
+5	👡	0	woman’s sandal
+5	🩰	0	ballet shoes
+5	👢	0	woman’s boot
+5	🪮	0	hair pick
+5	👑	0	crown
+5	👒	0	woman’s hat
+5	🎩	0	top hat
+5	🎓	0	graduation cap
+5	🧢	0	billed cap
+5	🪖	0	military helmet
+5	⛑️	0	rescue worker’s helmet
+5	📿	0	prayer beads
+5	💄	0	lipstick
+5	💍	0	ring
+5	💎	0	gem stone
+5	🔇	0	muted speaker
+5	🔈	0	speaker low volume
+5	🔉	0	speaker medium volume
+5	🔊	0	speaker high volume
+5	📢	0	loudspeaker
+5	📣	0	megaphone
+5	📯	0	postal horn
+5	🔔	0	bell
+5	🔕	0	bell with slash
+5	🎼	0	musical score
+5	🎵	0	musical note
+5	🎶	0	musical notes
+5	🎙️	0	studio microphone
+5	🎚️	0	level slider
+5	🎛️	0	control knobs
+5	🎤	0	microphone
+5	🎧	0	headphone
+5	📻	0	radio
+5	🎷	0	saxophone
+5	🎺	0	trumpet
+5	🪗	0	accordion
+5	🎸	0	guitar
+5	🎹	0	musical keyboard
+5	🎻	0	violin
+5	🪕	0	banjo
+5	🥁	0	drum
+5	🪘	0	long drum
+5	🪇	0	maracas
+5	🪈	0	flute
+5	🪉	0	harp
+5	📱	0	mobile phone
+5	📲	0	mobile phone with arrow
+5	☎️	0	telephone
+5	📞	0	telephone receiver
+5	📟	0	pager
+5	📠	0	fax machine
+5	🔋	0	battery
+5	🪫	0	low battery
+5	🔌	0	electric plug
+5	💻	0	laptop
+5	🖥️	0	desktop computer
+5	🖨️	0	printer
+5	⌨️	0	keyboard
+5	🖱️	0	computer mouse
+5	🖲️	0	trackball
+5	💽	0	computer disk
+5	💾	0	floppy disk
+5	💿	0	optical disk
+5	📀	0	dvd
+5	🧮	0	abacus
+5	🎥	0	movie camera
+5	🎞️	0	film frames
+5	📽️	0	film projector
+5	🎬	0	clapper board
+5	📺	0	television
+5	📷	0	camera
+5	📸	0	camera with flash
+5	📹	0	video camera
+5	📼	0	videocassette
+5	🔍	0	magnifying glass tilted left
+5	🔎	0	magnifying glass tilted right
+5	🕯️	0	candle
+5	💡	0	light bulb
+5	🔦	0	flashlight
+5	🏮	0	red paper lantern
+5	🪔	0	diya lamp
+5	📔	0	notebook with decorative cover
+5	📕	0	closed book
+5	📖	0	open book
+5	📗	0	green book
+5	📘	0	blue book
+5	📙	0	orange book
+5	📚	0	books
+5	📓	0	notebook
+5	📒	0	ledger
+5	📃	0	page with curl
+5	📜	0	scroll
+5	📄	0	page facing up
+5	📰	0	newspaper
+5	🗞️	0	rolled-up newspaper
+5	📑	0	bookmark tabs
+5	🔖	0	bookmark
+5	🏷️	0	label
+5	🪙	0	coin
+5	💰	0	money bag
+5	💴	0	yen banknote
+5	💵	0	dollar banknote
+5	💶	0	euro banknote
+5	💷	0	pound banknote
+5	💸	0	money with wings
+5	💳	0	credit card
+5	🧾	0	receipt
+5	💹	0	chart increasing with yen
+5	✉️	0	envelope
+5	📧	0	e-mail
+5	📨	0	incoming envelope
+5	📩	0	envelope with arrow
+5	📤	0	outbox tray
+5	📥	0	inbox tray
+5	📦	0	package
+5	📫	0	closed mailbox with raised flag
+5	📪	0	closed mailbox with lowered flag
+5	📬	0	open mailbox with raised flag
+5	📭	0	open mailbox with lowered flag
+5	📮	0	postbox
+5	🗳️	0	ballot box with ballot
+5	✏️	0	pencil
+5	✒️	0	black nib
+5	🖋️	0	fountain pen
+5	🖊️	0	pen
+5	🖌️	0	paintbrush
+5	🖍️	0	crayon
+5	📝	0	memo
+5	💼	0	briefcase
+5	📁	0	file folder
+5	📂	0	open file folder
+5	🗂️	0	card index dividers
+5	📅	0	calendar
+5	📆	0	tear-off calendar
+5	🗒️	0	spiral notepad
+5	🗓️	0	spiral calendar
+5	📇	0	card index
+5	📈	0	chart increasing
+5	📉	0	chart decreasing
+5	📊	0	bar chart
+5	📋	0	clipboard
+5	📌	0	pushpin
+5	📍	0	round pushpin
+5	📎	0	paperclip
+5	🖇️	0	linked paperclips
+5	📏	0	straight ruler
+5	📐	0	triangular ruler
+5	✂️	0	scissors
+5	🗃️	0	card file box
+5	🗄️	0	file cabinet
+5	🗑️	0	wastebasket
+5	🔒	0	locked
+5	🔓	0	unlocked
+5	🔏	0	locked with pen
+5	🔐	0	locked with key
+5	🔑	0	key
+5	🗝️	0	old key
+5	🔨	0	hammer
+5	🪓	0	axe
+5	⛏️	0	pick
+5	⚒️	0	hammer and pick
+5	🛠️	0	hammer and wrench
+5	🗡️	0	dagger
+5	⚔️	0	crossed swords
+5	💣	0	bomb
+5	🪃	0	boomerang
+5	🏹	0	bow and arrow
+5	🛡️	0	shield
+5	🪚	0	carpentry saw
+5	🔧	0	wrench
+5	🪛	0	screwdriver
+5	🔩	0	nut and bolt
+5	⚙️	0	gear
+5	🗜️	0	clamp
+5	⚖️	0	balance scale
+5	🦯	0	white cane
+5	🔗	0	link
+5	⛓️‍💥	0	broken chain
+5	⛓️	0	chains
+5	🪝	0	hook
+5	🧰	0	toolbox
+5	🧲	0	magnet
+5	🪜	0	ladder
+5	🪏	0	shovel
+5	⚗️	0	alembic
+5	🧪	0	test tube
+5	🧫	0	petri dish
+5	🧬	0	dna
+5	🔬	0	microscope
+5	🔭	0	telescope
+5	📡	0	satellite antenna
+5	💉	0	syringe
+5	🩸	0	drop of blood
+5	💊	0	pill
+5	🩹	0	adhesive bandage
+5	🩼	0	crutch
+5	🩺	0	stethoscope
+5	🩻	0	x-ray
+5	🚪	0	door
+5	🛗	0	elevator
+5	🪞	0	mirror
+5	🪟	0	window
+5	🛏️	0	bed
+5	🛋️	0	couch and lamp
+5	🪑	0	chair
+5	🚽	0	toilet
+5	🪠	0	plunger
+5	🚿	0	shower
+5	🛁	0	bathtub
+5	🪤	0	mouse trap
+5	🪒	0	razor
+5	🧴	0	lotion bottle
+5	🧷	0	safety pin
+5	🧹	0	broom
+5	🧺	0	basket
+5	🧻	0	roll of paper
+5	🪣	0	bucket
+5	🧼	0	soap
+5	🫧	0	bubbles
+5	🪥	0	toothbrush
+5	🧽	0	sponge
+5	🧯	0	fire extinguisher
+5	🛒	0	shopping cart
+5	🚬	0	cigarette
+5	⚰️	0	coffin
+5	🪦	0	headstone
+5	⚱️	0	funeral urn
+5	🧿	0	nazar amulet
+5	🪬	0	hamsa
+5	🗿	0	moai
+5	🪧	0	placard
+5	🪪	0	identification card
+6	🏧	0	ATM sign
+6	🚮	0	litter in bin sign
+6	🚰	0	potable water
+6	♿	0	wheelchair symbol
+6	🚹	0	men’s room
+6	🚺	0	women’s room
+6	🚻	0	restroom
+6	🚼	0	baby symbol
+6	🚾	0	water closet
+6	🛂	0	passport control
+6	🛃	0	customs
+6	🛄	0	baggage claim
+6	🛅	0	left luggage
+6	⚠️	0	warning
+6	🚸	0	children crossing
+6	⛔	0	no entry
+6	🚫	0	prohibited
+6	🚳	0	no bicycles
+6	🚭	0	no smoking
+6	🚯	0	no littering
+6	🚱	0	non-potable water
+6	🚷	0	no pedestrians
+6	📵	0	no mobile phones
+6	🔞	0	no one under eighteen
+6	☢️	0	radioactive
+6	☣️	0	biohazard
+6	⬆️	0	up arrow
+6	↗️	0	up-right arrow
+6	➡️	0	right arrow
+6	↘️	0	down-right arrow
+6	⬇️	0	down arrow
+6	↙️	0	down-left arrow
+6	⬅️	0	left arrow
+6	↖️	0	up-left arrow
+6	↕️	0	up-down arrow
+6	↔️	0	left-right arrow
+6	↩️	0	right arrow curving left
+6	↪️	0	left arrow curving right
+6	⤴️	0	right arrow curving up
+6	⤵️	0	right arrow curving down
+6	🔃	0	clockwise vertical arrows
+6	🔄	0	counterclockwise arrows button
+6	🔙	0	BACK arrow
+6	🔚	0	END arrow
+6	🔛	0	ON! arrow
+6	🔜	0	SOON arrow
+6	🔝	0	TOP arrow
+6	🛐	0	place of worship
+6	⚛️	0	atom symbol
+6	🕉️	0	om
+6	✡️	0	star of David
+6	☸️	0	wheel of dharma
+6	☯️	0	yin yang
+6	✝️	0	latin cross
+6	☦️	0	orthodox cross
+6	☪️	0	star and crescent
+6	☮️	0	peace symbol
+6	🕎	0	menorah
+6	🔯	0	dotted six-pointed star
+6	🪯	0	khanda
+6	♈	0	Aries
+6	♉	0	Taurus
+6	♊	0	Gemini
+6	♋	0	Cancer
+6	♌	0	Leo
+6	♍	0	Virgo
+6	♎	0	Libra
+6	♏	0	Scorpio
+6	♐	0	Sagittarius
+6	♑	0	Capricorn
+6	♒	0	Aquarius
+6	♓	0	Pisces
+6	⛎	0	Ophiuchus
+6	🔀	0	shuffle tracks button
+6	🔁	0	repeat button
+6	🔂	0	repeat single button
+6	▶️	0	play button
+6	⏩	0	fast-forward button
+6	⏭️	0	next track button
+6	⏯️	0	play or pause button
+6	◀️	0	reverse button
+6	⏪	0	fast reverse button
+6	⏮️	0	last track button
+6	🔼	0	upwards button
+6	⏫	0	fast up button
+6	🔽	0	downwards button
+6	⏬	0	fast down button
+6	⏸️	0	pause button
+6	⏹️	0	stop button
+6	⏺️	0	record button
+6	⏏️	0	eject button
+6	🎦	0	cinema
+6	🔅	0	dim button
+6	🔆	0	bright button
+6	📶	0	antenna bars
+6	🛜	0	wireless
+6	📳	0	vibration mode
+6	📴	0	mobile phone off
+6	♀️	0	female sign
+6	♂️	0	male sign
+6	⚧️	0	transgender symbol
+6	✖️	0	multiply
+6	➕	0	plus
+6	➖	0	minus
+6	➗	0	divide
+6	🟰	0	heavy equals sign
+6	♾️	0	infinity
+6	‼️	0	double exclamation mark
+6	⁉️	0	exclamation question mark
+6	❓	0	red question mark
+6	❔	0	white question mark
+6	❕	0	white exclamation mark
+6	❗	0	red exclamation mark
+6	〰️	0	wavy dash
+6	💱	0	currency exchange
+6	💲	0	heavy dollar sign
+6	⚕️	0	medical symbol
+6	♻️	0	recycling symbol
+6	⚜️	0	fleur-de-lis
+6	🔱	0	trident emblem
+6	📛	0	name badge
+6	🔰	0	Japanese symbol for beginner
+6	⭕	0	hollow red circle
+6	✅	0	check mark button
+6	☑️	0	check box with check
+6	✔️	0	check mark
+6	❌	0	cross mark
+6	❎	0	cross mark button
+6	➰	0	curly loop
+6	➿	0	double curly loop
+6	〽️	0	part alternation mark
+6	✳️	0	eight-spoked asterisk
+6	✴️	0	eight-pointed star
+6	❇️	0	sparkle
+6	©️	0	copyright
+6	®️	0	registered
+6	™️	0	trade mark
+6	🫟	0	splatter
+6	#️⃣	0	keycap: #
+6	*️⃣	0	keycap: *
+6	0️⃣	0	keycap: 0
+6	1️⃣	0	keycap: 1
+6	2️⃣	0	keycap: 2
+6	3️⃣	0	keycap: 3
+6	4️⃣	0	keycap: 4
+6	5️⃣	0	keycap: 5
+6	6️⃣	0	keycap: 6
+6	7️⃣	0	keycap: 7
+6	8️⃣	0	keycap: 8
+6	9️⃣	0	keycap: 9
+6	🔟	0	keycap: 10
+6	🔠	0	input latin uppercase
+6	🔡	0	input latin lowercase
+6	🔢	0	input numbers
+6	🔣	0	input symbols
+6	🔤	0	input latin letters
+6	🅰️	0	A button (blood type)
+6	🆎	0	AB button (blood type)
+6	🅱️	0	B button (blood type)
+6	🆑	0	CL button
+6	🆒	0	COOL button
+6	🆓	0	FREE button
+6	ℹ️	0	information
+6	🆔	0	ID button
+6	Ⓜ️	0	circled M
+6	🆕	0	NEW button
+6	🆖	0	NG button
+6	🅾️	0	O button (blood type)
+6	🆗	0	OK button
+6	🅿️	0	P button
+6	🆘	0	SOS button
+6	🆙	0	UP! button
+6	🆚	0	VS button
+6	🈁	0	Japanese “here” button
+6	🈂️	0	Japanese “service charge” button
+6	🈷️	0	Japanese “monthly amount” button
+6	🈶	0	Japanese “not free of charge” button
+6	🈯	0	Japanese “reserved” button
+6	🉐	0	Japanese “bargain” button
+6	🈹	0	Japanese “discount” button
+6	🈚	0	Japanese “free of charge” button
+6	🈲	0	Japanese “prohibited” button
+6	🉑	0	Japanese “acceptable” button
+6	🈸	0	Japanese “application” button
+6	🈴	0	Japanese “passing grade” button
+6	🈳	0	Japanese “vacancy” button
+6	㊗️	0	Japanese “congratulations” button
+6	㊙️	0	Japanese “secret” button
+6	🈺	0	Japanese “open for business” button
+6	🈵	0	Japanese “no vacancy” button
+6	🔴	0	red circle
+6	🟠	0	orange circle
+6	🟡	0	yellow circle
+6	🟢	0	green circle
+6	🔵	0	blue circle
+6	🟣	0	purple circle
+6	🟤	0	brown circle
+6	⚫	0	black circle
+6	⚪	0	white circle
+6	🟥	0	red square
+6	🟧	0	orange square
+6	🟨	0	yellow square
+6	🟩	0	green square
+6	🟦	0	blue square
+6	🟪	0	purple square
+6	🟫	0	brown square
+6	⬛	0	black large square
+6	⬜	0	white large square
+6	◼️	0	black medium square
+6	◻️	0	white medium square
+6	◾	0	black medium-small square
+6	◽	0	white medium-small square
+6	▪️	0	black small square
+6	▫️	0	white small square
+6	🔶	0	large orange diamond
+6	🔷	0	large blue diamond
+6	🔸	0	small orange diamond
+6	🔹	0	small blue diamond
+6	🔺	0	red triangle pointed up
+6	🔻	0	red triangle pointed down
+6	💠	0	diamond with a dot
+6	🔘	0	radio button
+6	🔳	0	white square button
+6	🔲	0	black square button
+7	🏁	0	chequered flag
+7	🚩	0	triangular flag
+7	🎌	0	crossed flags
+7	🏴	0	black flag
+7	🏳️	0	white flag
+7	🏳️‍🌈	0	rainbow flag
+7	🏳️‍⚧️	0	transgender flag
+7	🏴‍☠️	0	pirate flag
+7	🇦🇨	0	flag: Ascension Island
+7	🇦🇩	0	flag: Andorra
+7	🇦🇪	0	flag: United Arab Emirates
+7	🇦🇫	0	flag: Afghanistan
+7	🇦🇬	0	flag: Antigua & Barbuda
+7	🇦🇮	0	flag: Anguilla
+7	🇦🇱	0	flag: Albania
+7	🇦🇲	0	flag: Armenia
+7	🇦🇴	0	flag: Angola
+7	🇦🇶	0	flag: Antarctica
+7	🇦🇷	0	flag: Argentina
+7	🇦🇸	0	flag: American Samoa
+7	🇦🇹	0	flag: Austria
+7	🇦🇺	0	flag: Australia
+7	🇦🇼	0	flag: Aruba
+7	🇦🇽	0	flag: Åland Islands
+7	🇦🇿	0	flag: Azerbaijan
+7	🇧🇦	0	flag: Bosnia & Herzegovina
+7	🇧🇧	0	flag: Barbados
+7	🇧🇩	0	flag: Bangladesh
+7	🇧🇪	0	flag: Belgium
+7	🇧🇫	0	flag: Burkina Faso
+7	🇧🇬	0	flag: Bulgaria
+7	🇧🇭	0	flag: Bahrain
+7	🇧🇮	0	flag: Burundi
+7	🇧🇯	0	flag: Benin
+7	🇧🇱	0	flag: St. Barthélemy
+7	🇧🇲	0	flag: Bermuda
+7	🇧🇳	0	flag: Brunei
+7	🇧🇴	0	flag: Bolivia
+7	🇧🇶	0	flag: Caribbean Netherlands
+7	🇧🇷	0	flag: Brazil
+7	🇧🇸	0	flag: Bahamas
+7	🇧🇹	0	flag: Bhutan
+7	🇧🇻	0	flag: Bouvet Island
+7	🇧🇼	0	flag: Botswana
+7	🇧🇾	0	flag: Belarus
+7	🇧🇿	0	flag: Belize
+7	🇨🇦	0	flag: Canada
+7	🇨🇨	0	flag: Cocos (Keeling) Islands
+7	🇨🇩	0	flag: Congo - Kinshasa
+7	🇨🇫	0	flag: Central African Republic
+7	🇨🇬	0	flag: Congo - Brazzaville
+7	🇨🇭	0	flag: Switzerland
+7	🇨🇮	0	flag: Côte d’Ivoire
+7	🇨🇰	0	flag: Cook Islands
+7	🇨🇱	0	flag: Chile
+7	🇨🇲	0	flag: Cameroon
+7	🇨🇳	0	flag: China
+7	🇨🇴	0	flag: Colombia
+7	🇨🇵	0	flag: Clipperton Island
+7	🇨🇶	0	flag: Sark
+7	🇨🇷	0	flag: Costa Rica
+7	🇨🇺	0	flag: Cuba
+7	🇨🇻	0	flag: Cape Verde
+7	🇨🇼	0	flag: Curaçao
+7	🇨🇽	0	flag: Christmas Island
+7	🇨🇾	0	flag: Cyprus
+7	🇨🇿	0	flag: Czechia
+7	🇩🇪	0	flag: Germany
+7	🇩🇬	0	flag: Diego Garcia
+7	🇩🇯	0	flag: Djibouti
+7	🇩🇰	0	flag: Denmark
+7	🇩🇲	0	flag: Dominica
+7	🇩🇴	0	flag: Dominican Republic
+7	🇩🇿	0	flag: Algeria
+7	🇪🇦	0	flag: Ceuta & Melilla
+7	🇪🇨	0	flag: Ecuador
+7	🇪🇪	0	flag: Estonia
+7	🇪🇬	0	flag: Egypt
+7	🇪🇭	0	flag: Western Sahara
+7	🇪🇷	0	flag: Eritrea
+7	🇪🇸	0	flag: Spain
+7	🇪🇹	0	flag: Ethiopia
+7	🇪🇺	0	flag: European Union
+7	🇫🇮	0	flag: Finland
+7	🇫🇯	0	flag: Fiji
+7	🇫🇰	0	flag: Falkland Islands
+7	🇫🇲	0	flag: Micronesia
+7	🇫🇴	0	flag: Faroe Islands
+7	🇫🇷	0	flag: France
+7	🇬🇦	0	flag: Gabon
+7	🇬🇧	0	flag: United Kingdom
+7	🇬🇩	0	flag: Grenada
+7	🇬🇪	0	flag: Georgia
+7	🇬🇫	0	flag: French Guiana
+7	🇬🇬	0	flag: Guernsey
+7	🇬🇭	0	flag: Ghana
+7	🇬🇮	0	flag: Gibraltar
+7	🇬🇱	0	flag: Greenland
+7	🇬🇲	0	flag: Gambia
+7	🇬🇳	0	flag: Guinea
+7	🇬🇵	0	flag: Guadeloupe
+7	🇬🇶	0	flag: Equatorial Guinea
+7	🇬🇷	0	flag: Greece
+7	🇬🇸	0	flag: South Georgia & South Sandwich Islands
+7	🇬🇹	0	flag: Guatemala
+7	🇬🇺	0	flag: Guam
+7	🇬🇼	0	flag: Guinea-Bissau
+7	🇬🇾	0	flag: Guyana
+7	🇭🇰	0	flag: Hong Kong SAR China
+7	🇭🇲	0	flag: Heard Island & McDonald Islands
+7	🇭🇳	0	flag: Honduras
+7	🇭🇷	0	flag: Croatia
+7	🇭🇹	0	flag: Haiti
+7	🇭🇺	0	flag: Hungary
+7	🇮🇨	0	flag: Canary Islands
+7	🇮🇩	0	flag: Indonesia
+7	🇮🇪	0	flag: Ireland
+7	🇮🇱	0	flag: Israel
+7	🇮🇲	0	flag: Isle of Man
+7	🇮🇳	0	flag: India
+7	🇮🇴	0	flag: British Indian Ocean Territory
+7	🇮🇶	0	flag: Iraq
+7	🇮🇷	0	flag: Iran
+7	🇮🇸	0	flag: Iceland
+7	🇮🇹	0	flag: Italy
+7	🇯🇪	0	flag: Jersey
+7	🇯🇲	0	flag: Jamaica
+7	🇯🇴	0	flag: Jordan
+7	🇯🇵	0	flag: Japan
+7	🇰🇪	0	flag: Kenya
+7	🇰🇬	0	flag: Kyrgyzstan
+7	🇰🇭	0	flag: Cambodia
+7	🇰🇮	0	flag: Kiribati
+7	🇰🇲	0	flag: Comoros
+7	🇰🇳	0	flag: St. Kitts & Nevis
+7	🇰🇵	0	flag: North Korea
+7	🇰🇷	0	flag: South Korea
+7	🇰🇼	0	flag: Kuwait
+7	🇰🇾	0	flag: Cayman Islands
+7	🇰🇿	0	flag: Kazakhstan
+7	🇱🇦	0	flag: Laos
+7	🇱🇧	0	flag: Lebanon
+7	🇱🇨	0	flag: St. Lucia
+7	🇱🇮	0	flag: Liechtenstein
+7	🇱🇰	0	flag: Sri Lanka
+7	🇱🇷	0	flag: Liberia
+7	🇱🇸	0	flag: Lesotho
+7	🇱🇹	0	flag: Lithuania
+7	🇱🇺	0	flag: Luxembourg
+7	🇱🇻	0	flag: Latvia
+7	🇱🇾	0	flag: Libya
+7	🇲🇦	0	flag: Morocco
+7	🇲🇨	0	flag: Monaco
+7	🇲🇩	0	flag: Moldova
+7	🇲🇪	0	flag: Montenegro
+7	🇲🇫	0	flag: St. Martin
+7	🇲🇬	0	flag: Madagascar
+7	🇲🇭	0	flag: Marshall Islands
+7	🇲🇰	0	flag: North Macedonia
+7	🇲🇱	0	flag: Mali
+7	🇲🇲	0	flag: Myanmar (Burma)
+7	🇲🇳	0	flag: Mongolia
+7	🇲🇴	0	flag: Macao SAR China
+7	🇲🇵	0	flag: Northern Mariana Islands
+7	🇲🇶	0	flag: Martinique
+7	🇲🇷	0	flag: Mauritania
+7	🇲🇸	0	flag: Montserrat
+7	🇲🇹	0	flag: Malta
+7	🇲🇺	0	flag: Mauritius
+7	🇲🇻	0	flag: Maldives
+7	🇲🇼	0	flag: Malawi
+7	🇲🇽	0	flag: Mexico
+7	🇲🇾	0	flag: Malaysia
+7	🇲🇿	0	flag: Mozambique
+7	🇳🇦	0	flag: Namibia
+7	🇳🇨	0	flag: New Caledonia
+7	🇳🇪	0	flag: Niger
+7	🇳🇫	0	flag: Norfolk Island
+7	🇳🇬	0	flag: Nigeria
+7	🇳🇮	0	flag: Nicaragua
+7	🇳🇱	0	flag: Netherlands
+7	🇳🇴	0	flag: Norway
+7	🇳🇵	0	flag: Nepal
+7	🇳🇷	0	flag: Nauru
+7	🇳🇺	0	flag: Niue
+7	🇳🇿	0	flag: New Zealand
+7	🇴🇲	0	flag: Oman
+7	🇵🇦	0	flag: Panama
+7	🇵🇪	0	flag: Peru
+7	🇵🇫	0	flag: French Polynesia
+7	🇵🇬	0	flag: Papua New Guinea
+7	🇵🇭	0	flag: Philippines
+7	🇵🇰	0	flag: Pakistan
+7	🇵🇱	0	flag: Poland
+7	🇵🇲	0	flag: St. Pierre & Miquelon
+7	🇵🇳	0	flag: Pitcairn Islands
+7	🇵🇷	0	flag: Puerto Rico
+7	🇵🇸	0	flag: Palestinian Territories
+7	🇵🇹	0	flag: Portugal
+7	🇵🇼	0	flag: Palau
+7	🇵🇾	0	flag: Paraguay
+7	🇶🇦	0	flag: Qatar
+7	🇷🇪	0	flag: Réunion
+7	🇷🇴	0	flag: Romania
+7	🇷🇸	0	flag: Serbia
+7	🇷🇺	0	flag: Russia
+7	🇷🇼	0	flag: Rwanda
+7	🇸🇦	0	flag: Saudi Arabia
+7	🇸🇧	0	flag: Solomon Islands
+7	🇸🇨	0	flag: Seychelles
+7	🇸🇩	0	flag: Sudan
+7	🇸🇪	0	flag: Sweden
+7	🇸🇬	0	flag: Singapore
+7	🇸🇭	0	flag: St. Helena, Ascension & Tristan da Cunha
+7	🇸🇮	0	flag: Slovenia
+7	🇸🇯	0	flag: Svalbard & Jan Mayen
+7	🇸🇰	0	flag: Slovakia
+7	🇸🇱	0	flag: Sierra Leone
+7	🇸🇲	0	flag: San Marino
+7	🇸🇳	0	flag: Senegal
+7	🇸🇴	0	flag: Somalia
+7	🇸🇷	0	flag: Suriname
+7	🇸🇸	0	flag: South Sudan
+7	🇸🇹	0	flag: São Tomé & Príncipe
+7	🇸🇻	0	flag: El Salvador
+7	🇸🇽	0	flag: Sint Maarten
+7	🇸🇾	0	flag: Syria
+7	🇸🇿	0	flag: Eswatini
+7	🇹🇦	0	flag: Tristan da Cunha
+7	🇹🇨	0	flag: Turks & Caicos Islands
+7	🇹🇩	0	flag: Chad
+7	🇹🇫	0	flag: French Southern and Antarctic Lands
+7	🇹🇬	0	flag: Togo
+7	🇹🇭	0	flag: Thailand
+7	🇹🇯	0	flag: Tajikistan
+7	🇹🇰	0	flag: Tokelau
+7	🇹🇱	0	flag: Timor-Leste
+7	🇹🇲	0	flag: Turkmenistan
+7	🇹🇳	0	flag: Tunisia
+7	🇹🇴	0	flag: Tonga
+7	🇹🇷	0	flag: Türkiye
+7	🇹🇹	0	flag: Trinidad & Tobago
+7	🇹🇻	0	flag: Tuvalu
+7	🇹🇼	0	flag: Taiwan
+7	🇹🇿	0	flag: Tanzania
+7	🇺🇦	0	flag: Ukraine
+7	🇺🇬	0	flag: Uganda
+7	🇺🇲	0	flag: U.S. Outlying Islands
+7	🇺🇳	0	flag: United Nations
+7	🇺🇸	0	flag: United States
+7	🇺🇾	0	flag: Uruguay
+7	🇺🇿	0	flag: Uzbekistan
+7	🇻🇦	0	flag: Vatican City
+7	🇻🇨	0	flag: St. Vincent & Grenadines
+7	🇻🇪	0	flag: Venezuela
+7	🇻🇬	0	flag: British Virgin Islands
+7	🇻🇮	0	flag: U.S. Virgin Islands
+7	🇻🇳	0	flag: Vietnam
+7	🇻🇺	0	flag: Vanuatu
+7	🇼🇫	0	flag: Wallis & Futuna
+7	🇼🇸	0	flag: Samoa
+7	🇽🇰	0	flag: Kosovo
+7	🇾🇪	0	flag: Yemen
+7	🇾🇹	0	flag: Mayotte
+7	🇿🇦	0	flag: South Africa
+7	🇿🇲	0	flag: Zambia
+7	🇿🇼	0	flag: Zimbabwe
+7	🏴󠁧󠁢󠁥󠁮󠁧󠁿	0	flag: England
+7	🏴󠁧󠁢󠁳󠁣󠁴󠁿	0	flag: Scotland
+7	🏴󠁧󠁢󠁷󠁬󠁳󠁿	0	flag: Wales

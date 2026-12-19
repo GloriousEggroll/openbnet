@@ -1,0 +1,9 @@
+[package]
+name = "xkbcommon-sys"
+description = "The two type names wpe-platform-sys needs, in place of the generated bindings"
+version = "1.4.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false

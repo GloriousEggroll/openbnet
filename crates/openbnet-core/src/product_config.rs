@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Product configs: the per-build JSON document that tells a launcher how a
+//! product is laid out on disk and how its binaries are started.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::{Error, Result};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductConfig {
+    pub product: String,
+    pub supported_locales: Vec<String>,
+    /// Sub-folder of the installation this product lives in when several
+    /// products share one installation (e.g. `_retail_`).
+    pub shared_subfolder: Option<PathBuf>,
+    /// Default installation folder name, when the config names one.
+    pub install_dir_name: Option<String>,
+    /// Where the game's storage is, such as `Data`.
+    pub data_dir: PathBuf,
+    /// The game has no storage: all its files are plain files.
+    pub containerless: bool,
+    /// Tags of the files a 64-bit Windows computer needs.
+    pub tags: Vec<String>,
+    /// Tags of optional parts that are installed unless the user declines.
+    pub optional_tags: Vec<String>,
+    /// What the publisher says the game needs, in bytes.
+    pub required_space: Option<u64>,
+    /// Windows binaries by role (`game`, `editor`, ...).
+    pub binaries: BTreeMap<String, Binary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binary {
+    /// Path relative to the product folder; 64-bit build when both exist.
+    pub relative_path: PathBuf,
+    pub launch_arguments: Vec<String>,
+}
+
+impl ProductConfig {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let root: Value = serde_json::from_slice(bytes)?;
+        let all = &root["all"]["config"];
+        let win = &root["platform"]["win"]["config"];
+
+        let product = all["product"]
+            .as_str()
+            .ok_or_else(|| Error::format("product config", "missing all.config.product"))?
+            .to_owned();
+
+        let supported_locales = strings(&all["supported_locales"]);
+
+        let shared_subfolder = all["shared_container_default_subfolder"]
+            .as_str()
+            .filter(|folder| !folder.is_empty())
+            .map(safe_relative)
+            .transpose()?;
+
+        let install_dir_name = win["form"]["game_dir"]["dirname"]
+            .as_str()
+            .or_else(|| all["form"]["game_dir"]["dirname"].as_str())
+            .filter(|name| is_folder_name(name))
+            .map(str::to_owned);
+
+        let data_dir = match all["data_dir"].as_str().filter(|dir| !dir.is_empty()) {
+            Some(dir) => safe_relative(dir)?,
+            None => PathBuf::from("Data"),
+        };
+        let method = all["update_method"].as_str().unwrap_or_default();
+        let containerless = method.split_whitespace().any(|word| word == "containerless");
+        let mut tags = strings(&win["tags"]);
+        tags.extend(strings(&win["tags_64bit"]));
+        let packages = &all["opaque_complex_data"]["tags_config_uri"]["install_packages"];
+        let optional_tags = packages
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|package| package["default_checked"] == true)
+            .flat_map(|package| strings(&package["tags"]))
+            .collect();
+        // Some documents have it as a floating-point number.
+        let space = &win["form"]["game_dir"]["required_space"];
+        let required_space = space.as_u64().or_else(|| space.as_f64().map(|size| size as u64));
+
+        let mut binaries = BTreeMap::new();
+        if let Some(entries) = win["binaries"].as_object() {
+            for (role, entry) in entries {
+                let path = entry["relative_path_64"]
+                    .as_str()
+                    .or_else(|| entry["relative_path"].as_str());
+                let Some(path) = path else { continue };
+                binaries.insert(
+                    role.clone(),
+                    Binary {
+                        relative_path: safe_relative(path)?,
+                        launch_arguments: strings(&entry["launch_arguments"]),
+                    },
+                );
+            }
+        }
+
+        Ok(ProductConfig {
+            product,
+            supported_locales,
+            shared_subfolder,
+            install_dir_name,
+            data_dir,
+            containerless,
+            tags,
+            optional_tags,
+            required_space,
+            binaries,
+        })
+    }
+
+    /// The binary the Play button starts.
+    pub fn game(&self) -> Option<&Binary> {
+        self.binaries.get("game")
+    }
+
+    /// Path of `binary` relative to the installation root.
+    pub fn path_in_install(&self, binary: &Binary) -> PathBuf {
+        match &self.shared_subfolder {
+            Some(folder) => folder.join(&binary.relative_path),
+            None => binary.relative_path.clone(),
+        }
+    }
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether `name` is a single folder, not a path that leads elsewhere.
+fn is_folder_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\\', ':', '\0'])
+}
+
+/// Converts a path from remote data into a relative path that cannot leave
+/// the directory it is joined to. Accepts either slash direction.
+fn safe_relative(raw: &str) -> Result<PathBuf> {
+    let unsafe_path = || Error::UnsafePath(raw.to_owned());
+    if raw.starts_with('/') || raw.starts_with('\\') {
+        return Err(unsafe_path());
+    }
+    let mut path = PathBuf::new();
+    for component in raw.split(['/', '\\']) {
+        match component {
+            "" | "." => continue,
+            ".." => return Err(unsafe_path()),
+            name if name.contains(':') || name.contains('\0') => return Err(unsafe_path()),
+            name => path.push(name),
+        }
+    }
+    if path.as_os_str().is_empty() {
+        return Err(unsafe_path());
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(binaries: &str, extra_all: &str) -> Vec<u8> {
+        format!(
+            r#"{{
+              "all": {{ "config": {{ "product": "demo", "supported_locales": ["enUS", "deDE"] {extra_all} }} }},
+              "platform": {{ "win": {{ "config": {{
+                "binaries": {binaries},
+                "form": {{ "game_dir": {{ "dirname": "Demo Game" }} }}
+              }} }} }}
+            }}"#
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn reads_what_an_install_needs() {
+        let plain = ProductConfig::parse(&config("{}", "")).unwrap();
+        assert_eq!(plain.data_dir, PathBuf::from("Data"));
+        assert!(!plain.containerless && plain.tags.is_empty() && plain.optional_tags.is_empty());
+        assert_eq!(plain.required_space, None);
+
+        let bytes = serde_json::json!({
+            "all": {"config": {
+                "product": "demo", "data_dir": "Demo\\Files", "update_method": "containerless ngdp",
+                "form": {"game_dir": {"dirname": "Demo Game"}},
+                "opaque_complex_data": {"tags_config_uri": {"install_packages": [
+                    {"default_checked": true, "tags": ["HighRes"]},
+                    {"default_checked": false, "tags": ["Extra"]},
+                ]}},
+            }},
+            "platform": {"win": {"config": {
+                "tags": ["Windows"], "tags_64bit": ["x86_64"],
+                "form": {"game_dir": {"required_space": 1.5e9}},
+            }}},
+        });
+        let full = ProductConfig::parse(bytes.to_string().as_bytes()).unwrap();
+        assert_eq!(full.data_dir, PathBuf::from("Demo/Files"));
+        assert!(full.containerless);
+        assert_eq!(full.tags, ["Windows", "x86_64"]);
+        assert_eq!(full.optional_tags, ["HighRes"]);
+        assert_eq!(full.required_space, Some(1_500_000_000));
+        assert_eq!(full.install_dir_name.as_deref(), Some("Demo Game"));
+
+        for wrong in ["..", "../x", "a\\b", "C:"] {
+            let document = serde_json::json!({"all": {"config": {
+                "product": "demo", "form": {"game_dir": {"dirname": wrong}},
+            }}});
+            let config = ProductConfig::parse(document.to_string().as_bytes()).unwrap();
+            assert_eq!(config.install_dir_name, None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn reads_game_binary_and_arguments() {
+        let bytes = config(
+            r#"{ "game": { "launch_arguments": ["-launch"], "relative_path": "x86_64/Demo Game.exe" },
+                 "editor": { "relative_path": "x86_64/Editor.exe" } }"#,
+            "",
+        );
+        let config = ProductConfig::parse(&bytes).unwrap();
+        assert_eq!(config.product, "demo");
+        assert_eq!(config.supported_locales, ["enUS", "deDE"]);
+        assert_eq!(config.install_dir_name.as_deref(), Some("Demo Game"));
+
+        let game = config.game().unwrap();
+        assert_eq!(game.relative_path, PathBuf::from("x86_64/Demo Game.exe"));
+        assert_eq!(game.launch_arguments, ["-launch"]);
+        assert_eq!(config.path_in_install(game), PathBuf::from("x86_64/Demo Game.exe"));
+        assert!(config.binaries["editor"].launch_arguments.is_empty());
+    }
+
+    #[test]
+    fn prefers_the_64_bit_binary() {
+        let bytes = config(
+            r#"{ "game": { "relative_path": "Demo.exe", "relative_path_64": "x64/Demo64.exe" } }"#,
+            "",
+        );
+        let config = ProductConfig::parse(&bytes).unwrap();
+        assert_eq!(config.game().unwrap().relative_path, PathBuf::from("x64/Demo64.exe"));
+    }
+
+    #[test]
+    fn shared_subfolder_is_part_of_the_install_path() {
+        let bytes = config(
+            r#"{ "game": { "relative_path": "Demo.exe" } }"#,
+            r#", "shared_container_default_subfolder": "_retail_""#,
+        );
+        let config = ProductConfig::parse(&bytes).unwrap();
+        let game = config.game().unwrap();
+        assert_eq!(config.path_in_install(game), PathBuf::from("_retail_/Demo.exe"));
+    }
+
+    #[test]
+    fn normalises_backslashes() {
+        assert_eq!(safe_relative(r"Support64\Demo.exe").unwrap(), PathBuf::from("Support64/Demo.exe"));
+        assert_eq!(safe_relative("./a//b").unwrap(), PathBuf::from("a/b"));
+    }
+
+    #[test]
+    fn rejects_paths_that_escape_the_installation() {
+        for bad in ["../evil.exe", "a/../../evil.exe", "/usr/bin/sh", r"\\host\share\x.exe", "C:/x.exe", "", "./"] {
+            assert!(safe_relative(bad).is_err(), "{bad:?} was accepted");
+        }
+        let bytes = config(r#"{ "game": { "relative_path": "../../bin/sh" } }"#, "");
+        assert!(matches!(ProductConfig::parse(&bytes), Err(Error::UnsafePath(_))));
+    }
+
+    #[test]
+    fn config_without_windows_binaries_has_no_game() {
+        let bytes = br#"{ "all": { "config": { "product": "demo" } } }"#;
+        let config = ProductConfig::parse(bytes).unwrap();
+        assert!(config.game().is_none());
+        assert!(ProductConfig::parse(b"{}").is_err());
+    }
+}

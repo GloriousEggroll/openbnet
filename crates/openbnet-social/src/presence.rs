@@ -1,0 +1,857 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Status: whether friends are online, away, busy or offline, what they
+//! play, and the status the account shows them.
+//!
+//! The login server keeps it as fields of accounts and of game accounts,
+//! each known by a key: a program (`BN` for Battle.net's own), a group (1
+//! for an account's fields, 2 for a game account's) and a field number.
+//! The client subscribes to the accounts of its friends; the server answers
+//! with their fields, then tells of every change, through
+//! [`LISTENER`]. A friend is online while the server lists game accounts
+//! of theirs as online: the launcher (`App`), the mobile app (`BSAp`) or a
+//! game. Their fields say whether each one is away; the client subscribes
+//! to those too, as they come online.
+//!
+//! The service is the first version of Blizzard's presence service, which
+//! answers a client signed in as the launcher. The second version, the one
+//! the official client uses, refuses such a client: it wants a session,
+//! which openbnet does not make. What each field means was read from what
+//! the server sends: see the constants in [`key`].
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use crate::Error;
+use crate::proto::{self, EntityId, Writer};
+use crate::rpc::{Rpc, ServerCall};
+
+/// `bnet.protocol.presence.PresenceService`.
+pub const SERVICE: u32 = proto::service("bnet.protocol.presence.PresenceService");
+/// `bnet.protocol.presence.v1.PresenceListener`: where the server sends
+/// fields.
+pub const LISTENER: u32 = proto::service("bnet.protocol.presence.v1.PresenceListener");
+
+/// Methods of [`SERVICE`].
+pub mod method {
+    pub const UPDATE: u32 = 3;
+    pub const QUERY: u32 = 4;
+    pub const BATCH_SUBSCRIBE: u32 = 8;
+    pub const BATCH_UNSUBSCRIBE: u32 = 9;
+}
+
+/// Methods of [`LISTENER`].
+pub mod listener {
+    /// The fields of what was just subscribed to, all of them.
+    pub const ON_SUBSCRIBE: u32 = 1;
+    /// Fields that changed.
+    pub const ON_STATE_CHANGED: u32 = 2;
+}
+
+/// The keys of the fields used here, as read from what the server sends.
+pub mod key {
+    /// The program of Battle.net's own fields: `BN`.
+    pub const BATTLE_NET: u32 = 0x424e;
+    /// The group of an account's fields.
+    pub const ACCOUNT: u32 = 1;
+    /// The group of a game account's fields.
+    pub const GAME_ACCOUNT: u32 = 2;
+
+    /// An account's game accounts that are online, one field each (told
+    /// apart by their unique id): the game account's entity id.
+    pub const ONLINE_GAME_ACCOUNT: u32 = 3;
+    /// When the account was last online, in microseconds.
+    pub const LAST_ONLINE: u32 = 6;
+    /// Whether the account is set away, and since when, in microseconds.
+    pub const AWAY: u32 = 7;
+    pub const AWAY_SINCE: u32 = 8;
+    /// Whether the account is set busy.
+    pub const BUSY: u32 = 11;
+    /// Whether the account appears offline; only its own client sees it.
+    pub const APPEAR_OFFLINE: u32 = 12;
+    /// The account's avatar: its number in the public avatar manifest.
+    /// Seen on the live server: every account that has field 13 holds an
+    /// avatar's number there. `OPENBNET_PRESENCE_FIELDS` still lists the
+    /// candidates, should it ever change.
+    pub const AVATAR: Option<u32> = Some(13);
+
+    /// Whether a game account is online.
+    pub const GAME_ONLINE: u32 = 1;
+    /// A game account's program, as text: `WoW`, `App`, `BSAp`.
+    pub const GAME_PROGRAM: u32 = 3;
+    /// What a game account is doing, as a key to a text of its program.
+    pub const GAME_RICH_PRESENCE: u32 = 8;
+    /// Whether a game account is away (idle), and since when.
+    pub const GAME_AWAY: u32 = 10;
+    pub const GAME_AWAY_SINCE: u32 = 11;
+}
+
+/// The kind of entity of the first number of an account's entity id, and
+/// of a game account's.
+const ACCOUNT_KIND: u64 = 0x01;
+const GAME_ACCOUNT_KIND: u64 = 0x02;
+
+/// The programs that are not games.
+pub const LAUNCHER: u32 = fourcc(b"App");
+pub const MOBILE_APP: u32 = fourcc(b"BSAp");
+
+/// The numbers of the avatars in the public manifest when this was written:
+/// a field whose numbers all lie in here is likely the avatar.
+pub const AVATAR_NUMBERS: std::ops::RangeInclusive<u64> = 1..=662;
+/// The avatar that stands for none chosen.
+const DEFAULT_AVATAR: u64 = 1;
+
+/// How many entities one subscription asks for.
+const BATCH: usize = 100;
+/// Which of the client's objects the server's calls are for. The client
+/// has one.
+const OBJECT_ID: u64 = 1;
+
+const fn fourcc(code: &[u8]) -> u32 {
+    let mut value = 0u32;
+    let mut index = 0;
+    while index < code.len() {
+        value = value << 8 | code[index] as u32;
+        index += 1;
+    }
+    value
+}
+
+/// A program number as its code, such as `WoW`.
+pub fn program_code(program: u32) -> String {
+    let bytes = program.to_be_bytes();
+    bytes.iter().filter(|byte| **byte != 0).map(|byte| *byte as char).collect()
+}
+
+/// A friend's status, as the official client shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Online,
+    /// Since this moment, in seconds since the Unix epoch.
+    Away(Option<u64>),
+    Busy,
+    /// Last seen at this moment.
+    Offline(Option<u64>),
+}
+
+/// The status the account shows its friends, chosen in the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnStatus {
+    Online,
+    Away,
+    Busy,
+    AppearOffline,
+}
+
+/// What a game account is doing: a text of its program, which the program's
+/// own data says. Not read here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RichPresence {
+    pub program: u32,
+    pub stream: u32,
+    pub id: u32,
+}
+
+/// A game a friend plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Game {
+    /// The program, such as `WoW`: see [`program_code`], and
+    /// `openbnet_account::title_for_title_id` for its name.
+    pub program: u32,
+    pub rich_presence: Option<RichPresence>,
+}
+
+/// A friend's presence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FriendPresence {
+    pub status: Status,
+    /// The games they play; neither the launcher nor the mobile app.
+    pub games: Vec<Game>,
+    /// Online on the mobile app only: "Mobile" in the official client.
+    pub mobile: bool,
+}
+
+impl FriendPresence {
+    const OFFLINE: FriendPresence =
+        FriendPresence { status: Status::Offline(None), games: Vec::new(), mobile: false };
+}
+
+/// An account's fields.
+#[derive(Debug, Default, Clone)]
+struct AccountFields {
+    /// By the unique id of their field.
+    online: BTreeMap<u64, EntityId>,
+    last_online: Option<u64>,
+    away: bool,
+    away_since: Option<u64>,
+    busy: bool,
+    /// The fields not known here that hold a whole number, by field number:
+    /// among them is the avatar.
+    numbers: BTreeMap<u32, u64>,
+}
+
+/// A game account's fields.
+#[derive(Debug, Default, Clone)]
+struct GameAccountFields {
+    online: Option<bool>,
+    program: Option<u32>,
+    away: bool,
+    away_since: Option<u64>,
+    rich_presence: Option<RichPresence>,
+}
+
+/// One field set or cleared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Change<'a> {
+    program: u32,
+    group: u32,
+    field: u32,
+    unique: u64,
+    /// The value; `None` when the field was cleared.
+    value: Option<&'a [u8]>,
+}
+
+/// What the server said in one call: the fields of these entities changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct State<'a> {
+    entity: EntityId,
+    changes: Vec<Change<'a>>,
+}
+
+fn read_change(operation: &[u8]) -> Option<Change<'_>> {
+    let field = proto::bytes(operation, 1)?;
+    let key = proto::bytes(field, 1)?;
+    let cleared = proto::number(operation, 2) == Some(1);
+    Some(Change {
+        program: proto::number(key, 1)? as u32,
+        group: proto::number(key, 2)? as u32,
+        field: proto::number(key, 3)? as u32,
+        unique: proto::number(key, 4).unwrap_or(0),
+        value: if cleared { None } else { proto::bytes(field, 2) },
+    })
+}
+
+/// The states of a listener's call: `None` if it is not one.
+fn read_states(call: &ServerCall) -> Option<Vec<State<'_>>> {
+    // The two highest bits of a method say which way it goes.
+    let method = call.method & 0x3fff_ffff;
+    if call.service != LISTENER
+        || !matches!(method, listener::ON_SUBSCRIBE | listener::ON_STATE_CHANGED)
+    {
+        return None;
+    }
+    let states = proto::all_bytes(&call.body, 2).into_iter().filter_map(|state| {
+        let entity = EntityId::read(proto::bytes(state, 1)?)?;
+        let operations = proto::all_bytes(state, 2);
+        Some(State { entity, changes: operations.into_iter().filter_map(read_change).collect() })
+    });
+    Some(states.collect())
+}
+
+/// A value's: fields 2, 3, 5, 8, 9 and 10 of a variant.
+fn boolean(value: Option<&[u8]>) -> bool {
+    value.and_then(|value| proto::number(value, 2)) == Some(1)
+}
+
+fn seconds(value: Option<&[u8]>) -> Option<u64> {
+    let micros = value.and_then(|value| proto::number(value, 3))?;
+    (micros > 0).then_some(micros / 1_000_000)
+}
+
+fn fourcc_text(value: Option<&[u8]>) -> Option<u32> {
+    let code = value.and_then(|value| proto::string(value, 8))?;
+    (!code.is_empty() && code.len() <= 4).then(|| fourcc(code.as_bytes()))
+}
+
+/// A value's whole number: fields 3 (signed) and 9 (unsigned) of a variant.
+fn whole_number(value: Option<&[u8]>) -> Option<u64> {
+    value.and_then(|value| proto::number(value, 3).or_else(|| proto::number(value, 9)))
+}
+
+fn entity(value: Option<&[u8]>) -> Option<EntityId> {
+    EntityId::read(value.and_then(|value| proto::bytes(value, 10))?)
+}
+
+fn rich_presence(value: Option<&[u8]>) -> Option<RichPresence> {
+    let key = value.and_then(|value| proto::bytes(value, 7))?;
+    Some(RichPresence {
+        program: proto::number(key, 1)? as u32,
+        stream: proto::number(key, 2)? as u32,
+        id: proto::number(key, 3).unwrap_or(0) as u32,
+    })
+}
+
+impl AccountFields {
+    fn apply(&mut self, change: &Change) {
+        let value = change.value;
+        match change.field {
+            key::ONLINE_GAME_ACCOUNT => match entity(value) {
+                Some(game) => {
+                    self.online.insert(change.unique, game);
+                }
+                None => {
+                    self.online.remove(&change.unique);
+                }
+            },
+            key::LAST_ONLINE => self.last_online = seconds(value),
+            key::AWAY => self.away = boolean(value),
+            key::AWAY_SINCE => self.away_since = seconds(value),
+            key::BUSY => self.busy = boolean(value),
+            key::APPEAR_OFFLINE => {}
+            field => match whole_number(value) {
+                Some(number) => {
+                    self.numbers.insert(field, number);
+                }
+                None => {
+                    self.numbers.remove(&field);
+                }
+            },
+        }
+    }
+}
+
+impl GameAccountFields {
+    fn apply(&mut self, change: &Change) {
+        let value = change.value;
+        match change.field {
+            key::GAME_ONLINE => self.online = value.map(|_| boolean(value)),
+            key::GAME_PROGRAM => self.program = fourcc_text(value),
+            key::GAME_RICH_PRESENCE => self.rich_presence = rich_presence(value),
+            key::GAME_AWAY => self.away = boolean(value),
+            key::GAME_AWAY_SINCE => self.away_since = seconds(value),
+            _ => {}
+        }
+    }
+}
+
+/// What a call from the server changed.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Changed {
+    /// The accounts whose presence may have changed: read them again with
+    /// [`Presences::get`].
+    pub accounts: Vec<u64>,
+    /// Game accounts that came online and are not subscribed to yet: pass
+    /// them to [`subscribe_game_accounts`].
+    pub new_game_accounts: Vec<EntityId>,
+}
+
+/// The presence of the accounts subscribed to, as the server last told it.
+#[derive(Debug, Default, Clone)]
+pub struct Presences {
+    accounts: HashMap<u64, AccountFields>,
+    game_accounts: HashMap<EntityId, GameAccountFields>,
+    subscribed_game_accounts: HashSet<EntityId>,
+}
+
+impl Presences {
+    pub fn new() -> Presences {
+        Presences::default()
+    }
+
+    /// Takes in a call from the server: `None` if it is not about presence.
+    pub fn apply(&mut self, call: &ServerCall) -> Option<Changed> {
+        let mut changed = Changed::default();
+        for state in read_states(call)? {
+            let kind = state.entity.high >> 56;
+            let ours = |change: &&Change| change.program == key::BATTLE_NET;
+            if kind == ACCOUNT_KIND {
+                let account = self.accounts.entry(state.entity.low).or_default();
+                let changes = state.changes.iter().filter(ours);
+                changes.filter(|c| c.group == key::ACCOUNT).for_each(|c| account.apply(c));
+                for game in account.online.values() {
+                    if !self.subscribed_game_accounts.contains(game)
+                        && !changed.new_game_accounts.contains(game)
+                    {
+                        changed.new_game_accounts.push(*game);
+                    }
+                }
+                push_new(&mut changed.accounts, state.entity.low);
+            } else if kind == GAME_ACCOUNT_KIND {
+                let game = self.game_accounts.entry(state.entity).or_default();
+                let changes = state.changes.iter().filter(ours);
+                changes.filter(|c| c.group == key::GAME_ACCOUNT).for_each(|c| game.apply(c));
+                for (number, account) in &self.accounts {
+                    if account.online.values().any(|online| *online == state.entity) {
+                        push_new(&mut changed.accounts, *number);
+                    }
+                }
+            }
+        }
+        Some(changed)
+    }
+
+    /// Notes that these game accounts were subscribed to.
+    pub fn mark_subscribed(&mut self, games: &[EntityId]) {
+        self.subscribed_game_accounts.extend(games);
+    }
+
+    /// Forgets everything: for when the connection is made anew, before
+    /// subscribing again.
+    pub fn clear(&mut self) {
+        *self = Presences::default();
+    }
+
+    /// The presence of `account`, `None` before the server told any.
+    pub fn get(&self, account: u64) -> Option<FriendPresence> {
+        let fields = self.accounts.get(&account)?;
+        let online: Vec<(EntityId, Option<&GameAccountFields>)> = fields
+            .online
+            .values()
+            .map(|game| (*game, self.game_accounts.get(game)))
+            .filter(|(_, fields)| fields.and_then(|fields| fields.online) != Some(false))
+            .collect();
+        if online.is_empty() {
+            return Some(FriendPresence {
+                status: Status::Offline(fields.last_online),
+                ..FriendPresence::OFFLINE
+            });
+        }
+        let program = |(game, fields): &(EntityId, Option<&GameAccountFields>)| {
+            // The game account's entity id carries its program too.
+            fields.and_then(|fields| fields.program).unwrap_or(game.high as u32)
+        };
+        let games = online
+            .iter()
+            .filter(|entry| ![LAUNCHER, MOBILE_APP].contains(&program(entry)))
+            .map(|entry| Game {
+                program: program(entry),
+                rich_presence: entry.1.and_then(|fields| fields.rich_presence),
+            })
+            .collect();
+        let mobile = online.iter().all(|entry| program(entry) == MOBILE_APP);
+        let known: Vec<&GameAccountFields> = online.iter().filter_map(|entry| entry.1).collect();
+        let idle = !known.is_empty()
+            && known.len() == online.len()
+            && known.iter().all(|fields| fields.away);
+        let status = if fields.busy {
+            Status::Busy
+        } else if fields.away {
+            Status::Away(fields.away_since)
+        } else if idle {
+            Status::Away(known.iter().filter_map(|fields| fields.away_since).max())
+        } else {
+            Status::Online
+        };
+        Some(FriendPresence { status, games, mobile })
+    }
+}
+
+/// How an account field not known here is used: for finding the avatar's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldCount {
+    pub field: u32,
+    /// How many accounts have it with a whole number.
+    pub accounts: usize,
+    /// How many of those numbers lie in [`AVATAR_NUMBERS`].
+    pub avatar_like: usize,
+}
+
+impl Presences {
+    /// The account fields not known here that hold whole numbers, by field.
+    pub fn field_counts(&self) -> Vec<FieldCount> {
+        let mut counts: BTreeMap<u32, FieldCount> = BTreeMap::new();
+        for fields in self.accounts.values() {
+            for (field, number) in &fields.numbers {
+                let count = counts.entry(*field).or_insert(FieldCount {
+                    field: *field,
+                    accounts: 0,
+                    avatar_like: 0,
+                });
+                count.accounts += 1;
+                count.avatar_like += usize::from(AVATAR_NUMBERS.contains(number));
+            }
+        }
+        counts.into_values().collect()
+    }
+
+    /// The field that holds the avatar: [`key::AVATAR`] once it is known.
+    /// Until then a guess, made only when exactly one field has numbers
+    /// that all look like avatars, for two accounts or more.
+    pub fn avatar_field(&self) -> Option<u32> {
+        key::AVATAR.or_else(|| self.guessed_avatar_field())
+    }
+
+    fn guessed_avatar_field(&self) -> Option<u32> {
+        let mut likely = self
+            .field_counts()
+            .into_iter()
+            .filter(|count| count.accounts >= 2 && count.avatar_like == count.accounts);
+        match (likely.next(), likely.next()) {
+            (Some(count), None) => Some(count.field),
+            _ => None,
+        }
+    }
+
+    /// The avatar of each account that has chosen one, by account.
+    pub fn avatars(&self) -> BTreeMap<u64, u32> {
+        self.avatar_field().map(|field| self.avatars_in(field)).unwrap_or_default()
+    }
+
+    fn avatars_in(&self, field: u32) -> BTreeMap<u64, u32> {
+        self.accounts
+            .iter()
+            .filter_map(|(account, fields)| Some((*account, avatar_number(fields, field)?)))
+            .collect()
+    }
+
+    /// The avatar of `account`: `None` if it has none, or the default one.
+    pub fn avatar(&self, account: u64) -> Option<u32> {
+        avatar_number(self.accounts.get(&account)?, self.avatar_field()?)
+    }
+}
+
+fn avatar_number(fields: &AccountFields, field: u32) -> Option<u32> {
+    let number = *fields.numbers.get(&field)?;
+    if number == DEFAULT_AVATAR {
+        return None;
+    }
+    u32::try_from(number).ok().filter(|number| *number > 0)
+}
+
+fn push_new(list: &mut Vec<u64>, value: u64) {
+    if !list.contains(&value) {
+        list.push(value);
+    }
+}
+
+/// Subscribes to these entities. Returns those the server refused.
+fn batch_subscribe(rpc: &mut impl Rpc, entities: &[EntityId]) -> Result<Vec<EntityId>, Error> {
+    let mut refused = Vec::new();
+    for batch in entities.chunks(BATCH) {
+        let request = batch
+            .iter()
+            .fold(Writer::new(), |request, entity| request.message(2, entity.write()))
+            .number(5, OBJECT_ID)
+            .finish();
+        let answer = rpc.call(SERVICE, method::BATCH_SUBSCRIBE, &request)?;
+        let failed = proto::all_bytes(&answer, 1).into_iter();
+        refused.extend(failed.filter_map(|result| EntityId::read(proto::bytes(result, 1)?)));
+    }
+    Ok(refused)
+}
+
+/// Follows the presence of these accounts. Their fields come next, as
+/// calls from the server, for [`Presences::apply`]. Returns the accounts the
+/// server refused.
+pub fn subscribe(rpc: &mut impl Rpc, accounts: &[u64]) -> Result<Vec<u64>, Error> {
+    let entities: Vec<EntityId> = accounts.iter().copied().map(EntityId::account).collect();
+    let refused = batch_subscribe(rpc, &entities)?;
+    Ok(refused.into_iter().map(|entity| entity.low).collect())
+}
+
+/// Follows these game accounts too: whether they are away, what they play.
+/// Marks them subscribed in `presences`; returns those the server refused.
+pub fn subscribe_game_accounts(
+    rpc: &mut impl Rpc,
+    presences: &mut Presences,
+    games: &[EntityId],
+) -> Result<Vec<EntityId>, Error> {
+    let refused = batch_subscribe(rpc, games)?;
+    presences.mark_subscribed(games);
+    Ok(refused)
+}
+
+/// Stops following these accounts: a friend removed.
+pub fn unsubscribe(rpc: &mut impl Rpc, accounts: &[u64]) -> Result<(), Error> {
+    for batch in accounts.chunks(BATCH) {
+        let request = batch
+            .iter()
+            .fold(Writer::new(), |request, account| {
+                request.message(2, EntityId::account(*account).write())
+            })
+            .number(3, OBJECT_ID)
+            .finish();
+        rpc.call(SERVICE, method::BATCH_UNSUBSCRIBE, &request)?;
+    }
+    Ok(())
+}
+
+/// A field of the account's, set to `value`.
+fn set(field: u32, value: Writer) -> Writer {
+    let key = Writer::new()
+        .number(1, key::BATTLE_NET.into())
+        .number(2, key::ACCOUNT.into())
+        .number(3, field.into());
+    let field = Writer::new().message(1, key).message(2, value);
+    Writer::new().message(1, field).number(2, 0)
+}
+
+fn boolean_value(value: bool) -> Writer {
+    Writer::new().number(2, value.into())
+}
+
+/// Sets the status the account shows its friends; `now` is in seconds since
+/// the Unix epoch, for when it went away. Untested against the real server.
+pub fn publish(rpc: &mut impl Rpc, own: u64, status: OwnStatus, now: u64) -> Result<(), Error> {
+    let away = status == OwnStatus::Away;
+    let mut request = Writer::new()
+        .message(1, EntityId::account(own).write())
+        .message(2, set(key::AWAY, boolean_value(away)))
+        .message(2, set(key::BUSY, boolean_value(status == OwnStatus::Busy)))
+        .message(2, set(key::APPEAR_OFFLINE, boolean_value(status == OwnStatus::AppearOffline)));
+    if away {
+        let since = Writer::new().number(3, now.saturating_mul(1_000_000));
+        request = request.message(2, set(key::AWAY_SINCE, since));
+    }
+    rpc.call(SERVICE, method::UPDATE, &request.finish())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rpc::FakeServer;
+
+    const FRIEND: u64 = 4242;
+
+    fn game_account(program: &[u8], number: u64) -> EntityId {
+        EntityId { high: GAME_ACCOUNT_KIND << 56 | u64::from(fourcc(program)), low: number }
+    }
+
+    /// A field operation: `value` set, or the field cleared if `None`.
+    fn operation(group: u32, field: u32, unique: u64, value: Option<Writer>) -> Writer {
+        let key = Writer::new()
+            .number(1, key::BATTLE_NET.into())
+            .number(2, group.into())
+            .number(3, field.into())
+            .number(4, unique);
+        let mut written = Writer::new().message(1, key);
+        if let Some(value) = &value {
+            written = written.message(2, value.clone());
+        }
+        Writer::new().message(1, written).number(2, if value.is_some() { 0 } else { 1 })
+    }
+
+    fn state(entity: EntityId, operations: Vec<Writer>) -> Writer {
+        let state = Writer::new().message(1, entity.write());
+        operations.into_iter().fold(state, |state, operation| state.message(2, operation))
+    }
+
+    fn call(method: u32, states: Vec<Writer>) -> ServerCall {
+        let body = states.into_iter().fold(Writer::new(), |body, state| body.message(2, state));
+        ServerCall { service: LISTENER, method, body: body.finish() }
+    }
+
+    fn time(seconds: u64) -> Writer {
+        Writer::new().number(3, seconds * 1_000_000)
+    }
+
+    fn online(unique: u64, game: EntityId) -> Writer {
+        let value = Writer::new().message(10, game.write());
+        operation(1, key::ONLINE_GAME_ACCOUNT, unique, Some(value))
+    }
+
+    fn friend(operations: Vec<Writer>) -> ServerCall {
+        call(listener::ON_SUBSCRIBE, vec![state(EntityId::account(FRIEND), operations)])
+    }
+
+    #[test]
+    fn a_friend_without_game_accounts_online_is_offline_since_last_seen() {
+        let mut presences = Presences::new();
+        let changed = presences.apply(&friend(vec![
+            operation(1, key::LAST_ONLINE, 0, Some(time(1_700_000_000))),
+            operation(1, key::AWAY, 0, Some(boolean_value(true))),
+        ]));
+        assert_eq!(changed.unwrap().accounts, vec![FRIEND]);
+        let presence = presences.get(FRIEND).unwrap();
+        assert_eq!(presence.status, Status::Offline(Some(1_700_000_000)));
+        assert!(presence.games.is_empty() && !presence.mobile);
+        assert_eq!(presences.get(FRIEND + 1), None);
+    }
+
+    #[test]
+    fn a_friend_in_a_game_is_online_and_plays_it() {
+        let mut presences = Presences::new();
+        let wow = game_account(b"WoW", 7);
+        let launcher = game_account(b"App", 8);
+        let changed = presences.apply(&friend(vec![online(1, wow), online(2, launcher)])).unwrap();
+        assert_eq!(changed.new_game_accounts, vec![wow, launcher]);
+        let presence = presences.get(FRIEND).unwrap();
+        assert_eq!(presence.status, Status::Online);
+        assert_eq!(presence.games.iter().map(|g| program_code(g.program)).collect::<Vec<_>>(), [
+            "WoW"
+        ]);
+
+        presences.mark_subscribed(&[wow, launcher]);
+        let rich = Writer::new().fixed32(1, fourcc(b"WoW")).fixed32(2, 5).number(3, 12);
+        let changed = presences
+            .apply(&call(listener::ON_SUBSCRIBE, vec![state(wow, vec![
+                operation(2, key::GAME_PROGRAM, 0, Some(Writer::new().bytes(8, b"WoW"))),
+                operation(2, key::GAME_RICH_PRESENCE, 0, Some(Writer::new().message(7, rich))),
+                operation(2, key::GAME_AWAY, 0, Some(boolean_value(false))),
+            ])]))
+            .unwrap();
+        assert_eq!(changed, Changed { accounts: vec![FRIEND], new_game_accounts: vec![] });
+        let game = presences.get(FRIEND).unwrap().games[0];
+        let expected = RichPresence { program: fourcc(b"WoW"), stream: 5, id: 12 };
+        assert_eq!(game.rich_presence, Some(expected));
+    }
+
+    #[test]
+    fn a_friend_whose_game_accounts_are_all_idle_is_away() {
+        let mut presences = Presences::new();
+        let launcher = game_account(b"App", 8);
+        presences.apply(&friend(vec![online(1, launcher)]));
+        presences.apply(&call(listener::ON_STATE_CHANGED, vec![state(launcher, vec![
+            operation(2, key::GAME_AWAY, 0, Some(boolean_value(true))),
+            operation(2, key::GAME_AWAY_SINCE, 0, Some(time(1_800_000_000))),
+        ])]));
+        let presence = presences.get(FRIEND).unwrap();
+        assert_eq!(presence.status, Status::Away(Some(1_800_000_000)));
+        assert!(presence.games.is_empty() && !presence.mobile);
+    }
+
+    #[test]
+    fn a_friend_set_busy_is_busy_and_one_on_the_phone_is_mobile() {
+        let mut presences = Presences::new();
+        presences.apply(&friend(vec![
+            online(1, game_account(b"BSAp", 9)),
+            operation(1, key::BUSY, 0, Some(boolean_value(true))),
+        ]));
+        let presence = presences.get(FRIEND).unwrap();
+        assert_eq!(presence.status, Status::Busy);
+        assert!(presence.mobile);
+    }
+
+    #[test]
+    fn a_game_account_cleared_is_no_longer_online() {
+        let mut presences = Presences::new();
+        presences.apply(&friend(vec![online(1, game_account(b"Pro", 3))]));
+        assert_eq!(presences.get(FRIEND).unwrap().status, Status::Online);
+        presences.apply(&call(listener::ON_STATE_CHANGED, vec![state(
+            EntityId::account(FRIEND),
+            vec![operation(1, key::ONLINE_GAME_ACCOUNT, 1, None)],
+        )]));
+        assert_eq!(presences.get(FRIEND).unwrap().status, Status::Offline(None));
+    }
+
+    #[test]
+    fn other_calls_are_not_presence() {
+        let mut presences = Presences::new();
+        let other = ServerCall { service: SERVICE, method: 1, body: Vec::new() };
+        assert_eq!(presences.apply(&other), None);
+        let unknown = ServerCall { service: LISTENER, method: 9, body: Vec::new() };
+        assert_eq!(presences.apply(&unknown), None);
+        let flagged = call(listener::ON_STATE_CHANGED | 0x4000_0000, vec![]);
+        assert_eq!(presences.apply(&flagged), Some(Changed::default()));
+    }
+
+    #[test]
+    fn subscribing_asks_in_batches_and_returns_who_was_refused() {
+        let refused = Writer::new().message(
+            1,
+            Writer::new().message(1, EntityId::account(150).write()).number(2, 4),
+        );
+        let mut server = FakeServer::answering([Vec::new(), refused.finish()]);
+        let accounts: Vec<u64> = (1..=150).collect();
+        assert_eq!(subscribe(&mut server, &accounts).unwrap(), vec![150]);
+        assert_eq!(server.asked.len(), 2);
+        let (service, method, body) = &server.asked[0];
+        assert_eq!((*service, *method), (SERVICE, method::BATCH_SUBSCRIBE));
+        assert_eq!(proto::all_bytes(body, 2).len(), 100);
+        assert_eq!(EntityId::read(proto::all_bytes(body, 2)[0]), Some(EntityId::account(1)));
+        assert_eq!(proto::number(body, 5), Some(OBJECT_ID));
+
+        let mut presences = Presences::new();
+        let game = game_account(b"WoW", 1);
+        subscribe_game_accounts(&mut server, &mut presences, &[game]).unwrap();
+        let changed = presences.apply(&friend(vec![online(1, game)])).unwrap();
+        assert!(changed.new_game_accounts.is_empty());
+
+        unsubscribe(&mut server, &[5]).unwrap();
+        let (_, method, body) = server.asked.last().unwrap();
+        assert_eq!(*method, method::BATCH_UNSUBSCRIBE);
+        assert_eq!(EntityId::read(proto::bytes(body, 2).unwrap()), Some(EntityId::account(5)));
+    }
+
+    /// The fields an update sets, by number: their bool or int value.
+    fn published(body: &[u8]) -> BTreeMap<u32, u64> {
+        assert_eq!(EntityId::read(proto::bytes(body, 1).unwrap()), Some(EntityId::account(77)));
+        let operations = proto::all_bytes(body, 2);
+        let changes = operations.into_iter().map(|operation| read_change(operation).unwrap());
+        changes
+            .map(|change| {
+                assert_eq!((change.program, change.group), (key::BATTLE_NET, key::ACCOUNT));
+                let value = change.value.unwrap();
+                let number = proto::number(value, 2).or(proto::number(value, 3)).unwrap();
+                (change.field, number)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn publishing_sets_the_fields_of_the_own_status() {
+        let mut server = FakeServer::default();
+        publish(&mut server, 77, OwnStatus::Away, 1_900_000_000).unwrap();
+        publish(&mut server, 77, OwnStatus::Busy, 0).unwrap();
+        publish(&mut server, 77, OwnStatus::AppearOffline, 0).unwrap();
+        publish(&mut server, 77, OwnStatus::Online, 0).unwrap();
+        assert!(server.asked.iter().all(|(s, m, _)| (*s, *m) == (SERVICE, method::UPDATE)));
+        let away = BTreeMap::from([(7, 1), (8, 1_900_000_000_000_000), (11, 0), (12, 0)]);
+        assert_eq!(published(&server.asked[0].2), away);
+        assert_eq!(published(&server.asked[1].2), BTreeMap::from([(7, 0), (11, 1), (12, 0)]));
+        assert_eq!(published(&server.asked[2].2), BTreeMap::from([(7, 0), (11, 0), (12, 1)]));
+        assert_eq!(published(&server.asked[3].2), BTreeMap::from([(7, 0), (11, 0), (12, 0)]));
+    }
+
+    fn number(value: u64) -> Option<Writer> {
+        Some(Writer::new().number(3, value))
+    }
+
+    fn account(account: u64, operations: Vec<Writer>) -> ServerCall {
+        call(listener::ON_SUBSCRIBE, vec![state(EntityId::account(account), operations)])
+    }
+
+    #[test]
+    fn unknown_whole_number_fields_are_kept_and_counted() {
+        let mut presences = Presences::new();
+        presences.apply(&account(1, vec![
+            operation(1, 20, 0, number(42)),
+            operation(1, 21, 0, number(5_000)),
+            // A yes or no is no whole number; known fields are not kept.
+            operation(1, 22, 0, Some(boolean_value(true))),
+            operation(1, key::LAST_ONLINE, 0, Some(time(9))),
+        ]));
+        presences.apply(&account(2, vec![
+            operation(1, 20, 0, Some(Writer::new().number(9, 7))),
+            operation(1, 21, 0, number(3)),
+        ]));
+        assert_eq!(presences.field_counts(), vec![
+            FieldCount { field: 20, accounts: 2, avatar_like: 2 },
+            FieldCount { field: 21, accounts: 2, avatar_like: 1 },
+        ]);
+        presences.apply(&account(2, vec![operation(1, 21, 0, None)]));
+        assert_eq!(presences.field_counts()[1].accounts, 1);
+    }
+
+    #[test]
+    fn the_avatar_field_is_guessed_only_when_one_field_fits() {
+        let mut presences = Presences::new();
+        presences.apply(&account(1, vec![operation(1, 20, 0, number(42))]));
+        // One account is not enough to go by.
+        assert_eq!(presences.guessed_avatar_field(), None);
+        presences.apply(&account(2, vec![
+            operation(1, 20, 0, number(1)),
+            operation(1, 21, 0, number(9_999)),
+        ]));
+        presences.apply(&account(3, vec![operation(1, 21, 0, number(12))]));
+        assert_eq!(presences.guessed_avatar_field(), Some(20));
+        // The default avatar counts as none.
+        assert_eq!(presences.avatars_in(20), BTreeMap::from([(1, 42)]));
+        if key::AVATAR.is_none() {
+            assert_eq!(presences.avatar(1), Some(42));
+            assert_eq!(presences.avatar(2), None);
+        }
+
+        // Two fields that both fit: no guess.
+        presences.apply(&account(3, vec![operation(1, 21, 0, number(13))]));
+        presences.apply(&account(2, vec![operation(1, 21, 0, number(14))]));
+        presences.apply(&account(1, vec![operation(1, 21, 0, number(15))]));
+        assert_eq!(presences.guessed_avatar_field(), None);
+    }
+
+    #[test]
+    fn services_have_the_numbers_the_server_uses() {
+        assert_eq!(SERVICE, 0xfa07_96ff);
+        assert_eq!(LISTENER, 0x890a_b85f);
+        assert_eq!(program_code(MOBILE_APP), "BSAp");
+    }
+}

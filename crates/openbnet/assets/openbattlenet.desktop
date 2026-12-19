@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=OpenBattlenet
+GenericName=Game Launcher
+Comment=Unofficial launcher for Battle.net games
+Exec=openbattlenet
+Icon=openbattlenet
+Terminal=false
+Categories=Game;
+StartupWMClass=openbattlenet
+StartupNotify=true

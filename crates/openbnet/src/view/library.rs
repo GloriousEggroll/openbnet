@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The GAMES tab: the collections on the left, and the covers of the games
+//! in the chosen one.
+
+use std::sync::LazyLock;
+
+use iced::border::Radius;
+use iced::widget::image::Handle;
+use iced::widget::{
+    Space, button, center, column, container, image, responsive, row, scrollable, space, stack,
+    text, text_input,
+};
+use iced::{Alignment, ContentFit, Element, Fill, Padding};
+
+use super::icons::{Icon, icon};
+use super::{bold, menu, retry, rounded_picture, semibold};
+use crate::app::{App, Menu, Message};
+use crate::model::MenuEntry;
+use crate::popup::{Width, popup};
+use crate::shelf::{Collection, Entry, Sort};
+use crate::theme;
+
+/// The sizes are those of the official client.
+const COLUMN: f32 = 134.0;
+const COVER: (f32, f32) = (143.0, 190.0);
+/// Between covers in a row.
+const GAP: f32 = 21.0;
+
+/// The light behind the page: blue on the left, and a little red beside it.
+/// It is smooth, so it can be small, and is stretched to its size.
+static GLOW: LazyLock<Handle> = LazyLock::new(|| {
+    const WIDTH: u32 = 240;
+    const HEIGHT: u32 = 160;
+    let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+    let page = theme::PAGE.into_rgba8();
+    // Centre and radii in parts of the whole, colour, and strength.
+    let lights = [
+        ((0.60, 0.05), (0.42, 0.60), [0x2c, 0x1f, 0x38], 0.9_f32),
+        ((0.31, 0.36), (0.48, 0.64), [0x0a, 0x2f, 0x58], 1.0),
+        ((0.00, 0.55), (0.30, 0.42), [0x12, 0x2e, 0x40], 0.9),
+    ];
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let at = (x as f32 / WIDTH as f32, y as f32 / HEIGHT as f32);
+            let mut color = [page[0], page[1], page[2]].map(f32::from);
+            for ((cx, cy), (rx, ry), light, strength) in lights {
+                let away = ((at.0 - cx) / rx).hypot((at.1 - cy) / ry).min(1.0);
+                // Level in the middle and at the edge.
+                let part = strength * (1.0 - away * away * (3.0 - 2.0 * away));
+                for (color, light) in color.iter_mut().zip(light) {
+                    *color += (light as f32 - *color) * part;
+                }
+            }
+            // Colours this close show steps, which a little noise hides.
+            let noise = (x * 7 + y * 13) % 5;
+            pixels.extend(color.map(|value| (value + noise as f32 / 5.0) as u8));
+            pixels.push(0xff);
+        }
+    }
+    Handle::from_rgba(WIDTH, HEIGHT, pixels)
+});
+const GLOW_SIZE: (f32, f32) = (1000.0, 520.0);
+
+pub fn page(app: &App) -> Element<'_, Message> {
+    let collections = container(collections(app))
+        .width(COLUMN + 18.0)
+        .padding(Padding::ZERO.top(17).left(18).bottom(12));
+    let glow = image(GLOW.clone())
+        .width(GLOW_SIZE.0)
+        .height(GLOW_SIZE.1)
+        .content_fit(ContentFit::Fill);
+    let glow = container(glow).width(Fill).height(Fill).clip(true);
+    stack![glow, row![collections, games(app)].width(Fill).height(Fill)].into()
+}
+
+fn collections(app: &App) -> Element<'_, Message> {
+    let search = container(
+        row![
+            text_input(t!("Search games"), &app.search)
+                .size(11)
+                .padding([5, 0])
+                .style(theme::search)
+                .on_input(Message::Search),
+            if app.search.is_empty() {
+                icon(Icon::Search, 12, theme::TEXT)
+            } else {
+                button(icon(Icon::Close, 9, theme::TEXT_SOFT))
+                    .padding(3)
+                    .style(theme::window_button)
+                    .on_press(Message::Search(String::new()))
+                    .into()
+            },
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center),
+    )
+    .height(25)
+    .padding([0, 6])
+    .style(theme::search_box);
+
+    let entries = |collections: &[Collection]| {
+        column(collections.iter().map(|collection| collection_entry(app, *collection))).spacing(2)
+    };
+    let line = || container(Space::new().width(Fill).height(1)).style(theme::faint_line);
+    scrollable(
+        column![
+            search,
+            space().height(8),
+            line(),
+            space().height(8),
+            entries(&Collection::OWN),
+            space().height(4),
+            line(),
+            space().height(4),
+            entries(&Collection::GENERAL),
+        ],
+    )
+    .style(theme::scroll_bar)
+    .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::hidden()))
+    .into()
+}
+
+fn collection_entry(app: &App, collection: Collection) -> Element<'_, Message> {
+    let selected = app.search.trim().is_empty() && app.collection == collection;
+    let count = app.collection(collection).len();
+    let font = if selected { bold() } else { semibold() };
+    button(
+        row![
+            container(Space::new().width(2).height(Fill)).style(theme::menu_marker(selected)),
+            text(collection.name()).size(11).font(font).width(Fill),
+            container(text(count.to_string()).size(9.5).font(bold()))
+                .center_x(18)
+                .padding([1, 0])
+                .style(theme::count),
+        ]
+        .spacing(8)
+        .height(Fill)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .height(20)
+    .padding(Padding::ZERO.right(5))
+    .style(theme::collection(selected))
+    .on_press(Message::ShowCollection(collection))
+    .into()
+}
+
+fn games(app: &App) -> Element<'_, Message> {
+    let searching = !app.search.trim().is_empty();
+    let heading = if searching { t!("Search Results") } else { app.collection.name() };
+    let top = row![
+        text(heading).size(17).font(bold()),
+        space::horizontal(),
+        sort(app),
+    ]
+    .align_y(Alignment::Center);
+
+    let entries = app.covers();
+    let body: Element<'_, Message> = if entries.is_empty() {
+        center(nothing(app, searching)).into()
+    } else {
+        responsive(move |size| covers(app, size.width)).into()
+    };
+    let body = container(body).height(Fill);
+    let credit = container(super::source_credit()).padding(Padding::ZERO.right(18).bottom(10));
+    column![container(top).padding(Padding::ZERO.right(18)), body, credit]
+        .spacing(12)
+        .padding(Padding::ZERO.top(14).left(21))
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+fn sort(app: &App) -> Element<'_, Message> {
+    let current = app.sort();
+    let open = app.menu == Some(Menu::Sort);
+    let control = button(
+        row![
+            text(current.name()).size(11).font(semibold()),
+            icon(Icon::ChevronDown, 11, theme::TEXT),
+        ]
+        .spacing(9)
+        .height(Fill)
+        .align_y(Alignment::Center),
+    )
+    .height(22)
+    .padding([0, 6])
+    .style(theme::control(open))
+    .on_press(Message::ToggleMenu(Menu::Sort));
+    let menu = open.then(|| {
+        menu(
+            Sort::ALL
+                .map(|sort| MenuEntry::Item {
+                    label: sort.name().to_owned(),
+                    selected: sort == current,
+                    value: Message::SelectSort(sort),
+                })
+                .into(),
+        )
+    });
+    let control = popup(control, menu, Width::EndAligned(120.0), Message::CloseMenu);
+    row![text(t!("Sort by:")).size(11), control].spacing(6).align_y(Alignment::Center).into()
+}
+
+/// Why there are no games.
+fn nothing(app: &App, searching: bool) -> Element<'_, Message> {
+    let words = |words: &str| {
+        text(words.to_owned())
+            .size(13)
+            .color(theme::TEXT_SOFT)
+            .align_x(Alignment::Center)
+            .into()
+    };
+    if searching {
+        return words(&t!("No game is called “{word}”.", word = app.search.trim()));
+    }
+    match app.collection {
+        Collection::Mine if app.library().is_none() => {
+            let refreshing = app.account.as_ref().is_some_and(|account| account.refreshing);
+            if refreshing {
+                words(t!("Loading your library…"))
+            } else {
+                row![words(t!("Your library could not be loaded.")), retry(Message::RetryLibrary)]
+                    .spacing(10)
+                    .align_y(Alignment::Center)
+                    .into()
+            }
+        }
+        Collection::Mine => words(t!("There are no games on your account, and none located here.")),
+        Collection::Installed => words(
+            t!("OpenBattlenet knows of no installed game.\n\
+             Open the page of one and choose “Locate the game.”"),
+        ),
+        Collection::Favorites => {
+            words(t!("You have no favorites. The star on a game makes it one."))
+        }
+        _ if app.catalog.failed() => row![
+            words(t!("Could not load the games")),
+            retry(Message::RetryNews),
+        ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into(),
+        _ if app.presentations.is_none() => words(t!("Loading the games…")),
+        _ => words(t!("There are no such games.")),
+    }
+}
+
+fn covers(app: &App, width: f32) -> Element<'_, Message> {
+    // Leaves room for the scrollbar.
+    let width = (width - 18.0).max(COVER.0);
+    let columns = (((width + GAP) / (COVER.0 + GAP)) as usize).max(1);
+    let entries = app.covers();
+    let rows = entries.chunks(columns).map(|entries| {
+        row(entries.iter().map(|entry| cover(app, entry))).spacing(GAP).into()
+    });
+    scrollable(column(rows).spacing(24).padding(Padding::ZERO.bottom(24)).width(Fill))
+        .style(theme::scroll_bar)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(6).scroller_width(6).margin(2),
+        ))
+        .id("library")
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+fn cover<'a>(app: &'a App, entry: &Entry) -> Element<'a, Message> {
+    let title = entry.title;
+    let art = app.cover(entry).and_then(|key| app.gallery.get(&key));
+    let art: Element<'a, Message> = match art {
+        // Not every picture is exactly as tall and wide. It is not the first
+        // layer because only the others are clipped by every renderer.
+        Some(art) => stack![
+            container(space()).width(Fill).height(Fill),
+            rounded_picture(art, ContentFit::Cover, 1.0, Radius::new(4.0)),
+        ]
+        .width(Fill)
+        .height(Fill)
+        .clip(true)
+        .into(),
+        None => container(center(
+            text(entry.name().to_owned())
+                .size(16)
+                .font(bold())
+                .align_x(Alignment::Center),
+        ))
+        .padding(10)
+        .style(theme::cover_blank(theme::accent(title)))
+        .into(),
+    };
+    let art = button(art)
+        .width(COVER.0)
+        .height(COVER.1)
+        .padding(1)
+        .style(theme::cover)
+        .on_press(Message::SelectTitle(title.id));
+    let favorite = app.is_favorite(title);
+    let (symbol, color) = if favorite {
+        (Icon::StarFull, theme::FAVORITE)
+    } else {
+        (Icon::Star, theme::TEXT)
+    };
+    let star = button(center(icon(symbol, 11, color)))
+        .width(19)
+        .height(19)
+        .padding(0)
+        .style(theme::cover_star(entry.is_new()))
+        .on_press(Message::ToggleFavorite(title.id));
+
+    let tag = entry.is_new().then(|| {
+        container(text(t!("NEW")).size(10).font(bold()))
+            .center_y(19)
+            .padding([0, 5])
+            .style(theme::new_tag)
+    });
+
+    let detail: Element<'a, Message> = if app.is_installed(title) {
+        row![
+            icon(Icon::Installed, 11, theme::OFFER),
+            text(t!("Installed")).size(10).color(theme::TEXT_SOFT),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        text(entry.genre().unwrap_or_default().to_owned())
+            .size(10)
+            .color(theme::TEXT_SOFT)
+            .wrapping(text::Wrapping::None)
+            .into()
+    };
+    column![
+        stack![art, container(row![star, tag]).padding(4)],
+        column![
+            text(entry.name().to_owned()).size(11).font(bold()),
+            detail,
+        ]
+        .spacing(2)
+        .padding(Padding::ZERO.top(5)),
+    ]
+    .width(COVER.0)
+    .clip(true)
+    .into()
+}

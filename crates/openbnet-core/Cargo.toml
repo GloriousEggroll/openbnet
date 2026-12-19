@@ -1,0 +1,19 @@
+[package]
+name = "openbnet-core"
+description = "Protocol, format and catalog layer of openbnet (NGDP version service, product configs, install detection)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+hex.workspace = true
+md-5.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What a build consists of, and where on the servers it is.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use openbnet_core::product_config::ProductConfig;
+use openbnet_core::ribbit::Region;
+use openbnet_core::transport::Transport;
+use openbnet_tact::Key;
+use openbnet_tact::config::{BuildConfig, CdnConfig};
+use openbnet_tact::encoding::EncodingTable;
+use openbnet_tact::fetch::Cdn;
+use openbnet_tact::index::ArchiveIndex;
+use openbnet_tact::tags::TagQuery;
+
+use crate::progress::Counters;
+use crate::{Error, disk, pool};
+
+/// Where an object is: in an archive or on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    /// Number in the CDN configuration.
+    pub archive: Option<u32>,
+    pub offset: u64,
+    pub size: u64,
+}
+
+/// A file outside the storage.
+#[derive(Debug, Clone)]
+pub struct PlainFile {
+    /// Below the installation's folder.
+    pub path: PathBuf,
+    pub size: u64,
+    pub content: Key,
+    pub encoding: Key,
+}
+
+/// How soon an object is needed: 0 to start the game, 1 to play it well, 2
+/// for the rest.
+pub type Group = u8;
+
+pub struct Contents {
+    pub files: Vec<PlainFile>,
+    /// What the storage has to hold. Empty for a game without one.
+    pub objects: Vec<(Key, Group)>,
+    /// All objects of the build, also those that are not installed.
+    pub known: HashSet<[u8; 9]>,
+}
+
+/// The tags of a new installation, in the form of `.build.info`.
+pub fn tags(config: &ProductConfig, region: Region, locale: &str) -> String {
+    let mut words = config.tags.clone();
+    words.extend(config.optional_tags.iter().map(|tag| format!("{tag}?")));
+    words.push(format!("{}?", region.code().to_ascii_uppercase()));
+    words.push(locale.to_owned());
+    let words = words.join(" ");
+    format!("{words} speech?:{words} text?")
+}
+
+/// The locale to install: `wanted` if the game has it.
+pub fn locale(config: &ProductConfig, wanted: &str) -> String {
+    let offered = &config.supported_locales;
+    if offered.is_empty() || offered.iter().any(|locale| locale == wanted) {
+        return wanted.to_owned();
+    }
+    let english = offered.iter().find(|locale| *locale == "enUS");
+    english.unwrap_or(&offered[0]).clone()
+}
+
+pub fn contents<T: Transport>(
+    cdn: &Cdn<T>,
+    build: &BuildConfig,
+    encoding: &EncodingTable,
+    config: &ProductConfig,
+    query: &TagQuery,
+) -> Result<Contents, Error> {
+    let files = plain_files(cdn, build, encoding, config, query)?;
+    let mut contents = Contents { files, objects: Vec::new(), known: HashSet::new() };
+    if config.containerless {
+        return Ok(contents);
+    }
+    let download = cdn.download_manifest(build, encoding)?;
+    // These are in their own places, not in the storage.
+    let mut chosen: HashSet<Key> = contents.files.iter().map(|file| file.encoding).collect();
+    let mut add = |key: Key, group: Group| {
+        if chosen.insert(key) {
+            contents.objects.push((key, group));
+        }
+    };
+    // The tables the game finds everything else with.
+    build_tables(build).for_each(|key| add(key, 0));
+    let group = |priority: i8| priority.clamp(0, 2) as Group;
+    download.wanted(query).for_each(|entry| add(entry.key, group(entry.priority)));
+    contents.known = download.entries().iter().map(|entry| short(&entry.key)).collect();
+    contents.known.extend(contents.objects.iter().map(|(key, _)| short(key)));
+    Ok(contents)
+}
+
+/// The files of `build` that `query` selects, with their places.
+pub fn plain_files<T: Transport>(
+    cdn: &Cdn<T>,
+    build: &BuildConfig,
+    encoding: &EncodingTable,
+    config: &ProductConfig,
+    query: &TagQuery,
+) -> Result<Vec<PlainFile>, Error> {
+    let manifest = cdn.install_manifest(build, encoding)?;
+    let below = config.shared_subfolder.clone().unwrap_or_default();
+    let mut files: HashMap<PathBuf, PlainFile> = HashMap::new();
+    for entry in manifest.wanted(query) {
+        let path = below.join(entry.relative_path()?);
+        let found = encoding.lookup(&entry.content_key).ok_or(Error::Incomplete)?;
+        let file = PlainFile {
+            size: u64::from(entry.size),
+            content: entry.content_key,
+            encoding: *found.encoding_keys.first().ok_or(Error::Incomplete)?,
+            path: path.clone(),
+        };
+        files.insert(path, file);
+    }
+    let mut files: Vec<PlainFile> = files.into_values().collect();
+    files.sort_by(|one, other| one.path.cmp(&other.path));
+    Ok(files)
+}
+
+fn build_tables(build: &BuildConfig) -> impl Iterator<Item = Key> + '_ {
+    let config = build.config();
+    let names = config.keys().filter(|name| {
+        matches!(*name, "encoding" | "install" | "download")
+            || (name.starts_with("vfs-") && !name.ends_with("-size") && !name.ends_with("-espec"))
+    });
+    names.filter_map(|name| Some(config.key_pair(name).ok()?.encoding?))
+}
+
+pub fn short(key: &Key) -> [u8; 9] {
+    let mut short = [0; 9];
+    short.copy_from_slice(&key.0[..9]);
+    short
+}
+
+/// Finds `wanted` in the archives. `keep` is the folder for the indexes, of
+/// which a game with a storage needs its own copy.
+pub fn places<T: Transport>(
+    cdn: &Cdn<T>,
+    config: &CdnConfig,
+    wanted: &HashSet<Key>,
+    keep: Option<&Path>,
+    counters: &Counters,
+) -> Result<HashMap<Key, Place>, Error> {
+    let archives = config.archives()?;
+    let numbered: Vec<(u32, Key)> = (0..).zip(archives).collect();
+    let found = pool::map(&numbered, pool::SMALL, counters, |(number, archive)| {
+        let index = index(cdn, archive, keep)?;
+        let places: Vec<(Key, Place)> = index
+            .entries()
+            .filter(|entry| wanted.contains(&entry.key))
+            .map(|entry| {
+                let size = u64::from(entry.size);
+                (entry.key, Place { archive: Some(*number), offset: entry.offset, size })
+            })
+            .collect();
+        Ok((places, keep.is_some().then_some(index)))
+    })?;
+    let mut places = HashMap::with_capacity(wanted.len());
+    let mut indexes = Vec::new();
+    for (some, index) in found {
+        places.extend(some);
+        indexes.extend(index);
+    }
+    if let Some(loose) = config.file_index()? {
+        let index = index(cdn, &loose, keep)?;
+        for entry in index.entries().filter(|entry| wanted.contains(&entry.key)) {
+            let place = Place { archive: None, offset: 0, size: u64::from(entry.size) };
+            places.entry(entry.key).or_insert(place);
+        }
+    }
+    // One index of all archives, which is not on the servers.
+    if let (Some(folder), Some(group)) = (keep, config.archive_group()?) {
+        let path = index_path(folder, &group);
+        if !path.exists() && !indexes.is_empty() {
+            let index = ArchiveIndex::group(&indexes)?;
+            if index.name() == group {
+                disk::write(&path, index.bytes()).map_err(|error| Error::write(&path, error))?;
+            }
+        }
+    }
+    Ok(places)
+}
+
+fn index_path(folder: &Path, name: &Key) -> PathBuf {
+    folder.join(format!("{}.index", name.to_hex()))
+}
+
+fn index<T: Transport>(
+    cdn: &Cdn<T>,
+    name: &Key,
+    keep: Option<&Path>,
+) -> Result<ArchiveIndex, Error> {
+    let path = keep.map(|folder| index_path(folder, name));
+    let kept = path.as_ref().and_then(|path| fs::read(path).ok());
+    if let Some(index) = kept.and_then(|bytes| ArchiveIndex::parse(bytes, name).ok()) {
+        return Ok(index);
+    }
+    let index = cdn.archive_index(name)?;
+    if let Some(path) = path {
+        disk::write(&path, index.bytes()).map_err(|error| Error::write(&path, error))?;
+    }
+    Ok(index)
+}

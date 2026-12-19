@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! openbnet: an unofficial, open-source launcher for Battle.net games on
+//! Linux.
+
+#[macro_use]
+mod tr;
+mod alerts;
+mod app;
+mod audio;
+mod autostart;
+mod avatars;
+mod backend;
+mod chat;
+mod downloads;
+mod elastic;
+mod emoji;
+mod events;
+mod frame;
+mod giphy;
+mod friends;
+mod handoff;
+mod home;
+mod hover;
+mod icon;
+mod installer;
+mod instance;
+mod link;
+mod media;
+mod model;
+mod moving;
+mod news;
+mod notify;
+mod parent;
+mod popup;
+mod reorder;
+mod settings;
+mod shelf;
+mod slides;
+mod strip;
+mod theme;
+mod tour;
+mod tray;
+mod updates;
+mod view;
+mod voice;
+mod web;
+mod web_pane;
+
+/// openbnet's icon.
+const ICON: &[u8] = include_bytes!("../assets/openbattlenet.svg");
+
+fn main() -> iced::Result {
+    let settings = settings::Settings::load(&app::Paths::discover().settings);
+    openbnet_core::locale::set(settings.client.language());
+    if !instance::claim(settings.client.several_instances) {
+        // The openbnet that runs shows its window instead.
+        return Ok(());
+    }
+    parent::watch();
+    // A daemon starts without a window and does not end when its windows
+    // close: openbnet first signs in, in a window of its own, and opens the
+    // client only after that. It ends through `iced::exit`.
+    let ended = iced::daemon(app::App::boot, app::App::update, app::App::view)
+        .title(app::App::title)
+        .subscription(app::App::subscription)
+        .theme(|_: &app::App, _| theme::theme())
+        // The windows draw their own background, with round corners.
+        .style(|_, _| theme::window())
+        .run();
+    instance::release();
+    openbnet_install::wait_for_jobs(std::time::Duration::from_secs(30));
+    ended
+}

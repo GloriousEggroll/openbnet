@@ -1,0 +1,24 @@
+[package]
+name = "openbnet-account"
+description = "Account layer of openbnet: sign-in through the user's browser, session storage, and the library of owned games"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+openbnet-core.workspace = true
+openbnet-weblogin.workspace = true
+
+secret-service = { version = "6", features = ["crypto-rust"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+ureq = { version = "3.1", features = ["cookies"] }
+
+[dev-dependencies]
+openbnet-runner.workspace = true
+directories = "6.0"
+tempfile = "3.10"

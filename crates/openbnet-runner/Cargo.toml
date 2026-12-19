@@ -1,0 +1,18 @@
+[package]
+name = "openbnet-runner"
+description = "Game runner for openbnet: resolves umu-run (system or bundled zipapp) and launches Windows builds through it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+include = ["src/**", "vendor/**", "Cargo.toml"]
+
+[dependencies]
+hex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! HTTP access for the account site, behind a trait so the session and
+//! library logic can be tested offline.
+
+use std::fmt;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use openbnet_weblogin::Cookie;
+use ureq::ResponseExt;
+use ureq::http::Uri;
+
+use crate::Error;
+use crate::cookies;
+
+/// Sent with every request so the site can tell what is calling it.
+pub const USER_AGENT: &str = concat!("openbattlenet/", env!("CARGO_PKG_VERSION"));
+
+/// One request, including any redirects, may take this long in total.
+const TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The sign-in redirect chain passes through a handful of hosts.
+const MAX_REDIRECTS: u32 = 10;
+
+/// The JSON API lives here; requests to it ask for JSON.
+const API_PREFIX: &str = "https://account.battle.net/api/";
+
+/// What came back from a GET.
+pub(crate) struct Reply {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// The body may hold personal data, so only its size is shown.
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reply")
+            .field("status", &self.status)
+            .field("content_type", &self.content_type)
+            .field("body_len", &self.body.len())
+            .finish()
+    }
+}
+
+impl Reply {
+    /// Whether the server said the body is JSON. An HTML error page is never
+    /// read as JSON, even if it happens to parse.
+    pub fn is_json(&self) -> bool {
+        self.content_type
+            .as_deref()
+            .is_some_and(|content_type| content_type.to_ascii_lowercase().contains("json"))
+    }
+}
+
+/// GETs a URL with a session's cookies.
+pub(crate) trait Http {
+    /// Fetches `url`, following redirects, sending `cookies` and updating
+    /// them with whatever the server set along the way (also when the
+    /// request fails part-way). Any status is a reply, not an error. Fails
+    /// when the body exceeds `limit` bytes.
+    fn get(&self, url: &str, cookies: &mut Vec<Cookie>, limit: u64) -> Result<Reply, Error>;
+}
+
+/// The real thing, over ureq. A fresh agent per request so its jar holds
+/// exactly the session it was given.
+pub(crate) struct UreqHttp;
+
+impl Http for UreqHttp {
+    fn get(&self, url: &str, cookies: &mut Vec<Cookie>, limit: u64) -> Result<Reply, Error> {
+        let agent = agent();
+        fill_jar(&agent, cookies, unix_now());
+
+        let failed = |message: String| Error::Http {
+            url: url.to_owned(),
+            message,
+        };
+        let mut request = agent.get(url);
+        if url.starts_with(API_PREFIX) {
+            request = request.header("Accept", "application/json");
+        }
+        let result = request.call();
+
+        let mut visited: Vec<Uri> = url.parse::<Uri>().into_iter().collect();
+        let reply = match result {
+            Ok(mut response) => {
+                if let Some(history) = response.get_redirect_history() {
+                    visited.extend(history.iter().cloned());
+                }
+                visited.push(response.get_uri().clone());
+                let status = response.status().as_u16();
+                let content_type = response
+                    .headers()
+                    .get("content-type")
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
+                response
+                    .body_mut()
+                    .with_config()
+                    .limit(limit)
+                    .read_to_vec()
+                    .map(|body| Reply {
+                        status,
+                        content_type,
+                        body,
+                    })
+                    .map_err(|error| failed(error.to_string()))
+            }
+            Err(error) => Err(failed(error.to_string())),
+        };
+
+        *cookies = read_jar(&agent, cookies, &visited, unix_now());
+        reply
+    }
+}
+
+/// With a jar of its own, still empty.
+pub(crate) fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(TIMEOUT))
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .max_redirects(MAX_REDIRECTS)
+        .save_redirect_history(true)
+        .https_only(true)
+        .user_agent(USER_AGENT)
+        .build()
+        .into()
+}
+
+pub(crate) fn fill_jar(agent: &ureq::Agent, cookies: &[Cookie], now: i64) {
+    let mut jar = agent.cookie_jar_lock();
+    for cookie in cookies {
+        let Some((text, origin)) = cookies::to_set_cookie(cookie, now) else {
+            continue;
+        };
+        let Ok(origin) = origin.parse::<Uri>() else {
+            continue;
+        };
+        if let Ok(parsed) = ureq::Cookie::parse(text, &origin) {
+            let _ = jar.insert(parsed, &origin);
+        }
+    }
+}
+
+/// The jar's cookies as session cookies, filtered to the account sites.
+fn read_jar(agent: &ureq::Agent, before: &[Cookie], visited: &[Uri], now: i64) -> Vec<Cookie> {
+    let jar = agent.cookie_jar_lock();
+
+    let mut hosts: Vec<String> = Vec::new();
+    let mut paths: Vec<String> = vec!["/".to_owned()];
+    let add = |list: &mut Vec<String>, item: String| {
+        if !list.contains(&item) {
+            list.push(item);
+        }
+    };
+    for uri in visited {
+        if let Some(host) = uri.host() {
+            add(&mut hosts, host.to_ascii_lowercase());
+        }
+        add(&mut paths, cookies::default_path(uri.path()));
+    }
+    for cookie in before {
+        add(
+            &mut hosts,
+            cookie.domain.trim_start_matches('.').to_ascii_lowercase(),
+        );
+        add(&mut paths, cookie.path.clone());
+    }
+
+    let mut out = Vec::new();
+    for cookie in jar.iter() {
+        let name = cookie.name().to_owned();
+        let value = cookie.value().to_owned();
+        let text = cookie.to_string();
+        let attributes_text = text
+            .get(name.len() + 1 + value.len()..)
+            .unwrap_or_default();
+        let attributes = cookies::parse_attributes(attributes_text, now);
+
+        let candidate_hosts: Vec<String> = match &attributes.domain {
+            Some(domain) => vec![domain.clone()],
+            None => hosts.clone(),
+        };
+        let candidate_paths: Vec<String> = match &attributes.path {
+            Some(path) => vec![path.clone()],
+            None => paths.clone(),
+        };
+        let filed = candidate_hosts.iter().find_map(|host| {
+            candidate_paths.iter().find_map(|path| {
+                jar.get(host, path, &name)
+                    .filter(|found| found.value() == value)
+                    .map(|_| (host.clone(), path.clone()))
+            })
+        });
+        // A cookie that cannot be placed cannot be sent back correctly.
+        let Some((host, path)) = filed else { continue };
+        let domain = if attributes.domain.is_some() {
+            format!(".{host}")
+        } else {
+            host
+        };
+        // ureq files cookies from responses without their Secure and
+        // HttpOnly flags. Everything here travels over HTTPS only (the agent
+        // refuses plain HTTP), so Secure is set; HttpOnly is carried over
+        // from the cookie this one replaces, if any.
+        let http_only = attributes.http_only
+            || before.iter().any(|old| {
+                old.http_only
+                    && old.name == name
+                    && old.domain.eq_ignore_ascii_case(&domain)
+                    && old.path == path
+            });
+        out.push(Cookie {
+            name,
+            value,
+            domain,
+            path,
+            secure: true,
+            http_only,
+            expires: attributes.expires,
+        });
+    }
+    cookies::keep(out, now)
+}
+
+/// Seconds since the Unix epoch.
+pub(crate) fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cookie(name: &str, domain: &str, path: &str) -> Cookie {
+        Cookie {
+            name: name.to_owned(),
+            value: format!("value-of-{name}"),
+            domain: domain.to_owned(),
+            path: path.to_owned(),
+            secure: true,
+            http_only: false,
+            expires: Some(unix_now() + 3_600),
+        }
+    }
+
+    /// Loads cookies into a real ureq jar the way `UreqHttp::get` does and
+    /// reads them back, without any request.
+    #[test]
+    fn jar_round_trip_preserves_scope_and_filters_foreign_cookies() {
+        let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+        let input = vec![
+            cookie("SESSIONID", "account.battle.net", "/"),
+            cookie("web", ".battle.net", "/"),
+            cookie("scoped", "account.battle.net", "/api"),
+            cookie("other", ".example.com", "/"),
+        ];
+        let now = unix_now();
+        {
+            let mut jar = agent.cookie_jar_lock();
+            for c in &input {
+                let (text, origin) = cookies::to_set_cookie(c, now).unwrap();
+                let origin: Uri = origin.parse().unwrap();
+                jar.insert(ureq::Cookie::parse(text, &origin).unwrap(), &origin)
+                    .unwrap();
+            }
+        }
+        let back = read_jar(&agent, &input, &[], now);
+        let mut summary: Vec<_> = back
+            .iter()
+            .map(|c| (c.name.as_str(), c.domain.as_str(), c.path.as_str()))
+            .collect();
+        summary.sort();
+        assert_eq!(
+            summary,
+            [
+                ("SESSIONID", "account.battle.net", "/"),
+                ("scoped", "account.battle.net", "/api"),
+                ("web", ".battle.net", "/"),
+            ]
+        );
+        for c in &back {
+            assert_eq!(c.value, format!("value-of-{}", c.name));
+            assert!(c.secure);
+            let expires = c.expires.unwrap();
+            assert!((expires - (now + 3_600)).abs() <= 2);
+        }
+    }
+
+    #[test]
+    fn reply_debug_hides_the_body() {
+        let reply = Reply {
+            status: 200,
+            content_type: Some("application/json".to_owned()),
+            body: b"{\"battleTag\":\"Someone#1234\"}".to_vec(),
+        };
+        let shown = format!("{reply:?}");
+        assert!(!shown.contains("Someone"));
+        assert!(shown.contains("body_len"));
+    }
+
+    #[test]
+    fn only_json_content_types_count_as_json() {
+        let reply = |content_type: Option<&str>| Reply {
+            status: 401,
+            content_type: content_type.map(str::to_owned),
+            body: b"{}".to_vec(),
+        };
+        assert!(reply(Some("application/json;charset=UTF-8")).is_json());
+        assert!(reply(Some("application/problem+json")).is_json());
+        assert!(!reply(Some("text/html")).is_json());
+        assert!(!reply(None).is_json());
+    }
+
+    #[test]
+    fn user_agent_names_the_crate_version() {
+        assert_eq!(USER_AGENT, format!("openbattlenet/{}", env!("CARGO_PKG_VERSION")));
+    }
+}
