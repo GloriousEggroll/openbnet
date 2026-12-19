@@ -24,6 +24,7 @@ use crate::home;
 use crate::app::{self, App, Menu, Message, Page, Paths, Toast, WebPage};
 use crate::backend::Presentations;
 use crate::handoff::Handoff;
+use crate::look::Layout;
 use crate::media::{Key, Picture, Slot};
 use crate::model::{AccountState, Installed, Launching, Live, Login, Phase, Tone};
 use crate::news::{PageState, Turn};
@@ -32,11 +33,22 @@ use crate::settings::Settings;
 use crate::shelf::{self, Collection};
 use crate::theme;
 
+/// The look to draw in: after the official client, unless
+/// `OPENBNET_SNAPSHOT_LAYOUT=own` asks for openbnet's own. What these tests
+/// click on is where the former has it; `own_look` has tests of the latter.
+fn layout() -> Layout {
+    match std::env::var("OPENBNET_SNAPSHOT_LAYOUT").as_deref() {
+        Ok("own") => Layout::OpenBattlenet,
+        _ => Layout::Official,
+    }
+}
+
 /// With the page of the selected game, and nearly all games as favorites.
 /// Battle.net's services are on, as for a user who chose them: most of what
 /// is drawn here is theirs. `services_snapshots` has them off.
 fn app(dir: &Path, mut settings: Settings) -> App {
     settings.client.online_services = true;
+    settings.client.layout = layout();
     if let Ok(language) = std::env::var("OPENBNET_SNAPSHOT_LANGUAGE") {
         openbnet_core::locale::set(&language);
     }
@@ -3599,4 +3611,138 @@ fn voice_chat_snapshots() {
     // Switched off, the library is gone.
     let _ = app.update(Message::Call(Event::Off));
     assert!(!app.settings.voice.enabled && !library.exists());
+}
+
+/// openbnet's own layout, which is the one shown unless the user chooses
+/// otherwise. The friends list is where it is in the official one.
+mod own_look {
+    use super::*;
+    use crate::look;
+    use crate::settings::ClientSettings;
+
+    /// `app` in its own look.
+    fn own(mut app: App) -> App {
+        app.settings.client.layout = Layout::OpenBattlenet;
+        look::set(Layout::OpenBattlenet);
+        app
+    }
+
+    fn at(app: &App, words: &str) -> Point {
+        let size = Size::new(1280.0, 800.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, client(app));
+        ui.find(words).unwrap().bounds().center()
+    }
+
+    #[test]
+    fn it_is_the_one_shown_at_first() {
+        assert_eq!(ClientSettings::default().layout, Layout::OpenBattlenet);
+        // Also after an update, with settings from before there were two.
+        let old: ClientSettings = serde_json::from_str(r#"{"countdown":true}"#).unwrap();
+        assert_eq!(old.layout, Layout::OpenBattlenet);
+        let chosen = ClientSettings { layout: Layout::Official, ..old };
+        let kept = serde_json::to_string(&chosen).unwrap();
+        assert_eq!(serde_json::from_str::<ClientSettings>(&kept).unwrap(), chosen);
+    }
+
+    #[test]
+    fn its_pages_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = own(with_installs(dir.path()));
+        with_games(&mut app);
+        with_home(&mut app);
+        let small = Size::new(1024.0, 640.0);
+        for (page, name) in [(Page::Home, "home"), (Page::Library, "games"), (Page::Game, "game")] {
+            app.page = page;
+            render(&app, &format!("own-{name}"));
+            render_sized(&app, &format!("own-{name}-small"), small);
+            render_sized(&app, &format!("own-{name}-large"), Size::new(1920.0, 1080.0));
+        }
+        app.settings_open = true;
+        render(&app, "own-settings");
+        app.settings_open = false;
+        app.settings.social_collapsed = true;
+        render_sized(&app, "own-collapsed", small);
+    }
+
+    #[test]
+    fn the_friends_stay_and_the_rest_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = with_installs(dir.path());
+        app.settings.client.layout = Layout::Official;
+        look::set(Layout::Official);
+        let friends = ["Chats and Groups", "Friends"].map(|words| at(&app, words));
+        let play = at(&app, "Update");
+        let app = own(app);
+        assert_eq!(friends, ["Chats and Groups", "Friends"].map(|words| at(&app, words)));
+        assert!(at(&app, "Update").distance(play) > 200.0);
+    }
+
+    #[test]
+    fn its_side_bar_leads_everywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = own(with_installs(dir.path()));
+        let click = |app: &App, words: &str| messages(app, |ui| { ui.click(words).unwrap(); });
+        // Only the name of a favorite that is not the page's is there once.
+        let pressed = click(&app, "Hearthstone");
+        assert!(matches!(pressed[..], [Message::SelectTitle("hearthstone")]), "{pressed:?}");
+        let pressed = click(&app, "Games");
+        assert!(matches!(pressed[..], [Message::ShowPage(Page::Library)]), "{pressed:?}");
+        let pressed = click(&app, "Shop");
+        assert!(matches!(pressed[..], [Message::ShowPage(Page::Web(WebPage::Shop))]), "{pressed:?}");
+        let pressed = click(&app, "Update");
+        assert!(matches!(pressed[..], [Message::Update(_)]), "{pressed:?}");
+        let pressed = click(&app, "OpenBattlenet");
+        assert!(matches!(pressed[..], [Message::ToggleMenu(Menu::App)]), "{pressed:?}");
+        app.menu = Some(Menu::AddFavorite);
+        let pressed = click(&app, "Manage All Favorites");
+        assert!(matches!(pressed[..], [Message::ShowCollection(Collection::All)]), "{pressed:?}");
+    }
+
+    #[test]
+    fn a_favorite_is_dragged_up_and_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = own(with_installs(dir.path()));
+        let ids: Vec<_> = app.favorites().iter().map(|title| title.id).collect();
+        let from = at(&app, app.shelf.name_of(app.favorites()[1]));
+        let to = at(&app, app.shelf.name_of(app.favorites()[4]));
+        let moved = messages(&app, |ui| {
+            ui.point_at(from);
+            ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+            // Below the middle of the one it goes after.
+            let to = Point::new(from.x, to.y + 5.0);
+            ui.point_at(to);
+            ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: to })]);
+            ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+        });
+        assert!(
+            matches!(moved[..], [Message::MoveFavorite { id, before }]
+                if id == ids[1] && before == Some(ids[5])),
+            "{moved:?}"
+        );
+    }
+
+    /// The card right of a favorite is reached from it, and starts the game.
+    #[test]
+    fn the_card_of_a_favorite_can_be_reached() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = own(with_installs(dir.path()));
+        let name = at(&app, "World of Warcraft");
+        let pressed = messages(&app, |ui| {
+                rest_at(ui, name);
+            for x in [215.0, 224.0, 260.0] {
+                let position = Point::new(x, name.y);
+                ui.point_at(position);
+                ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position })]);
+            }
+            let line = ui.find("Account:").unwrap().bounds().center();
+            ui.point_at(Point::new(line.x + 20.0, line.y + 30.0));
+            ui.simulate(iced_test::simulator::click());
+        });
+        // Lists say where they are when they show first.
+        let pressed: Vec<_> = pressed
+            .into_iter()
+            .filter(|message| !matches!(message, Message::NewsScrolled(_)))
+            .collect();
+        assert!(matches!(pressed[..], [Message::Play("wow")]), "{pressed:?}");
+    }
 }

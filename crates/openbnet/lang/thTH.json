@@ -912,5 +912,9 @@
   "Works in games too: {key}": "ใช้ในเกมได้ด้วย: {key}",
   "To use it in games too, bind a key to this in Hyprland: {name}": "หากต้องการใช้ในเกมด้วย ให้กำหนดปุ่มกับสิ่งนี้ใน Hyprland: {name}",
   "To use it in games too, give it a key in the desktop's settings.": "หากต้องการใช้ในเกมด้วย ให้กำหนดปุ่มในการตั้งค่าเดสก์ท็อป",
-  "To use it in games too, install OpenBattlenet's entry in the application menu.": "หากต้องการใช้ในเกมด้วย ให้ติดตั้งรายการของ OpenBattlenet ในเมนูแอปพลิเคชัน"
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "หากต้องการใช้ในเกมด้วย ให้ติดตั้งรายการของ OpenBattlenet ในเมนูแอปพลิเคชัน",
+  "LAYOUT": "เลย์เอาต์",
+  "Use OpenBattlenet layout": "ใช้เลย์เอาต์ OpenBattlenet",
+  "Use official layout": "ใช้เลย์เอาต์อย่างเป็นทางการ",
+  "Games": "เกม"
 }

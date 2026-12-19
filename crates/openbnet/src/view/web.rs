@@ -17,7 +17,7 @@ use crate::web_pane::web_pane;
 
 pub fn page(app: &App, page: WebPage) -> Element<'_, Message> {
     // Beside the controls of a game it is not in the window's corner.
-    let corner = if matches!(page, WebPage::Game(_)) { 0.0 } else { app.corner() };
+    let corner = if matches!(page, WebPage::Game(_)) { 0.0 } else { app.page_corner() };
     if let Some(reason) = app.no_pane() {
         let words = t!("It opened in your browser: {reason}.", reason = reason);
         return explanation(page.name(), words, None, Message::WebInBrowser);

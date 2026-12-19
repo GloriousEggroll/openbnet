@@ -15,6 +15,7 @@ use super::icons::{Icon, icon};
 use super::{bold, picture, retry, rounded_picture, semibold};
 use crate::app::{self, App, Message, Page, WebPage};
 use crate::home::{self, Shown};
+use crate::look;
 use crate::media::Slot;
 use crate::news::{self, Turn};
 use crate::slides::{Line, slides};
@@ -39,7 +40,7 @@ pub fn page(app: &App) -> Element<'_, Message> {
         }
     };
     stack![
-        blank(theme::rounded(Radius::default().bottom_left(app.corner()), theme::home)),
+        blank(theme::rounded(Radius::default().bottom_left(app.page_corner()), theme::home)),
         body,
     ]
     .width(Fill)
@@ -48,11 +49,12 @@ pub fn page(app: &App) -> Element<'_, Message> {
 }
 
 fn content<'a>(app: &'a App, home: &'a Home, stale: bool, width: f32) -> Element<'a, Message> {
-    let width = (width - 2.0 * MARGIN).max(1.0);
+    let margin = look::pick(24.0, MARGIN);
+    let width = (width - 2.0 * margin).max(1.0);
     let mut page = column![]
         .spacing(26)
         .width(Fill)
-        .padding(Padding::new(MARGIN).top(22).bottom(30));
+        .padding(Padding::new(margin).top(look::pick(8, 22)).bottom(30));
     if stale {
         page = page.push(
             row![
@@ -96,7 +98,12 @@ const OVERLAP: f32 = 20.0;
 fn heroes<'a>(app: &'a App, home: &'a Home, width: f32) -> Element<'a, Message> {
     let count = home.heroes.len();
     let current = app.heroes.carousel.current(count);
-    let height = (width / 3.0).clamp(300.0, 560.0);
+    let own = look::is_own();
+    // openbnet's own layout has the slides in a list beside the banner
+    // rather than in a row under it.
+    let list = if own && count > 1 { (width * 0.3).clamp(190.0, 300.0) } else { 0.0 };
+    let width = if own && count > 1 { width - list - TILE_GAP } else { width };
+    let height = (width / if own { 1.9 } else { 3.0 }).clamp(300.0, 560.0);
     let slide = |index: usize| hero(app, &home.heroes[index], width, height);
     let images = home.heroes.iter().flat_map(|hero| {
         [(&hero.card.image, Slot::Hero), (&hero.card.logo, Slot::HeroLogo)]
@@ -120,6 +127,19 @@ fn heroes<'a>(app: &'a App, home: &'a Home, width: f32) -> Element<'a, Message> 
         .padding(0)
         .style(theme::star)
         .on_press(Message::TurnHero(Turn::TogglePause));
+    if own {
+        let pause = container(pause).width(Fill).align_x(Alignment::End).padding(12);
+        let marked = app.heroes.marked(count);
+        let lines = column(home.heroes.iter().enumerate().map(|(index, card)| {
+            list_entry(app, card, index, index == marked, list)
+        }));
+        return row![
+            stack![slides, pause].width(width).height(height),
+            lines.spacing(8).width(list).height(height),
+        ]
+        .spacing(TILE_GAP)
+        .into();
+    }
     // Above the tiles, which reach that far in a narrow window.
     let pause = container(pause)
         .height(height)
@@ -155,12 +175,16 @@ fn hero<'a>(
     width: f32,
     height: f32,
 ) -> Element<'a, Message> {
+    // Its words are in the middle of its left half, or in openbnet's own
+    // layout in its bottom left corner.
+    let own = look::is_own();
+    let (align, radius) = if own { (Alignment::Start, 12.0) } else { (Alignment::Center, 4.0) };
     let narrow = width < NARROW;
     let card = &hero.card;
     let image = shown(app, &card.image, Slot::Hero)
-        .map(|image| rounded_picture(image, ContentFit::Cover, 1.0, Radius::new(4.0)));
+        .map(|image| rounded_picture(image, ContentFit::Cover, 1.0, Radius::new(radius)));
 
-    let mut words = column![].spacing(if narrow { 9 } else { 13 }).align_x(Alignment::Center);
+    let mut words = column![].spacing(if narrow { 9 } else { 13 }).align_x(align);
     if let Some(logo) = shown(app, &card.logo, Slot::HeroLogo) {
         let size = if narrow { (150, 70) } else { (220, 110) };
         words = words.push(
@@ -173,14 +197,14 @@ fn hero<'a>(
         text(&card.title)
             .size(if narrow { 16 } else { 19 })
             .font(bold())
-            .align_x(Alignment::Center),
+            .align_x(align),
     );
     if !card.summary.is_empty() {
         words = words.push(
             text(strip::ellipsis(&card.summary, 150))
                 .size(if narrow { 12 } else { 13 })
                 .color(theme::TEXT_SOFT)
-                .align_x(Alignment::Center),
+                .align_x(align),
         );
     }
     let action = card.action.as_ref().filter(|action| app.shelf.is_usable(&action.target));
@@ -193,16 +217,17 @@ fn hero<'a>(
         );
     }
     let words = container(words)
-        .width(width * 0.46)
+        .width(width * if own { 0.8 } else { 0.46 })
         .height(Fill)
-        .padding(Padding::ZERO.horizontal(26).bottom(OVERLAP))
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center);
+        .padding(Padding::ZERO.horizontal(26).bottom(if own { 24.0 } else { OVERLAP }))
+        .align_x(align)
+        .align_y(if own { Alignment::End } else { Alignment::Center });
 
+    let shade = if own { theme::shade_bottom } else { theme::banner_shade };
     stack![
-        blank(theme::rounded(Radius::new(4.0), theme::placeholder)),
+        blank(theme::rounded(Radius::new(radius), theme::placeholder)),
         image,
-        blank(theme::rounded(Radius::new(4.0), theme::banner_shade)),
+        blank(theme::rounded(Radius::new(radius), shade)),
         words,
     ]
     .width(Fill)
@@ -232,6 +257,54 @@ pub fn game_line<'a>(app: &'a App, card: &'a HomeCard, width: f32) -> Option<Ele
     Some(line.into())
 }
 
+/// The same as a line of a list, with a small picture before its words.
+fn list_entry<'a>(
+    app: &'a App,
+    hero: &'a HomeCard,
+    index: usize,
+    current: bool,
+    width: f32,
+) -> Element<'a, Message> {
+    const PICTURE: (f32, f32) = (64.0, 40.0);
+    let image = shown(app, &hero.card.image, Slot::Tile)
+        .map(|image| rounded_picture(image, ContentFit::Cover, 1.0, Radius::new(6.0)));
+    let image = stack![blank(theme::rounded(Radius::new(6.0), theme::placeholder)), image]
+        .width(PICTURE.0)
+        .height(PICTURE.1)
+        .clip(true);
+    let label = hero.card.category.as_ref().unwrap_or(&hero.card.title);
+    let room = width - PICTURE.0 - 34.0;
+    let words = column![
+        game_line(app, hero, room),
+        text(strip::ellipsis(label, (room / 6.6) as usize)).size(12).font(bold()),
+    ]
+    .spacing(3);
+    let content = row![image, container(words).width(Fill).clip(true)]
+        .spacing(10)
+        .height(Fill)
+        .align_y(Alignment::Center);
+    let line = current.then(|| {
+        let line = Line {
+            clock: app.heroes.clock,
+            whole: home::STAY,
+            color: theme::MARKER.get(),
+            height: 3.0,
+            over: Message::HeroOver(index),
+        };
+        container(line).height(Fill).padding([0, 12]).align_y(Alignment::End)
+    });
+    let entry = button(stack![container(content).padding([0, 12]), line])
+        .width(Fill)
+        .height(Fill)
+        .padding(0)
+        .style(theme::side_item(current))
+        .on_press(Message::TurnHero(Turn::To(index)));
+    mouse_area(container(entry).height(Fill))
+        .on_enter(Message::HoverHero(index, true))
+        .on_exit(Message::HoverHero(index, false))
+        .into()
+}
+
 /// Selects a slide, and shows how much of its time is over.
 fn tile<'a>(
     app: &'a App,
@@ -246,7 +319,7 @@ fn tile<'a>(
         let line = Line {
             clock: app.heroes.clock,
             whole: home::STAY,
-            color: theme::MARKER,
+            color: theme::MARKER.get(),
             height: 3.0,
             over: Message::HeroOver(index),
         };
@@ -332,7 +405,7 @@ pub fn sideways<'a>(
         home::arrows(app.row_offset(index), cards.len(), widths.0, widths.1);
     let arrow = |symbol, to: Option<f32>| {
         let color = if to.is_some() { theme::TEXT } else { theme::TEXT_MUTED };
-        button(center(icon(symbol, 14, color)))
+        button(center(icon(symbol, 14, color.get())))
             .width(28)
             .height(24)
             .padding(0)
@@ -383,8 +456,9 @@ fn home_card<'a>(
 ) -> Element<'a, Message> {
     let card = &entry.card;
     let image = stack![
-        blank(theme::placeholder),
-        shown(app, &card.image, Slot::Tile).map(|image| picture(image, ContentFit::Cover, 1.0)),
+        blank(theme::rounded(theme::picture_top(), theme::placeholder)),
+        shown(app, &card.image, Slot::Tile)
+            .map(|image| rounded_picture(image, ContentFit::Cover, 1.0, theme::picture_top())),
     ]
     .width(Fill)
     .height(width * 9.0 / 16.0)

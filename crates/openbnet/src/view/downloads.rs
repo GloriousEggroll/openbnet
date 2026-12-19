@@ -42,11 +42,11 @@ pub fn arrow<'a>(size: u32, is_loading: bool) -> Element<'a, Message> {
 /// started, yellow until it has what matters, then green.
 fn color(app: &App, entry: &Entry) -> Color {
     match entry.stage() {
-        Stage::Paused => theme::PAUSED,
+        Stage::Paused => theme::PAUSED.get(),
         _ => match app.readiness(entry) {
-            Readiness::Setup => theme::NOT_PLAYABLE,
-            Readiness::Available => theme::AVAILABLE,
-            Readiness::Optimal => theme::GOOD,
+            Readiness::Setup => theme::NOT_PLAYABLE.get(),
+            Readiness::Available => theme::AVAILABLE.get(),
+            Readiness::Optimal => theme::GOOD.get(),
         },
     }
 }
@@ -75,7 +75,7 @@ fn switch<'a>(entry: &Entry, product: &'static str, boxed: bool) -> Element<'a, 
         (false, true) => (Icon::Download, t!("Resume Download"), Message::ResumeDownload(product)),
         (false, false) => (Icon::Play, t!("Resume Download"), Message::ResumeDownload(product)),
     };
-    let control = button(center(icon(symbol, if boxed { 10 } else { 12 }, theme::TEXT)))
+    let control = button(center(icon(symbol, if boxed { 10 } else { 12 }, theme::TEXT.get())))
         .width(18)
         .height(18)
         .padding(0)

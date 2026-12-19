@@ -7,12 +7,13 @@ use super::{bold, caption};
 use crate::app::{App, ClientOption, Message, SettingList};
 use crate::model::MenuEntry;
 use crate::settings::{OnClose, OnLaunch, StartPage};
+use crate::look::{Layout, Shade};
 use crate::theme;
 
 use iced::widget::{
     Space, button, center, checkbox, column, container, mouse_area, opaque, row, space, stack, text,
 };
-use iced::{Alignment, Border, Color, Element, Fill, Padding, Shadow, Vector};
+use iced::{Alignment, Border, Element, Fill, Padding, Shadow, Vector};
 use openbnet_core::locale;
 
 const LIST_WIDTH: f32 = 290.0;
@@ -65,6 +66,10 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
         .iter()
         .map(|one| entry(one.name, one.code == language.code, ClientOption::Language(one.code)))
         .collect();
+    let layouts = Layout::ALL
+        .into_iter()
+        .map(|one| entry(one.name(), one == client.layout, ClientOption::Layout(one)))
+        .collect();
     let launch = OnLaunch::ALL
         .into_iter()
         .map(|one| entry(one.name(), one == client.on_launch, ClientOption::OnLaunch(one)))
@@ -88,6 +93,7 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     });
     let general = column![
         section(t!("General")),
+        choose(app, t!("LAYOUT"), SettingList::Layout, client.layout.name(), layouts),
         choose(app, t!("APP LANGUAGE"), SettingList::Language, language.name, languages),
         choose(
             app,
@@ -244,17 +250,17 @@ pub(super) fn services_dialog<'a>() -> Element<'a, Message> {
     ]
     .spacing(12);
     let panel = container(panel).width(430).padding(18).style(|_| container::Style {
-        background: Some(Color::from_rgb8(0x15, 0x17, 0x1e).into()),
-        border: Border { color: theme::LINE, width: 1.0, radius: 3.0.into() },
+        background: Some(Shade::rgb(0x15, 0x17, 0x1e).into()),
+        border: Border { color: theme::LINE.get(), width: 1.0, radius: 3.0.into() },
         shadow: Shadow {
-            color: Color::from_rgba8(0, 0, 0, 0.5),
+            color: Shade::rgba(0, 0, 0, 0.5).get(),
             offset: Vector::new(0.0, 4.0),
             blur_radius: 14.0,
         },
         ..container::Style::default()
     });
     let scrim = container(space()).width(Fill).height(Fill).style(|_| container::Style {
-        background: Some(Color::from_rgba8(0, 0, 0, 0.35).into()),
+        background: Some(Shade::rgba(0, 0, 0, 0.35).into()),
         border: iced::border::rounded(4),
         ..container::Style::default()
     });

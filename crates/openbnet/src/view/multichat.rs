@@ -10,7 +10,7 @@ use iced::widget::{Space, button, center, column, container, row, scrollable, st
 use iced::{Alignment, Color, Element, Fill, Padding, border};
 
 use super::chat::{
-    BODY, CLOSE_ROOM, Look, RAIL, SELECTED, composer, entry, fill, member_column, messages,
+    BODY, CLOSE_ROOM, Look, RAIL, SELECTED, composer, entry, fill, member_column, with_members, messages,
     online, picture, rule,
 };
 use super::group::{CHECK, field, foot, foot_with, frame, large_frame, refusal};
@@ -19,6 +19,7 @@ use super::social::{self, Badge, menu_entry, menu_panel};
 use super::{bold, semibold};
 use crate::app::{App, Message};
 use crate::chat::{Dialog, Group, Room};
+use crate::look::Shade;
 use crate::theme;
 
 /// How wide the menu under the chat's name is.
@@ -30,12 +31,12 @@ const PICK_SIZE: iced::Size = iced::Size::new(600.0, 640.0);
 const SMALL_WIDTH: f32 = 365.0;
 /// Official: `.invite-multichat-modal .invite-list .friend-name.disabled`,
 /// `--blz-white-opacity-48`.
-const DISABLED_NAME: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.48);
+const DISABLED_NAME: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.48);
 /// Official: `.invite-multichat-modal .invite-list .friend-name`,
 /// `--blz-white-opacity-72`.
-const LIST_NAME: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const LIST_NAME: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// Official: `.filter-list li.active`, `#ffffff1a`.
-const CHOSEN: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.10);
+const CHOSEN: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.10);
 
 /// Two members' pictures, one behind the other, as the official
 /// `AvatarStacked`: the first at the top left, the second in front at the
@@ -79,7 +80,7 @@ pub(super) fn rail_entry<'a>(app: &'a App, group: &'a Group, open: bool) -> Elem
     let picture = if app.calling.is_in(room) {
         super::voice_chat::rail_picture(32.0, true)
     } else {
-        stacked(app, group, 32.0, 24.0, behind)
+        stacked(app, group, 32.0, 24.0, behind.get())
     };
     let item = entry(picture, name, group.unread(), selected, Message::OpenRoom(room));
     // Its whole name under the pointer.
@@ -183,7 +184,7 @@ pub(super) fn view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a,
         ),
     ]
     .spacing(2);
-    let header = row![stacked(app, group, 40.0, 30.0, BODY), title, tools]
+    let header = row![stacked(app, group, 40.0, 30.0, BODY.get()), title, tools]
         .spacing(10)
         .align_y(Alignment::Center);
     let header = container(header).padding(Padding::new(18.0).top(26.0).bottom(10.0));
@@ -196,7 +197,7 @@ pub(super) fn view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a,
     column![
         header,
         container(rule()).padding(Padding::ZERO.left(18.0).right(18.0)),
-        row![middle, edge, member_column(app, group, open)],
+        with_members(middle.into(), Some(edge), Some(member_column(app, group, open))),
     ]
     .width(Fill)
     .into()

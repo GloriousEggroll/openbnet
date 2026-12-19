@@ -912,5 +912,9 @@
   "Works in games too: {key}": "在遊戲中也有效：{key}",
   "To use it in games too, bind a key to this in Hyprland: {name}": "若要在遊戲中也使用，請在 Hyprland 中為此綁定按鍵：{name}",
   "To use it in games too, give it a key in the desktop's settings.": "若要在遊戲中也使用，請在桌面設定中為其指定按鍵。",
-  "To use it in games too, install OpenBattlenet's entry in the application menu.": "若要在遊戲中也使用，請將 OpenBattlenet 安裝到應用程式選單。"
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "若要在遊戲中也使用，請將 OpenBattlenet 安裝到應用程式選單。",
+  "LAYOUT": "版面配置",
+  "Use OpenBattlenet layout": "使用 OpenBattlenet 版面配置",
+  "Use official layout": "使用官方版面配置",
+  "Games": "遊戲"
 }

@@ -2,8 +2,6 @@
 //! The GAMES tab: the collections on the left, and the covers of the games
 //! in the chosen one.
 
-use std::sync::LazyLock;
-
 use iced::border::Radius;
 use iced::widget::image::Handle;
 use iced::widget::{
@@ -18,6 +16,7 @@ use crate::app::{App, Menu, Message};
 use crate::model::MenuEntry;
 use crate::popup::{Width, popup};
 use crate::shelf::{Collection, Entry, Sort};
+use crate::look::{Each, Shade, is_own};
 use crate::theme;
 
 /// The sizes are those of the official client.
@@ -28,17 +27,21 @@ const GAP: f32 = 21.0;
 
 /// The light behind the page: blue on the left, and a little red beside it.
 /// It is smooth, so it can be small, and is stretched to its size.
-static GLOW: LazyLock<Handle> = LazyLock::new(|| {
+static GLOW: Each<Handle> = Each::new();
+
+/// In the colours of the look that shows.
+fn glow() -> Handle {
     const WIDTH: u32 = 240;
     const HEIGHT: u32 = 160;
     let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
-    let page = theme::PAGE.into_rgba8();
+    let page = theme::PAGE.get().into_rgba8();
     // Centre and radii in parts of the whole, colour, and strength.
     let lights = [
-        ((0.60, 0.05), (0.42, 0.60), [0x2c, 0x1f, 0x38], 0.9_f32),
-        ((0.31, 0.36), (0.48, 0.64), [0x0a, 0x2f, 0x58], 1.0),
-        ((0.00, 0.55), (0.30, 0.42), [0x12, 0x2e, 0x40], 0.9),
-    ];
+        ((0.60, 0.05), (0.42, 0.60), Shade::rgb(0x2c, 0x1f, 0x38), 0.9_f32),
+        ((0.31, 0.36), (0.48, 0.64), Shade::rgb(0x0a, 0x2f, 0x58), 1.0),
+        ((0.00, 0.55), (0.30, 0.42), Shade::rgb(0x12, 0x2e, 0x40), 0.9),
+    ]
+    .map(|(at, size, light, strength)| (at, size, light.get().into_rgba8(), strength));
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let at = (x as f32 / WIDTH as f32, y as f32 / HEIGHT as f32);
@@ -58,17 +61,20 @@ static GLOW: LazyLock<Handle> = LazyLock::new(|| {
         }
     }
     Handle::from_rgba(WIDTH, HEIGHT, pixels)
-});
+}
 const GLOW_SIZE: (f32, f32) = (1000.0, 520.0);
 
 pub fn page(app: &App) -> Element<'_, Message> {
+    if is_own() {
+        return under_chips(app);
+    }
     // Beside a name are its count and the mark of the chosen one.
     let names = Collection::OWN.iter().chain(&Collection::GENERAL).map(|collection| collection.name());
     let wide = crate::fit::width(COLUMN - 34.0, names, 11.0, bold()) + 34.0;
     let collections = container(collections(app))
         .width(wide + 18.0)
         .padding(Padding::ZERO.top(17).left(18).bottom(12));
-    let glow = image(GLOW.clone())
+    let glow = image(GLOW.get(glow).clone())
         .width(GLOW_SIZE.0)
         .height(GLOW_SIZE.1)
         .content_fit(ContentFit::Fill);
@@ -76,8 +82,50 @@ pub fn page(app: &App) -> Element<'_, Message> {
     stack![glow, row![collections, games(app)].width(Fill).height(Fill)].into()
 }
 
-fn collections(app: &App) -> Element<'_, Message> {
-    let search = container(
+/// openbnet's own layout: the collections as pills in a row over the covers.
+fn under_chips(app: &App) -> Element<'_, Message> {
+    let chip = |collection: Collection| {
+        let chosen = app.search.trim().is_empty() && app.collection == collection;
+        let count = text(app.collection(collection).len().to_string()).size(10).font(bold());
+        let label = row![
+            text(collection.name()).size(12).font(semibold()).wrapping(text::Wrapping::None),
+            container(count).padding([1, 6]).style(theme::count),
+        ]
+        .spacing(8)
+        .height(Fill)
+        .align_y(Alignment::Center);
+        button(label)
+            .height(28)
+            .padding(Padding::ZERO.left(13).right(8))
+            .style(theme::chip(chosen))
+            .on_press(Message::ShowCollection(collection))
+            .into()
+    };
+    let all = Collection::OWN.iter().chain(&Collection::GENERAL);
+    let chips = row(all.map(|collection| chip(*collection))).spacing(8).wrap().vertical_spacing(8);
+    let top = row![container(search(app)).width(260), space::horizontal(), sort(app)]
+        .align_y(Alignment::Center);
+    let searching = !app.search.trim().is_empty();
+    let body: Element<'_, Message> = if app.covers().is_empty() {
+        center(nothing(app, searching)).into()
+    } else {
+        responsive(move |size| covers(app, size.width)).into()
+    };
+    let credit = container(super::source_credit()).padding(Padding::ZERO.right(18).bottom(10));
+    column![
+        container(column![top, chips].spacing(14)).padding(Padding::ZERO.right(24)),
+        container(body).height(Fill),
+        credit,
+    ]
+    .spacing(18)
+    .padding(Padding::ZERO.top(14).left(24))
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+fn search(app: &App) -> Element<'_, Message> {
+    container(
         row![
             text_input(t!("Search games"), &app.search)
                 .size(11)
@@ -99,15 +147,18 @@ fn collections(app: &App) -> Element<'_, Message> {
     )
     .height(25)
     .padding([0, 6])
-    .style(theme::search_box);
+    .style(theme::search_box)
+    .into()
+}
 
+fn collections(app: &App) -> Element<'_, Message> {
     let entries = |collections: &[Collection]| {
         column(collections.iter().map(|collection| collection_entry(app, *collection))).spacing(2)
     };
     let line = || container(Space::new().width(Fill).height(1)).style(theme::faint_line);
     scrollable(
         column![
-            search,
+            search(app),
             space().height(8),
             line(),
             space().height(8),
@@ -304,7 +355,7 @@ fn cover<'a>(app: &'a App, entry: &Entry) -> Element<'a, Message> {
     } else {
         (Icon::Star, theme::TEXT)
     };
-    let star = button(center(icon(symbol, 11, color)))
+    let star = button(center(icon(symbol, 11, color.get())))
         .width(19)
         .height(19)
         .padding(0)

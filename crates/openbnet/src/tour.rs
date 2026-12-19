@@ -8,6 +8,7 @@
 //! The parts are found by the IDs of the containers around them, so that the
 //! card follows them wherever the window's layout puts them.
 
+use crate::look::{Shade, is_own};
 use iced::advanced::widget::{Id, Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::advanced::svg::{self as svg_renderer, Svg};
@@ -77,6 +78,9 @@ impl Tour {
 pub enum Side {
     /// Below, beginning where the part begins: "bottom-start".
     Below,
+    /// Right of it, level with its top: what openbnet's own layout has at
+    /// the window's left.
+    Right,
     /// Left of it, level with its top: "left-start".
     Left,
 }
@@ -86,6 +90,16 @@ pub struct Step {
     pub side: Side,
     pub title: &'static str,
     pub text: &'static str,
+}
+
+impl Step {
+    /// The side in the layout that shows.
+    fn side(&self) -> Side {
+        match self.side {
+            Side::Below if is_own() => Side::Right,
+            side => side,
+        }
+    }
 }
 
 /// The official client's steps, with its words
@@ -134,13 +148,13 @@ const ARROW_HEIGHT: f32 = 10.0;
 
 /// `.shepherd-modal-overlay-container.shepherd-modal-is-visible{opacity:.7}`
 /// over the overlay's path, which is black.
-const DIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.7);
+const DIM: Shade = Shade::rgba(0, 0, 0, 0.7);
 /// `.tour-highlight:after{box-shadow:inset 0 0 0 3px #0074e07a}`, radius 9.
-const RING_OUTER: Color = Color::from_rgba(0.0, 0x74 as f32 / 255.0, 0xe0 as f32 / 255.0, 0x7a as f32 / 255.0);
+const RING_OUTER: Shade = Shade::rgba(0x00, 0x74, 0xe0, 0x7a as f32 / 255.0);
 /// `.tour-highlight:before{box-shadow:inset 0 0 0 2px #0074e0}`, 3 in, radius 5.
-const RING_INNER: Color = Color::from_rgb(0.0, 0x74 as f32 / 255.0, 0xe0 as f32 / 255.0);
+const RING_INNER: Shade = Shade::rgb(0x00, 0x74, 0xe0);
 /// `.bnet-button .NotificationCard .popper__arrow:before{background-color:#ebecef}`.
-const CARD: Color = Color::from_rgb(0xeb as f32 / 255.0, 0xec as f32 / 255.0, 0xef as f32 / 255.0);
+const CARD: Shade = Shade::rgb(0xeb, 0xec, 0xef);
 
 /// `content`, with the tour over it while there is a `card`: that of the
 /// step `tour`, or the last one.
@@ -283,7 +297,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Spotlight<'_, Message> 
         let (target, side, dims) = match tour {
             Tour::Step(step) => {
                 let step = STEPS.get(step)?;
-                (at(step.target), Some(step.side), true)
+                (at(step.target), Some(step.side()), true)
             }
             Tour::Conclusion => (at(MENU), None, false),
         };
@@ -360,6 +374,9 @@ fn place(target: Option<Rectangle>, side: Option<Side>, main: Option<Rectangle>,
         (Some(target), Some(Side::Left)) => {
             Point::new(target.x - STEP_GAP - size.width, target.y)
         }
+        (Some(target), Some(Side::Right)) => {
+            Point::new(target.x + target.width + STEP_GAP, target.y)
+        }
         (Some(target), Some(Side::Below)) => {
             Point::new(target.x, target.y + target.height + STEP_GAP)
         }
@@ -396,7 +413,7 @@ impl<Message> Overlay<Message, Theme, iced::Renderer> for Lit<'_, '_, Message> {
                 if bounds.width > 0.0 && bounds.height > 0.0 {
                     renderer.fill_quad(
                         renderer::Quad { bounds, ..Default::default() },
-                        Background::Color(DIM),
+                        Background::Color(DIM.get()),
                     );
                 }
             };
@@ -436,7 +453,7 @@ impl<Message> Overlay<Message, Theme, iced::Renderer> for Lit<'_, '_, Message> {
                             renderer::Quad {
                                 bounds: hole.expand(width),
                                 border: Border {
-                                    color: DIM,
+                                    color: DIM.get(),
                                     width,
                                     radius: (OPENING_RADIUS + width).into(),
                                 },
@@ -458,8 +475,8 @@ impl<Message> Overlay<Message, Theme, iced::Renderer> for Lit<'_, '_, Message> {
                         Background::Color(Color::TRANSPARENT),
                     );
                 };
-                ring(renderer, target, 3.0, OPENING_RADIUS, RING_OUTER);
-                ring(renderer, target.shrink(3.0), 2.0, 5.0, RING_INNER);
+                ring(renderer, target, 3.0, OPENING_RADIUS, RING_OUTER.get());
+                ring(renderer, target.shrink(3.0), 2.0, 5.0, RING_INNER.get());
             }
         }
         // `.shepherd-element{box-shadow:0 5px 10px 0 #0000007a}`, and the

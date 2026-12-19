@@ -17,38 +17,39 @@ use crate::chat::{Line, Room};
 use crate::giphy::{
     self, Attached, CARD_GAP, CARD_HEIGHT, CARD_MIN_WIDTH, Event, Gif, Key, Picker, Showing, Shown,
 };
+use crate::look::Shade;
 use crate::theme;
 
 /// `.giphy`: `--blz-grey-500`.
-const BACK: Color = Color::from_rgb8(0x1a, 0x1c, 0x23);
+const BACK: Shade = Shade::rgb(0x1a, 0x1c, 0x23);
 /// `.giphy` and `.giphy-controls`: `border: 1px solid #ffffff1f`.
-const EDGE: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x1f as f32 / 255.0);
+const EDGE: Shade = Shade::rgba(0xff, 0xff, 0xff, 0x1f as f32 / 255.0);
 /// `.giphy-logo`: `rgba(255,255,255,0.5)`.
-const LOGO: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.5);
+const LOGO: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.5);
 /// `.giphy-total-count`: `#ffffff26`.
-const COUNT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x26 as f32 / 255.0);
+const COUNT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0x26 as f32 / 255.0);
 /// `.not-found-orc-words`: `--blz-white-opacity-24`.
-const NOT_FOUND: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x3d as f32 / 255.0);
+const NOT_FOUND: Shade = Shade::rgba(0xff, 0xff, 0xff, 0x3d as f32 / 255.0);
 /// `.giphy-card`: `background: #0003`.
-const CARD: Color = Color::from_rgba8(0, 0, 0, 0.2);
+const CARD: Shade = Shade::rgba(0, 0, 0, 0.2);
 /// `.giphy-card:hover:before`: `3px solid var(--blz-blue-500)`.
-const CARD_HOVER: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
+const CARD_HOVER: Shade = Shade::rgb(0x14, 0x8e, 0xff);
 /// `.giphy-loader`: `#00aeff` fading out.
-const LOADER: Color = Color::from_rgb8(0x00, 0xae, 0xff);
+const LOADER: Shade = Shade::rgb(0x00, 0xae, 0xff);
 /// `.thumbnail img`: `border: 1px solid #ffffff4d`.
-const FRAME: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x4d as f32 / 255.0);
+const FRAME: Shade = Shade::rgba(0xff, 0xff, 0xff, 0x4d as f32 / 255.0);
 /// `.placeholder-container`: `--blz-grey-500-white-opacity-06`, and
 /// `#1c2337` in a chat's own window.
-const PLACEHOLDER: Color = Color::from_rgb8(0x28, 0x2a, 0x30);
-const POPOUT_PLACEHOLDER: Color = Color::from_rgb8(0x1c, 0x23, 0x37);
+const PLACEHOLDER: Shade = Shade::rgb(0x28, 0x2a, 0x30);
+const POPOUT_PLACEHOLDER: Shade = Shade::rgb(0x1c, 0x23, 0x37);
 /// `.edit-box .giphy-gif-input`: `background: #0003`.
-const ATTACHED: Color = Color::from_rgba8(0, 0, 0, 0.2);
+const ATTACHED: Shade = Shade::rgba(0, 0, 0, 0.2);
 /// `.lightbox .original-link a`: white at 72%.
-const ORIGINAL_LINK: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const ORIGINAL_LINK: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// `.alert-error`, above the box to write in: `--blz-red-900`, edged
 /// `#551e21`.
-const ERROR_BACK: Color = Color::from_rgb8(0x42, 0x00, 0x00);
-const ERROR_EDGE: Color = Color::from_rgb8(0x55, 0x1e, 0x21);
+const ERROR_BACK: Shade = Shade::rgb(0x42, 0x00, 0x00);
+const ERROR_EDGE: Shade = Shade::rgb(0x55, 0x1e, 0x21);
 
 /// What the list's scroll bar takes at its right.
 const SCROLL_BAR: f32 = 8.0;
@@ -84,8 +85,8 @@ fn spinner<'a>(clock: u64, size: f32) -> Element<'a, Message> {
             r#"<path d="M3 20A17 17 0 0 1 20 3" fill="none" stroke="{blue}" stroke-width="5"/>"#,
             r#"</svg>"#
         ),
-        color = hex(LOADER),
-        blue = hex(CARD_HOVER),
+        color = hex(LOADER.get()),
+        blue = hex(CARD_HOVER.get()),
     );
     // A turn in 0.8 seconds.
     let angle = (clock % 800) as f32 / 800.0 * std::f32::consts::TAU;
@@ -156,7 +157,7 @@ pub fn picker<'a>(app: &'a App, picker: &'a Picker) -> Element<'a, Message> {
         .padding(Padding::new(8.0).right(26.0))
         .style(|theme, status| {
             let mut style = theme::friend_filter(theme, status);
-            style.value = theme::TEXT;
+            style.value = theme::TEXT.get();
             style
         });
     let search = stack![
@@ -250,7 +251,7 @@ pub fn picker<'a>(app: &'a App, picker: &'a Picker) -> Element<'a, Message> {
                             button::Style {
                                 background: None,
                                 border: border::rounded(3)
-                                    .color(if over { CARD_HOVER } else { Color::TRANSPARENT })
+                                    .color(if over { CARD_HOVER.get() } else { Color::TRANSPARENT })
                                     .width(2.5),
                                 ..button::Style::default()
                             }
@@ -323,9 +324,9 @@ pub fn attached<'a>(app: &'a App, room: Room, attached: &Attached) -> Element<'a
             let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let alpha = if over { 0.9 } else { 0.6 };
             button::Style {
-                background: Some(Color::from_rgba8(0, 0, 0, alpha).into()),
+                background: Some(Shade::rgba(0, 0, 0, alpha).into()),
                 border: border::rounded(8),
-                text_color: theme::TEXT,
+                text_color: theme::TEXT.get(),
                 ..button::Style::default()
             }
         })
@@ -434,9 +435,9 @@ pub fn lightbox<'a>(app: &'a App, found: &Gif) -> Element<'a, Message> {
         .style(|_, status| {
             let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
-                background: over.then(|| Color::from_rgba8(0xff, 0xff, 0xff, 0x29 as f32 / 255.0).into()),
+                background: over.then(|| Shade::rgba(0xff, 0xff, 0xff, 0x29 as f32 / 255.0).into()),
                 border: border::rounded(4),
-                text_color: ORIGINAL_LINK,
+                text_color: ORIGINAL_LINK.get(),
                 ..button::Style::default()
             }
         })
@@ -446,9 +447,9 @@ pub fn lightbox<'a>(app: &'a App, found: &Gif) -> Element<'a, Message> {
         .height(32)
         .padding(0)
         .style(|_, _| button::Style {
-            background: Some(Color::from_rgba8(0xff, 0xff, 0xff, 0x1f as f32 / 255.0).into()),
+            background: Some(Shade::rgba(0xff, 0xff, 0xff, 0x1f as f32 / 255.0).into()),
             border: border::rounded(4),
-            text_color: theme::TEXT,
+            text_color: theme::TEXT.get(),
             ..button::Style::default()
         })
         .on_press(gif(Event::Lightbox(None)));

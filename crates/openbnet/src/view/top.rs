@@ -7,6 +7,7 @@ use super::{bold, can_sign_out, panels, semibold};
 use crate::app::{self, App, Menu, Message, Page, WebPage};
 use crate::events::Event;
 use crate::frame;
+use crate::look;
 use crate::model::Window;
 use crate::news;
 use crate::popup::{Width, popup};
@@ -73,7 +74,7 @@ pub fn title_strip(app: &App) -> Element<'_, Message> {
     )
 }
 
-fn movable<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(super) fn movable<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     frame::bar(
         content,
         Message::DragWindow(Window::Client),
@@ -106,15 +107,19 @@ fn tabs(app: &App) -> Element<'_, Message> {
 }
 
 /// The icon with a menu under it.
-fn app_menu(app: &App) -> Element<'_, Message> {
+pub(super) fn app_menu(app: &App) -> Element<'_, Message> {
     let open = app.menu == Some(Menu::App);
     let control = button(
-        row![icons::own(28), icon(Icon::ChevronDown, 13, theme::TEXT_SOFT)]
+        row![
+            icons::own(look::pick(24, 28)),
+            look::is_own().then(|| text("OpenBattlenet").size(14).font(bold())),
+            icon(Icon::ChevronDown, 13, theme::TEXT_SOFT),
+        ]
             .spacing(6)
             .align_y(Alignment::Center),
     )
     .padding([2, 4])
-    .style(theme::link)
+    .style(if look::is_own() { theme::bare } else { theme::link })
     .on_press(Message::ToggleMenu(Menu::App));
     // The tour's last card points at it.
     let control = container(control).id(tour::MENU);
@@ -179,7 +184,7 @@ pub(super) fn entry<'a>(
     let color = if message.is_some() { theme::TEXT } else { theme::TEXT_MUTED };
     button(
         row![
-            icon(symbol, 15, color),
+            icon(symbol, 15, color.get()),
             text(label).size(13).font(semibold()).width(Fill),
             external.then(|| icon(Icon::External, 11, theme::TEXT_SOFT)),
         ]
@@ -197,10 +202,10 @@ pub(super) fn entry<'a>(
 
 /// Through the web page showing, or to the nearest installed game on one
 /// side.
-fn arrow(app: &App, symbol: Icon, step: Step) -> Element<'_, Message> {
+pub(super) fn arrow(app: &App, symbol: Icon, step: Step) -> Element<'_, Message> {
     let leads = app.can_go(step);
     let color = if leads { theme::TEXT } else { theme::TEXT_MUTED };
-    button(center(icon(symbol, 12, color)))
+    button(center(icon(symbol, 12, color.get())))
         .width(22)
         .height(22)
         .padding(0)

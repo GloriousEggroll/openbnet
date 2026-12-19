@@ -19,7 +19,8 @@ use openbnet_core::catalog::Title;
 
 use crate::app::{App, Menu, Message, Notes, Page, Toast};
 use crate::frame;
-use crate::hover::hover;
+use crate::hover::{Side, hover};
+use crate::look;
 use crate::media::Picture;
 use crate::model::{self, AccountState, Login, MenuEntry, Press, Tone, Window};
 use crate::popup::{Width, popup};
@@ -50,6 +51,7 @@ mod library;
 mod panels;
 mod notify_settings;
 mod settings;
+mod side;
 mod social;
 mod tip;
 mod top;
@@ -77,10 +79,10 @@ fn semibold() -> Font {
 
 fn tone_color(tone: Tone) -> Color {
     match tone {
-        Tone::Normal => theme::TEXT,
-        Tone::Good => theme::GOOD,
-        Tone::Warning => theme::WARNING,
-        Tone::Error => theme::ERROR,
+        Tone::Normal => theme::TEXT.get(),
+        Tone::Good => theme::GOOD.get(),
+        Tone::Warning => theme::WARNING.get(),
+        Tone::Error => theme::ERROR.get(),
     }
 }
 
@@ -91,17 +93,11 @@ fn caption(label: &str) -> iced::widget::Text<'_> {
 
 /// The client window.
 pub fn client(app: &App) -> Element<'_, Message> {
-    // Web pages have a menu of their own in the place of the favorites.
-    let has_strip = !matches!(app.page, Page::Web(_));
-    // The bar leaves a margin at its sides, and the window is transparent.
-    let below_strip = has_strip
-        .then(|| container(space()).width(Fill).height(STRIP_HEIGHT).style(theme::page));
-    let strip =
-        has_strip.then(|| container(strip(app)).padding(Padding::ZERO.top(top::HEIGHT)));
-    let pages = stack![column![top::bar(app), below_strip, page(app)], strip];
     let undocked = app.friends_window.is_some();
+    let pages =
+        if look::is_own() { side::around(app, page(app)) } else { under_bars(app) };
     let body = row![
-        container(pages.width(Fill)).id(crate::tour::MAIN).width(Fill),
+        container(container(pages).width(Fill)).id(crate::tour::MAIN).width(Fill),
         (!undocked).then(|| container(social::panel(app)).id(crate::tour::SOCIAL)),
     ]
     .height(Fill);
@@ -142,6 +138,19 @@ pub fn client(app: &App) -> Element<'_, Message> {
     } else {
         frame::resizable(window, Message::Resize)
     }
+}
+
+/// The page under the top bar and the favorites bar: the official client's
+/// layout.
+fn under_bars(app: &App) -> Element<'_, Message> {
+    // Web pages have a menu of their own in the place of the favorites.
+    let has_strip = !matches!(app.page, Page::Web(_));
+    // The bar leaves a margin at its sides, and the window is transparent.
+    let below_strip = has_strip
+        .then(|| container(space()).width(Fill).height(STRIP_HEIGHT).style(theme::page));
+    let strip =
+        has_strip.then(|| container(strip(app)).padding(Padding::ZERO.top(top::HEIGHT)));
+    stack![column![top::bar(app), below_strip, page(app)], strip].into()
 }
 
 /// What pressing the big button of a product does.
@@ -476,18 +485,7 @@ fn title_icon<'a>(app: &'a App, title: &'static Title, size: f32) -> Element<'a,
 
 fn strip_tab<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     let selected = app.page == Page::Game && title.id == app.title.id;
-    // Only where the version that the game's page shows has an update.
-    let product = app.variant_of(title).product;
-    let entry = app.downloads.get(product);
-    let is_busy = entry.is_some_and(|entry| entry.stage().is_active());
-    let badge = (entry.is_some() || app.has_update(product)).then(|| {
-        let symbol = if is_busy { Icon::Dots } else { Icon::Download };
-        let mark = container(center(icon(symbol, 9, theme::TEXT))).width(17).height(17);
-        let mark = if is_busy {
-            mark.style(theme::busy_badge)
-        } else {
-            mark.style(theme::update_badge)
-        };
+    let badge = tab_badge(app, title).map(|mark| {
         container(mark)
             .width(Fill)
             .height(Fill)
@@ -508,15 +506,9 @@ fn strip_tab<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     .on_press(Message::SelectTitle(title.id));
     // A menu or a dialog has the window to itself.
     let enabled = app.menu.is_none() && !app.settings_open;
-    let tab = hover(tab, hover_card(app.hover_card(title)), icons::card_arrow(), enabled);
+    let tab = hover(tab, hover_card(app.hover_card(title)), icons::card_arrow(), Side::Below, enabled);
     let which = Menu::Favorite(title.id);
-    let remove = (app.menu == Some(which)).then(|| {
-        menu(vec![MenuEntry::Item {
-            label: t!("Remove from Favorites").to_owned(),
-            selected: false,
-            value: Message::ToggleFavorite(title.id),
-        }])
-    });
+    let remove = (app.menu == Some(which)).then(|| remove_favorite(title));
     popup(
         mouse_area(tab).on_right_press(Message::ToggleMenu(which)),
         remove,
@@ -525,7 +517,33 @@ fn strip_tab<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     )
 }
 
-/// The card under a tab.
+/// On a favorite with an update, or one that is being installed or updated.
+/// Only where the version that the game's page shows has one.
+fn tab_badge<'a>(app: &App, title: &'static Title) -> Option<Element<'a, Message>> {
+    let product = app.variant_of(title).product;
+    let entry = app.downloads.get(product);
+    let is_busy = entry.is_some_and(|entry| entry.stage().is_active());
+    (entry.is_some() || app.has_update(product)).then(|| {
+        let symbol = if is_busy { Icon::Dots } else { Icon::Download };
+        let mark = container(center(icon(symbol, 9, theme::TEXT))).width(17).height(17);
+        if is_busy {
+            mark.style(theme::busy_badge).into()
+        } else {
+            mark.style(theme::update_badge).into()
+        }
+    })
+}
+
+/// What a right click on a favorite offers.
+fn remove_favorite<'a>(title: &'static Title) -> Element<'a, Message> {
+    menu(vec![MenuEntry::Item {
+        label: t!("Remove from Favorites").to_owned(),
+        selected: false,
+        value: Message::ToggleFavorite(title.id),
+    }])
+}
+
+/// The card beside a favorite.
 fn hover_card<'a>(card: strip::Card) -> Element<'a, Message> {
     let wide = card.title.len() > 20;
     let name = text(card.title)
@@ -596,7 +614,7 @@ fn page(app: &App) -> Element<'_, Message> {
     container(content)
         .width(Fill)
         .height(Fill)
-        .style(theme::rounded(Radius::default().bottom_left(app.corner()), theme::page))
+        .style(theme::rounded(Radius::default().bottom_left(app.page_corner()), theme::page))
         .into()
 }
 

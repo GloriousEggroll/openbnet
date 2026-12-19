@@ -13,6 +13,7 @@ use super::icons::{Icon, icon};
 use super::social::Badge;
 use crate::app::{App, Message};
 use crate::chat::{self, Group, GroupSettings, MemberList, Section};
+use crate::look::Shade;
 use crate::theme;
 
 /// How big the dialog is, as in the official client; less in a smaller
@@ -21,27 +22,27 @@ pub const SIZE: iced::Size = iced::Size::new(770.0, 640.0);
 
 /// Official: `.list-view .list-container`, `--blz-grey-600`, the pages'
 /// column.
-const NAV: Color = Color::from_rgb8(0x15, 0x17, 0x1e);
+const NAV: Shade = Shade::rgb(0x15, 0x17, 0x1e);
 /// Official: `.list-view`, `--blz-grey-500`, behind the page.
-const BODY: Color = Color::from_rgb8(0x1a, 0x1c, 0x23);
+const BODY: Shade = Shade::rgb(0x1a, 0x1c, 0x23);
 /// Official: `.list-view .nav-tabs>li.active a`, `#ffffff0f`, the chosen
 /// page, and under the pointer.
-const CHOSEN: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.06);
+const CHOSEN: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.06);
 /// Official: `.list-view .nav-tabs>li.active a:after`, `--blz-blue-500`.
-const MARK: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
+const MARK: Shade = Shade::rgb(0x14, 0x8e, 0xff);
 /// Official: `.list-view .nav-tabs>li`, `#ffffffb8`; the chosen one white.
-const NAV_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const NAV_TEXT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// Official: `.member-tab-view.tab-view .nav-tabs li`, `#a9aeb8`.
-const LIST_TEXT: Color = Color::from_rgb8(0xa9, 0xae, 0xb8);
+const LIST_TEXT: Shade = Shade::rgb(0xa9, 0xae, 0xb8);
 /// Official: the lines between rows, `.member-roles tr` and
 /// `.permissions-table tbody tr`, `#ffffff1f`.
-const ROW_LINE: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.12);
+const ROW_LINE: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.12);
 /// Official: `.member-tab-view .member-list-name`, `--blz-blue-200`.
-const MEMBER_NAME: Color = Color::from_rgb8(0xad, 0xd8, 0xff);
+const MEMBER_NAME: Shade = Shade::rgb(0xad, 0xd8, 0xff);
 /// Official: `.member-tab-view .role-name`, `--blz-white-opacity-72`.
-const ROLE_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const ROLE_TEXT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// Official: the check marks, `--blz-green-500`.
-const CHECK: Color = Color::from_rgb8(0x6c, 0xdb, 0x00);
+const CHECK: Shade = Shade::rgb(0x6c, 0xdb, 0x00);
 
 /// The width of the pages' column, and of the lists of Members.
 const NAV_WIDTH: f32 = 136.0;
@@ -82,7 +83,8 @@ fn role_name(role: u32) -> &'static str {
     }
 }
 
-fn fill(color: Color) -> impl Fn(&iced::Theme) -> container::Style {
+fn fill(color: impl Into<Color>) -> impl Fn(&iced::Theme) -> container::Style {
+    let color = color.into();
     move |_| container::Style { background: Some(color.into()), ..container::Style::default() }
 }
 
@@ -130,7 +132,7 @@ fn entry<'a>(
     color: Color,
     press: Message,
 ) -> Element<'a, Message> {
-    let item = button(text(words).size(12).color(if chosen { theme::TEXT } else { color }))
+    let item = button(text(words).size(12).color(if chosen { theme::TEXT.get() } else { color }))
         .width(Fill)
         .padding([3, 12])
         .style(move |_, status| {
@@ -153,7 +155,7 @@ fn entry<'a>(
 /// The pages, down the left.
 fn nav<'a>(found: &Group, section: Section) -> Element<'a, Message> {
     let page = |words: &str, which: Section| {
-        entry(words.to_owned(), section == which, NAV_TEXT, Message::SettingsSection(which))
+        entry(words.to_owned(), section == which, NAV_TEXT.get(), Message::SettingsSection(which))
     };
     let mut pages = column![
         page(t!("Profile"), Section::Profile),
@@ -170,7 +172,7 @@ fn nav<'a>(found: &Group, section: Section) -> Element<'a, Message> {
         pages = pages.push(entry(
             t!("Delete Group").to_owned(),
             false,
-            NAV_TEXT,
+            NAV_TEXT.get(),
             Message::AskDeleteGroup,
         ));
     }
@@ -265,7 +267,7 @@ fn members<'a>(app: &'a App, found: &'a Group, settings: &'a GroupSettings) -> E
         entry(
             format!("{words} ({})", count(which)),
             settings.list == which,
-            LIST_TEXT,
+            LIST_TEXT.get(),
             Message::SettingsList(which),
         )
     };
@@ -327,7 +329,7 @@ fn banned<'a>(app: &'a App, found: &'a Group, bans: &'a [crate::chat::BanRow]) -
                 .style(theme::social_button)
                 .on_press(Message::Unban(ban.account))
         });
-        let picture = super::chat::picture(app, ban.account, 24.0, None, BODY);
+        let picture = super::chat::picture(app, ban.account, 24.0, None, BODY.get());
         // Official: `.ban-column`, `padding: 8px 0`; the picture 10px from
         // the name, the name 20px from the button.
         rows = rows.push(
@@ -364,7 +366,7 @@ fn suggested<'a>(app: &'a App, found: &'a Group) -> Element<'a, Message> {
         let name = super::chat::friend(app, suggestion.account)
             .and_then(|friend| super::social::real_name(app, friend))
             .map_or_else(|| short.to_owned(), |full| format!("{short} ({full})"));
-        let picture = super::chat::picture(app, suggestion.account, 24.0, None, BODY);
+        let picture = super::chat::picture(app, suggestion.account, 24.0, None, BODY.get());
         let who = row![
             picture,
             text(ellipsized(&name, SUGGESTED_NAME_CHARS))
@@ -450,7 +452,7 @@ fn all_members<'a>(app: &'a App, found: &'a Group, settings: &'a GroupSettings) 
     }
     for member in everyone {
         let badge = if member.online { Badge::Online } else { Badge::Offline };
-        let picture = super::chat::picture(app, member.account, 24.0, Some(badge), BODY);
+        let picture = super::chat::picture(app, member.account, 24.0, Some(badge), BODY.get());
         let name = super::chat::friend(app, member.account)
             .and_then(|friend| super::social::real_name(app, friend))
             .map_or_else(|| member.name.clone(), |full| format!("{} ({full})", member.name));

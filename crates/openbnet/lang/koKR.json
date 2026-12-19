@@ -912,5 +912,9 @@
   "Works in games too: {key}": "게임 중에도 작동합니다: {key}",
   "To use it in games too, bind a key to this in Hyprland: {name}": "게임 중에도 사용하려면 Hyprland에서 다음에 키를 지정하세요: {name}",
   "To use it in games too, give it a key in the desktop's settings.": "게임 중에도 사용하려면 데스크톱 설정에서 키를 지정하세요.",
-  "To use it in games too, install OpenBattlenet's entry in the application menu.": "게임 중에도 사용하려면 OpenBattlenet을 애플리케이션 메뉴에 설치하세요."
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "게임 중에도 사용하려면 OpenBattlenet을 애플리케이션 메뉴에 설치하세요.",
+  "LAYOUT": "레이아웃",
+  "Use OpenBattlenet layout": "OpenBattlenet 레이아웃 사용",
+  "Use official layout": "공식 레이아웃 사용",
+  "Games": "게임"
 }

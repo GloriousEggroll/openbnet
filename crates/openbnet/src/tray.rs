@@ -145,7 +145,7 @@ type Pixmap = (i32, i32, Vec<u8>);
 fn icon() -> Vec<Pixmap> {
     SIZES
         .into_iter()
-        .filter_map(|size| crate::notify::rasterize(crate::ICON, size))
+        .filter_map(|size| crate::notify::rasterize(crate::look::icon(), size))
         .map(|(width, height, rgba)| (width as i32, height as i32, argb(&rgba)))
         .collect()
 }

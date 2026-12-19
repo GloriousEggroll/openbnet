@@ -13,16 +13,17 @@ use super::{bold, semibold};
 use crate::app::calling::{Event, Place, Stage, Trouble};
 use crate::app::{App, Message};
 use crate::chat::Room;
+use crate::look::Shade;
 use crate::theme;
 use crate::voice::Transmission;
 
 /// The green of voice, as that of someone online.
-const GREEN: Color = theme::ONLINE;
+const GREEN: Shade = theme::ONLINE;
 /// Around the card of a ring.
-const CARD_LINE: Color = RULE;
+const CARD_LINE: Shade = RULE;
 /// Official: `.avatar-container.voice-features.speaking .overlay`, 1.5 px of
 /// `--blz-blue-500` inside the picture's edge.
-const SPEAKING: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
+const SPEAKING: Shade = Shade::rgb(0x14, 0x8e, 0xff);
 
 fn hint<'a>(content: impl Into<Element<'a, Message>>, words: String) -> Element<'a, Message> {
     super::tip::tip(
@@ -37,7 +38,7 @@ pub(super) fn headset<'a>(app: &App, room: Room, size: f32, has_voice: bool) -> 
     let inside = app.calling.is_in(room);
     let color = if inside { GREEN } else { theme::TEXT };
     let words = if inside { t!("Leave Voice") } else { t!("Join Voice") };
-    let control = button(center(icon(Icon::Headset, 16, color)))
+    let control = button(center(icon(Icon::Headset, 16, color.get())))
         .width(size)
         .height(30)
         .padding(0)
@@ -53,13 +54,13 @@ pub(super) fn channel_headset<'a>(app: &App, room: Room) -> Element<'a, Message>
     let (color, words) =
         if inside { (GREEN, t!("Leave Voice")) } else { (theme::TEXT, t!("Join Voice")) };
     // Official: `.voice-button-small`, lit up #ffffff2e under the pointer.
-    let control = button(center(icon(Icon::Headset, 13, color)))
+    let control = button(center(icon(Icon::Headset, 13, color.get())))
         .width(20)
         .height(20)
         .padding(0)
         .style(|_, status| button::Style {
             background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then(|| Color::from_rgba8(0xff, 0xff, 0xff, 0x2e as f32 / 255.0).into()),
+                .then(|| Shade::rgba(0xff, 0xff, 0xff, 0x2e as f32 / 255.0).into()),
             border: border::rounded(4),
             ..button::Style::default()
         })
@@ -92,7 +93,7 @@ pub(super) fn rail_picture<'a>(size: f32, round: bool) -> Element<'a, Message> {
         .center(size)
         .style(move |_| container::Style {
             background: Some(Color::BLACK.into()),
-            border: Border { color: GREEN, width: 2.0, radius: corner.into() },
+            border: Border { color: GREEN.get(), width: 2.0, radius: corner.into() },
             ..container::Style::default()
         })
         .into()
@@ -113,7 +114,7 @@ pub(super) fn picture<'a>(
         return picture;
     }
     let ring = container(Space::new().width(size).height(size)).style(move |_| container::Style {
-        border: Border { color: SPEAKING, width: 1.5, radius: (size / 2.0).into() },
+        border: Border { color: SPEAKING.get(), width: 1.5, radius: (size / 2.0).into() },
         ..container::Style::default()
     });
     stack![picture, ring].into()
@@ -135,7 +136,7 @@ pub(super) fn company<'a>(app: &'a App, room: Room, on: Color) -> Option<Element
             return container(icon(Icon::MicrophoneOff, 9, theme::TEXT_SOFT))
                 .center(16)
                 .style(|_| container::Style {
-                    border: Border { color: theme::TEXT_SOFT, width: 1.0, radius: 8.0.into() },
+                    border: Border { color: theme::TEXT_SOFT.get(), width: 1.0, radius: 8.0.into() },
                     ..container::Style::default()
                 })
                 .into();
@@ -165,7 +166,7 @@ pub(super) fn own_line<'a>(app: &App, room: Room) -> Option<Element<'a, Message>
 
 /// A small button with how someone's voice stands.
 fn state<'a>(symbol: Icon, color: Color, words: String, press: Option<Message>) -> Element<'a, Message> {
-    let control = button(center(lit_icon(symbol, 13, color, theme::TEXT)))
+    let control = button(center(lit_icon(symbol, 13, color, theme::TEXT.get())))
         .width(22)
         .height(22)
         .padding(0)
@@ -183,7 +184,7 @@ pub(super) fn own_microphone<'a>(app: &App, room: Room) -> Option<Element<'a, Me
     let symbol = if muted { Icon::MicrophoneOff } else { Icon::Microphone };
     let color = if app.own_account().is_some_and(|own| app.speaks(own)) && !muted { GREEN } else { NAME };
     let words = if muted { t!("Unmute") } else { t!("Mute") };
-    Some(state(symbol, color, words.to_owned(), Some(Message::Call(Event::Mute))))
+    Some(state(symbol, color.get(), words.to_owned(), Some(Message::Call(Event::Mute))))
 }
 
 /// Someone else's speaker, at the right of theirs while they are in voice:
@@ -208,7 +209,7 @@ pub(super) fn speaker<'a>(app: &App, room: Room, account: u64) -> Option<Element
         (true, true) => t!("Unmute for me"),
     };
     let press = inside.then_some(Message::Call(Event::MuteOther(account)));
-    Some(state(symbol, color, words.to_owned(), press))
+    Some(state(symbol, color.get(), words.to_owned(), press))
 }
 
 /// Beside a conversation with a friend once one of the two is in voice:
@@ -220,7 +221,7 @@ pub(super) fn beside<'a>(app: &'a App, peer: u64, width: f32) -> Option<Element<
         return None;
     }
     let person = |account: u64, name: String, badge, below, end: Option<Element<'a, Message>>| {
-        let picture = picture(app, room, account, 24.0, Some(badge), BODY);
+        let picture = picture(app, room, account, 24.0, Some(badge), BODY.get());
         let name = text(name).size(12).color(NAME).wrapping(text::Wrapping::None);
         let words = container(column![name, below]).width(Fill).clip(true);
         row![picture, words, end].spacing(8).align_y(Alignment::Center)
@@ -283,7 +284,7 @@ fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .padding(9)
         .style(|_| container::Style {
             background: Some(SELECTED.into()),
-            border: Border { color: CARD_LINE, width: 1.0, radius: 3.0.into() },
+            border: Border { color: CARD_LINE.get(), width: 1.0, radius: 3.0.into() },
             ..container::Style::default()
         })
         .into()
@@ -397,17 +398,17 @@ pub(super) fn question<'a>(app: &App, place: Place) -> Option<Element<'a, Messag
         .padding(Padding::ZERO.top(4)),
     );
     let panel = container(panel).width(430).padding(18).style(|_| container::Style {
-        background: Some(Color::from_rgb8(0x15, 0x17, 0x1e).into()),
-        border: Border { color: theme::LINE, width: 1.0, radius: 3.0.into() },
+        background: Some(Shade::rgb(0x15, 0x17, 0x1e).into()),
+        border: Border { color: theme::LINE.get(), width: 1.0, radius: 3.0.into() },
         shadow: Shadow {
-            color: Color::from_rgba8(0, 0, 0, 0.5),
+            color: Shade::rgba(0, 0, 0, 0.5).get(),
             offset: Vector::new(0.0, 4.0),
             blur_radius: 14.0,
         },
         ..container::Style::default()
     });
     let scrim = container(space()).width(Fill).height(Fill).style(|_| container::Style {
-        background: Some(Color::from_rgba8(0, 0, 0, 0.35).into()),
+        background: Some(Shade::rgba(0, 0, 0, 0.35).into()),
         border: border::rounded(4),
         ..container::Style::default()
     });

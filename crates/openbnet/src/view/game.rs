@@ -5,7 +5,7 @@
 use iced::border::Radius;
 use iced::widget::{
     Space, Stack, button, center, column, container, keyed_column, mouse_area, opaque,
-    responsive, row, scrollable, space, stack, text, tooltip,
+    responsive, row, scrollable, space, stack, text, tooltip, pin,
 };
 use iced::{Alignment, ContentFit, Element, Fill, Padding, Shrink, Size};
 use openbnet_content::{
@@ -23,6 +23,7 @@ use openbnet_core::classic;
 use crate::app::{self, App, Menu, Message, Page as ShownPage, WebPage};
 use crate::downloads::Kind;
 use crate::home;
+use crate::look;
 use crate::media::{Key, Picture, Slot};
 use crate::model::{self, Installed, MenuEntry, Press};
 use crate::news::{self, More, News, Turn};
@@ -41,6 +42,9 @@ const CONTROL_HEIGHT: f32 = 27.0;
 const PLAY_HEIGHT: f32 = 47.0;
 
 pub fn page(app: &App) -> Element<'_, Message> {
+    if look::is_own() {
+        return under_band(app);
+    }
     // The age rating is closer to the window's edge.
     let is_rated = app.rating().is_some() && app.web_page().is_some();
     let left = if is_rated { RATING_MARGIN } else { MARGIN };
@@ -50,24 +54,112 @@ pub fn page(app: &App) -> Element<'_, Message> {
         .padding(Padding::ZERO.left(left).bottom(14))
         .align_y(Alignment::End);
     let left = stack![logo(app), controls].width(LOGO.0).height(Fill);
-    let news = match app.web_page() {
+    let news = beside_controls(app);
+    let foreground = row![left, news].width(Fill).height(Fill);
+
+    stack![art(app), foreground].width(Fill).height(Fill).into()
+}
+
+/// The publisher's web page about the game, or the news about it.
+fn beside_controls(app: &App) -> Element<'_, Message> {
+    let own = look::is_own();
+    match app.web_page() {
         Some(page) => {
             let alert = app.alert().map(|words| {
                 let line = responsive(move |size| alert(words, size.width));
                 container(line).height(48).padding(Padding::ZERO.right(14).left(14))
             });
             container(column![alert, super::web::page(app, page)])
-                .padding(Padding::ZERO.top(12).right(4))
+                .padding(Padding::ZERO.top(if own { 0 } else { 12 }).right(if own { 0 } else { 4 }))
+                .into()
         }
         None if app.is_finding_out() => {
-            container(center(text(t!("Loading…")).size(13).color(theme::TEXT_MUTED)))
+            center(text(t!("Loading…")).size(13).color(theme::TEXT_MUTED)).into()
         }
         None => container(responsive(|size| right(app, size)))
-            .padding(Padding::ZERO.top(12).right(18).bottom(14).left(4)),
-    };
-    let foreground = row![left, news].width(Fill).height(Fill);
+            .padding(Padding::ZERO.top(12).right(18).bottom(14).left(if own { 24 } else { 4 }))
+            .into(),
+    }
+}
 
-    stack![art(app), foreground].width(Fill).height(Fill).into()
+/// openbnet's own layout: the art and the logo in a band across the page,
+/// under it a bar with the controls, and under that the news.
+fn under_band(app: &App) -> Element<'_, Message> {
+    responsive(move |page| {
+        let height = (page.height * 0.28).clamp(140.0, 240.0);
+        column![band(app, height), action_bar(app), beside_controls(app)].into()
+    })
+    .into()
+}
+
+fn band(app: &App, height: f32) -> Element<'_, Message> {
+    /// How much of the art is above the band: faces are in its upper half.
+    const ABOVE: f32 = 0.22;
+    let art: Element<'_, Message> = match shown(app, app.art(), Slot::Background) {
+        Some(art) => {
+            let art = container(rounded_picture(art, ContentFit::Cover, 1.0, Radius::default()))
+                .width(ART.0)
+                .height(ART.1);
+            let above = (ART.1 * ABOVE).min(ART.1 - height);
+            // Only what is over the first layer is clipped by every renderer.
+            let art = stack![space(), pin(art).y(-above), blank(theme::fade_left), blank(theme::fade_bottom)];
+            container(art.width(ART.0).height(height).clip(true)).align_right(Fill).into()
+        }
+        None => blank(theme::hero(theme::accent(app.title))),
+    };
+    let logo: Element<'_, Message> = match shown(app, app.logo(), Slot::Logo) {
+        Some(logo) => container(picture(logo, ContentFit::Contain, 1.0))
+            .width(height * 1.5)
+            .height(height)
+            .into(),
+        None => container(text(app.shelf.name_of(app.title)).size(32).font(bold()))
+            .height(Fill)
+            .padding([0, 24])
+            .align_y(Alignment::Center)
+            .into(),
+    };
+    stack![art, logo].width(Fill).height(height).into()
+}
+
+/// The controls beside each other: what to play, then Play.
+fn action_bar(app: &App) -> Element<'_, Message> {
+    const PLAY_WIDTH: f32 = LEFT_WIDTH;
+    let starter = app.starter().filter(|_| app.web_page().is_some());
+    let (note, left, play): (_, Element<'_, Message>, _) = match starter {
+        Some(starter) => {
+            let left = match app.is_out(app.product()) {
+                true => status(app),
+                false => rating(app).unwrap_or_else(|| space().into()),
+            };
+            (None, left, starter_items(app, starter).into())
+        }
+        None => {
+            let licenses = app.licenses();
+            let version = (app.title.variants.len() > 1).then(|| version_picker(app, app.title));
+            let account = license_picker(app, app.title, &licenses);
+            let is_picked = account.is_some() && !app.signs_in(app.product());
+            // One alone is as wide as each of two.
+            let rest = (version.is_none() || account.is_none()).then(space::horizontal);
+            let pickers = row![version, account, rest].spacing(10);
+            let has_pickers = app.title.variants.len() > 1 || !licenses.is_empty();
+            let left = column![
+                has_pickers.then_some(pickers),
+                is_picked.then(license_note),
+                status(app),
+                needs_key(app).then(|| cd_key(11)),
+            ]
+            .spacing(7);
+            (sign_in_note(app), left.into(), play(app))
+        }
+    };
+    let controls = row![container(left).width(Fill), container(play).width(PLAY_WIDTH)]
+        .spacing(20)
+        .align_y(Alignment::Center);
+    container(column![note, controls].spacing(10))
+        .width(Fill)
+        .padding([13, 24])
+        .style(theme::action_bar)
+        .into()
 }
 
 pub fn shown<'a>(app: &'a App, image: &Option<ImageRef>, slot: Slot) -> Option<&'a Picture> {
@@ -82,7 +174,7 @@ const ART: (f32, f32) = (500.0, 651.0);
 /// bottom.
 fn art(app: &App) -> Element<'_, Message> {
     // The page ends in the window's bottom left corner.
-    let corner = Radius::default().bottom_left(app.corner());
+    let corner = Radius::default().bottom_left(app.page_corner());
     let background = shown(app, app.art(), Slot::Background);
     let Some(background) = background else {
         let accent = theme::accent(app.title);
@@ -140,18 +232,7 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     let licenses = app.licenses();
     let mut panel = column![].spacing(7);
 
-    if classic::find(app.product()).is_some() {
-        let words = t!("Battle.net cannot sign you in to this game. Login in-game with a classic Diablo II account, which is separate from your Battle.net account. You can create a new account in-game.");
-        let note = text(words).size(12).color(theme::TEXT_SOFT);
-        panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
-    } else if !app.settings.client.online_services && app.could_sign_in(app.product()) {
-        // The same place and look: this game too asks for the login itself.
-        let words = t!("OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.");
-        let note = text(words).size(12).color(theme::TEXT_SOFT);
-        panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
-    } else if app.signed_in_elsewhere && app.could_sign_in(app.product()) {
-        let words = t!("OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.");
-        let note = text(words).size(12).color(theme::TEXT_SOFT);
+    if let Some(note) = sign_in_note(app) {
         panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
     }
     if let Some(heading) = model::picker_heading(title, !licenses.is_empty()) {
@@ -160,34 +241,68 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     if title.variants.len() > 1 {
         panel = panel.push(version_picker(app, title));
     }
-    if let Some(selected) = app.selected_license(app.product(), &licenses) {
-        let entries = licenses
-            .iter()
-            .map(|license| MenuEntry::Item {
-                label: model::license_label(title, license),
-                selected: license.key == selected.key,
-                value: Message::SelectLicense(license.key.clone()),
-            })
-            .collect();
-        let label = model::license_label(title, selected);
-        panel = panel.push(dropdown(app, Menu::License, label, entries));
+    if let Some(picker) = license_picker(app, title, &licenses) {
+        panel = panel.push(picker);
         if !app.signs_in(app.product()) {
-            panel = panel.push(
-                text(crate::tr::text(model::LICENSE_NOTE))
-                    .size(10)
-                    .color(theme::TEXT_MUTED)
-                    .wrapping(text::Wrapping::None),
-            );
+            panel = panel.push(license_note());
         }
     }
     panel = panel.push(play(app));
     panel = panel.push(status(app));
-    let is_there = matches!(app.current_install(), Some(Installed::Present { .. }));
-    let has_key = || app.has_classic(app.product()) == Some(true);
-    if classic::find(app.product()).is_some() && !is_there && !has_key() {
+    if needs_key(app) {
         panel = panel.push(cd_key(11));
     }
     panel.into()
+}
+
+/// Why the game asks for a login itself, if it does.
+fn sign_in_note<'a>(app: &App) -> Option<Element<'a, Message>> {
+    let words = if classic::find(app.product()).is_some() {
+        t!("Battle.net cannot sign you in to this game. Login in-game with a classic Diablo II account, which is separate from your Battle.net account. You can create a new account in-game.")
+    } else if !app.could_sign_in(app.product()) {
+        return None;
+    } else if !app.settings.client.online_services {
+        t!("OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.")
+    } else if app.signed_in_elsewhere {
+        t!("OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.")
+    } else {
+        return None;
+    };
+    Some(text(words).size(12).color(theme::TEXT_SOFT).into())
+}
+
+/// The account's games to choose from, where it has the game more than once.
+fn license_picker<'a>(
+    app: &'a App,
+    title: &'static Title,
+    licenses: &[&openbnet_account::License],
+) -> Option<Element<'a, Message>> {
+    let selected = app.selected_license(app.product(), licenses)?;
+    let entries = licenses
+        .iter()
+        .map(|license| MenuEntry::Item {
+            label: model::license_label(title, license),
+            selected: license.key == selected.key,
+            value: Message::SelectLicense(license.key.clone()),
+        })
+        .collect();
+    Some(dropdown(app, Menu::License, model::license_label(title, selected), entries))
+}
+
+/// For a game that asks for the account itself.
+fn license_note<'a>() -> Element<'a, Message> {
+    text(crate::tr::text(model::LICENSE_NOTE))
+        .size(10)
+        .color(theme::TEXT_MUTED)
+        .wrapping(text::Wrapping::None)
+        .into()
+}
+
+/// Whether the game asks for a CD key before it can be installed.
+fn needs_key(app: &App) -> bool {
+    classic::find(app.product()).is_some()
+        && !matches!(app.current_install(), Some(Installed::Present { .. }))
+        && app.has_classic(app.product()) != Some(true)
 }
 
 /// Says that a game asks for a CD key, with a link to the account's.
@@ -207,6 +322,16 @@ pub fn cd_key<'a>(size: u32) -> Element<'a, Message> {
 /// What the publisher offers to those without the game. The shop's page
 /// beside it has the button to buy it.
 fn starter_controls<'a>(app: &'a App, starter: &'a Starter) -> Element<'a, Message> {
+    let aside = if app.rating().is_some() { MARGIN - RATING_MARGIN } else { 0.0 };
+    let items = container(starter_items(app, starter)).padding(Padding::ZERO.left(aside));
+    let below = match app.is_out(app.product()) {
+        true => Some(status(app)),
+        false => rating(app),
+    };
+    column![items, below].spacing(9).into()
+}
+
+fn starter_items<'a>(app: &'a App, starter: &'a Starter) -> iced::widget::Column<'a, Message> {
     let mut items = column![].spacing(9).align_x(Alignment::Center).width(Fill);
     for item in &starter.items {
         let (message, leaves) = match &item.action {
@@ -233,13 +358,7 @@ fn starter_controls<'a>(app: &'a App, starter: &'a Starter) -> Element<'a, Messa
         };
         items = items.push(item.on_press_maybe(message));
     }
-    let aside = if app.rating().is_some() { MARGIN - RATING_MARGIN } else { 0.0 };
-    let items = container(items).padding(Padding::ZERO.left(aside));
-    let below = match app.is_out(app.product()) {
-        true => Some(status(app)),
-        false => rating(app),
-    };
-    column![items, below].spacing(9).into()
+    items
 }
 
 /// The age rating, at the window's edge: the board's symbol, and beside it
@@ -599,7 +718,8 @@ fn leaves<'a>(link: &Link) -> Option<Element<'a, Message>> {
 /// The buttons above the page; the other links are in a menu.
 fn links(app: &App) -> Element<'_, Message> {
     let (shown, rest) = app.links();
-    let mut bar = row![space::horizontal()].spacing(7).height(24);
+    // At the right end, or in openbnet's own layout at the left.
+    let mut bar = row![(!look::is_own()).then(space::horizontal)].spacing(7).height(24);
     if shown.is_empty() {
         return container(bar).into();
     }
@@ -714,6 +834,7 @@ fn banner<'a>(app: &'a App, page: &'a Page, width: f32) -> Element<'a, Message> 
     let count = page.banners.len();
     // The proportions of the official page, for which the pictures are made.
     let height = (width / 2.985).clamp(200.0, 400.0);
+    let corners = Radius::new(theme::picture_round());
     let slide = |index: usize| -> Element<'a, Message> {
         let card = &page.banners[index];
         let text_width = width * if width < NARROW { 0.72 } else { 0.62 };
@@ -722,14 +843,14 @@ fn banner<'a>(app: &'a App, page: &'a Page, width: f32) -> Element<'a, Message> 
         }
         // The blank shows until the picture is there.
         stack![
-            blank(theme::banner_blank(theme::accent(app.title))),
+            blank(theme::rounded(corners, theme::banner_blank(theme::accent(app.title)))),
             shown(app, &card.image, Slot::Banner)
-                .map(|image| picture(image, ContentFit::Cover, 1.0)),
-            blank(theme::banner_shade),
+                .map(|image| rounded_picture(image, ContentFit::Cover, 1.0, corners)),
+            blank(theme::rounded(corners, theme::banner_shade)),
             container(banner_text(app, card, width))
                 .width(text_width)
                 .height(Fill)
-                .align_x(Alignment::Center)
+                .align_x(look::pick(Alignment::Start, Alignment::Center))
                 .align_y(Alignment::Center),
         ]
         .width(Fill)
@@ -851,6 +972,7 @@ const NARROW: f32 = 560.0;
 
 fn banner_text<'a>(app: &'a App, card: &'a Card, width: f32) -> Element<'a, Message> {
     let narrow = width < NARROW;
+    let align = look::pick(Alignment::Start, Alignment::Center);
     let (margin, logo_size) = if narrow {
         (24, (120, 62))
     } else {
@@ -859,7 +981,7 @@ fn banner_text<'a>(app: &'a App, card: &'a Card, width: f32) -> Element<'a, Mess
     let mut content = column![]
         .spacing(if narrow { 8 } else { 12 })
         .padding([0, margin])
-        .align_x(Alignment::Center);
+        .align_x(align);
     if let Some(logo) = shown(app, &card.logo, Slot::BannerLogo) {
         content = content.push(
             container(picture(logo, ContentFit::Contain, 1.0))
@@ -878,14 +1000,14 @@ fn banner_text<'a>(app: &'a App, card: &'a Card, width: f32) -> Element<'a, Mess
         text(&card.title)
             .size(if narrow { 14 } else { 16 })
             .font(bold())
-            .align_x(Alignment::Center),
+            .align_x(align),
     );
     if !card.summary.is_empty() {
         content = content.push(
             text(&card.summary)
                 .size(if narrow { 11 } else { 12 })
                 .color(theme::TEXT_SOFT)
-                .align_x(Alignment::Center),
+                .align_x(align),
         );
     }
     let buttons = news::banner_buttons(&app.shelf, card);
@@ -898,7 +1020,7 @@ fn banner_text<'a>(app: &'a App, card: &'a Card, width: f32) -> Element<'a, Mess
             row(buttons)
                 .spacing(if narrow { 8 } else { 12 })
                 .wrap()
-                .align_x(Alignment::Center),
+                .align_x(align),
         );
     }
     content.into()
@@ -960,10 +1082,17 @@ fn cards<'a>(app: &'a App, page: &'a Page, width: f32) -> Element<'a, Message> {
 }
 
 /// The picture of a card, with the length if it is of a video.
-fn thumbnail<'a>(app: &'a App, card: &'a Card, slot: Slot, width: f32) -> Stack<'a, Message> {
+fn thumbnail<'a>(
+    app: &'a App,
+    card: &'a Card,
+    slot: Slot,
+    width: f32,
+    corners: Radius,
+) -> Stack<'a, Message> {
     let mut art = stack![
-        blank(theme::placeholder),
-        shown(app, &card.image, slot).map(|image| picture(image, ContentFit::Cover, 1.0)),
+        blank(theme::rounded(corners, theme::placeholder)),
+        shown(app, &card.image, slot)
+            .map(|image| rounded_picture(image, ContentFit::Cover, 1.0, corners)),
     ]
     .width(width)
     .height(width * 9.0 / 16.0)
@@ -1010,7 +1139,7 @@ fn video_row<'a>(
 }
 
 fn video<'a>(app: &'a App, card: &'a Card, width: f32, is_new: bool) -> Element<'a, Message> {
-    let mut art = thumbnail(app, card, Slot::Tile, width);
+    let mut art = thumbnail(app, card, Slot::Tile, width, theme::picture_round().into());
     if is_new {
         let badge = text(t!("NEW")).size(9).font(semibold()).color(theme::SHOP);
         art = art.push(
@@ -1073,7 +1202,7 @@ fn offer_card<'a>(app: &'a App, offer: &'a HomeCard, width: f32) -> Element<'a, 
     ]
     .spacing(4);
     button(column![
-        thumbnail(app, card, Slot::Tile, width),
+        thumbnail(app, card, Slot::Tile, width, theme::picture_top()),
         container(words)
             .padding([CARD_PADDING.0, CARD_PADDING.1])
             .width(Fill)
@@ -1130,7 +1259,7 @@ fn article<'a>(app: &'a App, card: &'a Card, width: f32) -> Element<'a, Message>
     .spacing(4)
     .width(Fill);
     button(
-        row![thumbnail(app, card, Slot::Tile, width / 3.0), words]
+        row![thumbnail(app, card, Slot::Tile, width / 3.0, theme::picture_round().into()), words]
             .spacing(16)
             .align_y(Alignment::Center),
     )
@@ -1161,7 +1290,7 @@ fn news_card<'a>(
     words = words.push(text(&card.title).size(CARD_TITLE_SIZE).font(bold()));
 
     button(column![
-        thumbnail(app, card, Slot::Card, width),
+        thumbnail(app, card, Slot::Card, width, theme::picture_top()),
         container(words)
             .padding([CARD_PADDING.0, CARD_PADDING.1])
             .width(Fill)

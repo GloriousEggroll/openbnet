@@ -13,6 +13,7 @@ use super::social::{self, Badge, menu_entry, menu_panel};
 use crate::app::{App, Message};
 use crate::chat::{Group, Notifications, Notify};
 use crate::popup::{Width, popup};
+use crate::look::Shade;
 use crate::theme;
 use openbnet_social::report::Reason;
 
@@ -30,29 +31,29 @@ const REPORT_WIDTH: f32 = 700.0;
 /// Official: `.notification-settings-header`, `.notification-settings-row`,
 /// a border of `#ffffff1f`; also `.filter-list .filter-body`,
 /// `--blz-white-opacity-12`.
-const TABLE_LINE: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.12);
+const TABLE_LINE: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.12);
 /// The channels' part of the table: `th width="55%"` of it, the three
 /// columns 15% each.
 const CHANNEL_COLUMN: f32 = 242.0;
 const CHOICE_COLUMN: f32 = 66.0;
 /// Official: `.bn-radio-standin`, `#ffffff0f`; under the pointer
 /// `#ffffff1f`.
-const RADIO: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.06);
-const RADIO_HOVER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.12);
+const RADIO: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.06);
+const RADIO_HOVER: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.12);
 /// Official: `dot-blue.svg`, "Blue-500", `#148EFF`.
-const RADIO_DOT: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
+const RADIO_DOT: Shade = Shade::rgb(0x14, 0x8e, 0xff);
 /// Official: `.notification-settings.disabled .bn-radio-label`,
 /// `.channel-column`, `opacity: .4`.
 const DISABLED_OPACITY: f32 = 0.4;
 /// Official: `.filter-list li`, `--blz-white-opacity-72`; chosen or under
 /// the pointer `#fff`.
-const MEMBER_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const MEMBER_TEXT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// Official: `.filter-list li:hover`, `#ffffff0d`; `li.active`,
 /// `#ffffff1a`.
-const MEMBER_HOVER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.05);
-const MEMBER_CHOSEN: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.10);
+const MEMBER_HOVER: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.05);
+const MEMBER_CHOSEN: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.10);
 /// Official: `checked-green.svg`, `#7ED321`.
-const CHOSEN_CHECK: Color = Color::from_rgb8(0x7e, 0xd3, 0x21);
+const CHOSEN_CHECK: Shade = Shade::rgb(0x7e, 0xd3, 0x21);
 
 /// The menu under a group's name: what anyone may do, and what only those
 /// who run it may.
@@ -105,21 +106,21 @@ fn bell_heading(channel: &str, chat: bool) -> String {
 }
 
 /// Official: `.bn-dropdown .menu`, `--blz-grey-500`.
-const BELL_MENU: Color = Color::from_rgb8(0x1a, 0x1c, 0x23);
+const BELL_MENU: Shade = Shade::rgb(0x1a, 0x1c, 0x23);
 /// Official: `.bn-dropdown`, `border: 1px solid #000`.
-const BELL_MENU_EDGE: Color = Color::BLACK;
+const BELL_MENU_EDGE: Shade = Shade::rgb(0, 0, 0);
 /// Official: `.bn-dropdown .menu`, `box-shadow: 0 0 0 1px
 /// var(--blz-white-opacity-12) inset`; also `.item.divider`,
 /// `--blz-white-opacity-12`.
-const BELL_MENU_LINE: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.12);
+const BELL_MENU_LINE: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.12);
 /// Official: `.bn-dropdown .menu`, `box-shadow: 0 5px 10px #000000bf`.
-const BELL_MENU_SHADOW: Color = Color::from_rgba8(0, 0, 0, 0.75);
+const BELL_MENU_SHADOW: Shade = Shade::rgba(0, 0, 0, 0.75);
 /// Official: `.bn-dropdown .menu`, `--blz-white-opacity-72`; also
 /// `.bn-radio-label-text` and `.pseudo-link`, `#ffffffb8`.
-const BELL_MENU_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const BELL_MENU_TEXT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// Official: `.bn-dropdown .item:hover`, `--blz-white-opacity-06`, and
 /// `#fff` text (`.pseudo-link:hover` too).
-const BELL_ITEM_HOVER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.06);
+const BELL_ITEM_HOVER: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.06);
 
 /// What a channel's bell offers, as the official client's
 /// `channelNotificationsDropdown`: "Notifications for <channel>", what that
@@ -152,7 +153,7 @@ pub(super) fn bell_menu<'a>(
                 let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: lit.then(|| BELL_ITEM_HOVER.into()),
-                    text_color: if lit { Color::WHITE } else { BELL_MENU_TEXT },
+                    text_color: if lit { Color::WHITE } else { BELL_MENU_TEXT.get() },
                     ..button::Style::default()
                 }
             })
@@ -238,7 +239,7 @@ pub(super) fn bell_menu<'a>(
         .style(|_| container::Style {
             background: Some(BELL_MENU_EDGE.into()),
             shadow: iced::Shadow {
-                color: BELL_MENU_SHADOW,
+                color: BELL_MENU_SHADOW.get(),
                 offset: iced::Vector::new(0.0, 5.0),
                 blur_radius: 10.0,
             },
@@ -268,7 +269,7 @@ fn radio<'a>(chosen: bool, press: Option<Message>, width: f32) -> Element<'a, Me
     let enabled = press.is_some();
     let dot = chosen.then(|| {
         container(Space::new().width(7).height(7)).style(move |_| container::Style {
-            background: Some(faded(RADIO_DOT, enabled).into()),
+            background: Some(faded(RADIO_DOT.get(), enabled).into()),
             border: border::rounded(3.5),
             ..container::Style::default()
         })
@@ -280,7 +281,7 @@ fn radio<'a>(chosen: bool, press: Option<Message>, width: f32) -> Element<'a, Me
         .style(move |_, status| button::Style {
             background: Some(
                 faded(
-                    if matches!(status, button::Status::Hovered) { RADIO_HOVER } else { RADIO },
+                    if matches!(status, button::Status::Hovered) { RADIO_HOVER.get() } else { RADIO.get() },
                     enabled,
                 )
                 .into(),
@@ -313,7 +314,7 @@ fn notifications<'a>(group: &'a Group, settings: &'a Notifications, busy: bool) 
             .on_press_maybe(enabled.then_some(Message::ChannelNotify(None, notify)));
         container(words).center_x(column_width).into()
     };
-    let shade = faded(theme::TEXT, enabled);
+    let shade = faded(theme::TEXT.get(), enabled);
     let underlined = |content: Element<'a, Message>| -> Element<'a, Message> {
         column![content, container(Space::new().width(Fill).height(1)).style(|_| container::Style {
             background: Some(TABLE_LINE.into()),
@@ -466,7 +467,7 @@ fn report<'a>(
             .padding(4)
             .style(|_| container::Style {
                 background: Some(DIALOG.into()),
-                border: iced::Border { color: TAB_LINE, width: 1.0, radius: 2.0.into() },
+                border: iced::Border { color: TAB_LINE.get(), width: 1.0, radius: 2.0.into() },
                 ..container::Style::default()
             })
             .into()
@@ -491,15 +492,15 @@ fn report<'a>(
             },
             border: iced::Border {
                 color: match status {
-                    iced::widget::text_editor::Status::Focused { .. } => theme::TEXT,
-                    _ => BOX,
+                    iced::widget::text_editor::Status::Focused { .. } => theme::TEXT.get(),
+                    _ => BOX.get(),
                 },
                 width: 1.0,
                 radius: 2.0.into(),
             },
-            placeholder: theme::TEXT_SOFT,
-            value: theme::TEXT,
-            selection: theme::ACCENT,
+            placeholder: theme::TEXT_SOFT.get(),
+            value: theme::TEXT.get(),
+            selection: theme::ACCENT.get(),
         });
     let small = |words: &'static str, style: fn(&iced::Theme, button::Status) -> button::Style| {
         button(center(text(words).size(12).font(bold())))
@@ -559,7 +560,7 @@ fn transfer<'a>(
         }
         let on = chosen == Some(member.account);
         let badge = if member.online { Badge::Online } else { Badge::Offline };
-        let picture = super::chat::picture(app, member.account, 26.0, Some(badge), DIALOG);
+        let picture = super::chat::picture(app, member.account, 26.0, Some(badge), DIALOG.get());
         let check = on.then(|| icon(Icon::Check, 14, CHOSEN_CHECK));
         let line = row![
             picture,
@@ -581,7 +582,7 @@ fn transfer<'a>(
                     } else {
                         over.then(|| MEMBER_HOVER.into())
                     },
-                    text_color: if on || over { theme::TEXT } else { MEMBER_TEXT },
+                    text_color: if on || over { theme::TEXT.get() } else { MEMBER_TEXT.get() },
                     border: border::rounded(3),
                     ..button::Style::default()
                 }

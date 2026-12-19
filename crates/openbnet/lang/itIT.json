@@ -924,5 +924,9 @@
   "Works in games too: {key}": "Funziona anche nei giochi: {key}",
   "To use it in games too, bind a key to this in Hyprland: {name}": "Per usarlo anche nei giochi, associa un tasto a questo in Hyprland: {name}",
   "To use it in games too, give it a key in the desktop's settings.": "Per usarlo anche nei giochi, assegnagli un tasto nelle impostazioni del desktop.",
-  "To use it in games too, install OpenBattlenet's entry in the application menu.": "Per usarlo anche nei giochi, installa la voce di OpenBattlenet nel menu delle applicazioni."
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "Per usarlo anche nei giochi, installa la voce di OpenBattlenet nel menu delle applicazioni.",
+  "LAYOUT": "LAYOUT",
+  "Use OpenBattlenet layout": "Usa il layout OpenBattlenet",
+  "Use official layout": "Usa il layout ufficiale",
+  "Games": "Giochi"
 }

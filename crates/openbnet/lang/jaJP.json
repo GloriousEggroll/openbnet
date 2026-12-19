@@ -912,5 +912,9 @@
   "Works in games too: {key}": "ゲーム中も使えます: {key}",
   "To use it in games too, bind a key to this in Hyprland: {name}": "ゲーム中も使うには、Hyprlandでこれにキーを割り当ててください: {name}",
   "To use it in games too, give it a key in the desktop's settings.": "ゲーム中も使うには、デスクトップの設定でキーを割り当ててください。",
-  "To use it in games too, install OpenBattlenet's entry in the application menu.": "ゲーム中も使うには、OpenBattlenetをアプリケーションメニューに登録してください。"
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "ゲーム中も使うには、OpenBattlenetをアプリケーションメニューに登録してください。",
+  "LAYOUT": "レイアウト",
+  "Use OpenBattlenet layout": "OpenBattlenetのレイアウトを使用",
+  "Use official layout": "公式のレイアウトを使用",
+  "Games": "ゲーム"
 }

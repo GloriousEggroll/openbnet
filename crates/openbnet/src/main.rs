@@ -27,6 +27,7 @@ mod icon;
 mod installer;
 mod instance;
 mod link;
+mod look;
 mod media;
 mod model;
 mod moving;
@@ -52,7 +53,6 @@ mod web;
 mod web_pane;
 
 /// openbnet's icon.
-const ICON: &[u8] = include_bytes!("../assets/openbattlenet.svg");
 
 fn main() -> iced::Result {
     let paths = app::Paths::discover();

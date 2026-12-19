@@ -936,5 +936,9 @@
   "Works in games too: {key}": "Работает и в играх: {key}",
   "To use it in games too, bind a key to this in Hyprland: {name}": "Чтобы использовать и в играх, назначьте в Hyprland клавишу для: {name}",
   "To use it in games too, give it a key in the desktop's settings.": "Чтобы использовать и в играх, назначьте клавишу в настройках рабочего стола.",
-  "To use it in games too, install OpenBattlenet's entry in the application menu.": "Чтобы использовать и в играх, установите ярлык OpenBattlenet в меню приложений."
+  "To use it in games too, install OpenBattlenet's entry in the application menu.": "Чтобы использовать и в играх, установите ярлык OpenBattlenet в меню приложений.",
+  "LAYOUT": "ОФОРМЛЕНИЕ",
+  "Use OpenBattlenet layout": "Использовать оформление OpenBattlenet",
+  "Use official layout": "Использовать официальное оформление",
+  "Games": "Игры"
 }

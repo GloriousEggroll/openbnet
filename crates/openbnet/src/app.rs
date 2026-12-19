@@ -32,6 +32,7 @@ use crate::events;
 use crate::friends;
 use crate::chat;
 use crate::link;
+use crate::look::{self, Layout};
 use openbnet_social::notifications;
 use crate::frame::Edge;
 use crate::handoff::{self, Found, Handoff, Login};
@@ -316,6 +317,7 @@ pub enum SettingsPage {
 /// of a game by its title or its product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingList {
+    Layout,
     Language,
     OnLaunch,
     OnClose,
@@ -328,6 +330,7 @@ pub enum SettingList {
 /// A change under Settings › App.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientOption {
+    Layout(Layout),
     Language(&'static str),
     OnLaunch(OnLaunch),
     Countdown(bool),
@@ -1474,7 +1477,7 @@ fn refused_request(code: Option<u32>, target: &str) -> String {
 }
 
 fn own_window(size: Size, min_size: Size, resizable: bool) -> window::Settings {
-    let icon = notify::rasterize(crate::ICON, 64)
+    let icon = notify::rasterize(look::icon(), 64)
         .and_then(|(width, height, rgba)| window::icon::from_rgba(rgba, width, height).ok());
     window::Settings {
         size,
@@ -1513,6 +1516,7 @@ impl App {
             Account::new(&paths.data_dir)
         };
         store.use_services(settings.client.online_services);
+        look::set(settings.client.layout);
         let content = Content::new(&paths.cache_dir.join("content"));
         let downloads = Downloads::restore(&settings.downloads);
         App {
@@ -2292,6 +2296,12 @@ impl App {
         if self.maximized { 0.0 } else { theme::CORNER }
     }
 
+    /// The same where the page is, which openbnet's own layout has beside
+    /// its side bar.
+    pub fn page_corner(&self) -> f32 {
+        if look::is_own() { 0.0 } else { self.corner() }
+    }
+
     pub fn presentation(&self, product: &str) -> Option<&Presentation> {
         self.presentations.as_ref()?.products.get(product)
     }
@@ -2718,6 +2728,10 @@ impl App {
         self.menu = None;
         let client = &mut self.settings.client;
         match option {
+            ClientOption::Layout(layout) => {
+                client.layout = layout;
+                look::set(layout);
+            }
             ClientOption::Language(code) => {
                 if client.language() == code {
                     return Task::none();
@@ -2773,6 +2787,7 @@ impl App {
     fn reset_client_options(&mut self) -> Task<Message> {
         let language = self.settings.client.language.take();
         self.settings.client = crate::settings::ClientSettings { language, ..Default::default() };
+        look::set(self.settings.client.layout);
         // The services are off again too, as at first.
         Task::batch([self.apply_services(), self.save_autostart()])
     }
@@ -11639,6 +11654,25 @@ mod notify_tests {
         assert!(app.notification_more.is_none());
         assert!(matches!(app.chats.dialog, Some(chat::Dialog::Notifications { group: 5, .. })));
         assert!(card(&app, 7).is_some(), "it stays until dismissed");
+    }
+
+    #[test]
+    fn the_layout_changes_at_once_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        assert!(look::is_own());
+        send(&mut app, Message::ClientOption(ClientOption::Layout(Layout::Official)));
+        assert!(!look::is_own());
+        assert_eq!(app.settings.client.layout, Layout::Official);
+        // With the next start too.
+        look::set(Layout::OpenBattlenet);
+        let saved = Settings::load(&app.paths.settings);
+        assert_eq!(saved.client.layout, Layout::Official);
+        let _ = App::new(saved, app.paths.clone());
+        assert!(!look::is_own());
+        send(&mut app, Message::OpenAppSettings);
+        send(&mut app, Message::ResetSettings);
+        assert!(look::is_own());
     }
 
     #[test]

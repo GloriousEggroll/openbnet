@@ -11,6 +11,7 @@ use crate::app::{
 use crate::model::MenuEntry;
 use crate::popup::{Width, popup};
 use crate::settings::{missing_proton, proton_choices};
+use crate::look::{self, Shade};
 use crate::theme;
 
 use iced::border::Radius;
@@ -27,11 +28,11 @@ const SIDE: f32 = 170.0;
 /// What an entry has around its name: padding, symbol and mark.
 const BESIDE_NAMES: f32 = 48.0;
 const LIST_SIZE: (f32, f32) = (300.0, 250.0);
-const LIST_BACK: Color = Color::from_rgb8(0x2b, 0x31, 0x40);
+const LIST_BACK: Shade = Shade::rgb(0x2b, 0x31, 0x40);
 /// Official: a result notification, rgba(84, 168, 0, 12%) over the page,
 /// with `--blz-green-500` writing.
-const NOTICE_BACK: Color = Color::from_rgb8(0x1d, 0x28, 0x1a);
-const NOTICE_TEXT: Color = Color::from_rgb8(0x6c, 0xdb, 0x00);
+const NOTICE_BACK: Shade = Shade::rgb(0x1d, 0x28, 0x1a);
+const NOTICE_TEXT: Shade = Shade::rgb(0x6c, 0xdb, 0x00);
 /// Six choices and half of the next, as a sign that there are more.
 const LIST_HEIGHT: f32 = 200.0;
 const UNOFFICIAL: &str = mark!("Unofficial, not affiliated with Blizzard Entertainment.");
@@ -54,7 +55,11 @@ pub fn dialog(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .style(theme::rounded(Radius::new(app.corner()), theme::scrim));
     let scrim = opaque(mouse_area(scrim).on_press(Message::CloseSettings));
-    let card = container(column![heading(), row![side(app), page_of(app)].height(Fill)])
+    let card = container(if look::is_own() {
+        column![heading(), tabs(app), line(), page_of(app)]
+    } else {
+        column![heading(), row![side(app), page_of(app)].height(Fill)]
+    })
         .width(WIDTH)
         .height(HEIGHT)
         .style(theme::menu);
@@ -81,19 +86,46 @@ pub fn dialog(app: &App) -> Element<'_, Message> {
     stack![scrim, place].into()
 }
 
+fn symbol(page: SettingsPage) -> Icon {
+    match page {
+        SettingsPage::App => Icon::Gear,
+        SettingsPage::GameSettings => Icon::Games,
+        SettingsPage::FriendsChat => Icon::People,
+        SettingsPage::VoiceChat => Icon::Microphone,
+        SettingsPage::Notifications => Icon::Bell,
+        SettingsPage::Privacy => Icon::Lock,
+        SettingsPage::About => Icon::Info,
+    }
+}
+
+/// openbnet's own layout: the pages beside each other over the one shown.
+fn tabs(app: &App) -> Element<'_, Message> {
+    let tab = |page: SettingsPage| {
+        let chosen = app.settings_page == page;
+        let color = if chosen { theme::ACCENT_HOVER } else { theme::TEXT_SOFT };
+        let label = column![
+            icon(symbol(page), 17, color),
+            text(page.name()).size(11).font(semibold()).align_x(Alignment::Center),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center);
+        button(center(label))
+            .width(Fill)
+            .height(58)
+            .padding([0, 4])
+            .style(theme::side_item(chosen))
+            .on_press(Message::ShowSettingsPage(page))
+            .into()
+    };
+    let tabs = row(SettingsPage::ALL.into_iter().map(tab)).spacing(4);
+    container(tabs).padding(Padding::new(14.0).top(0)).into()
+}
+
 /// The pages, and openbnet's version under them.
 fn side(app: &App) -> Element<'_, Message> {
     let entry = |page: SettingsPage| {
         let chosen = app.settings_page == page;
-        let symbol = match page {
-            SettingsPage::App => Icon::Gear,
-            SettingsPage::GameSettings => Icon::Games,
-            SettingsPage::FriendsChat => Icon::People,
-            SettingsPage::VoiceChat => Icon::Microphone,
-            SettingsPage::Notifications => Icon::Bell,
-            SettingsPage::Privacy => Icon::Lock,
-            SettingsPage::About => Icon::Info,
-        };
+        let symbol = symbol(page);
         let mark = container(Space::new().width(2).height(Fill)).style(move |_| {
             container::Style {
                 background: chosen.then(|| theme::ACCENT.into()),
@@ -381,10 +413,10 @@ fn list_dialog(dialog: &ListDialog) -> Element<'_, Message> {
                     let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
                     button::Style {
                         background: (chosen || over)
-                            .then(|| Color::from_rgba8(255, 255, 255, 0.06).into()),
-                        text_color: theme::TEXT,
+                            .then(|| Shade::rgba(255, 255, 255, 0.06).into()),
+                        text_color: theme::TEXT.get(),
                         border: iced::Border {
-                            color: if chosen { theme::ACCENT } else { Color::TRANSPARENT },
+                            color: if chosen { theme::ACCENT.get() } else { Color::TRANSPARENT },
                             width: 1.0,
                             radius: 2.0.into(),
                         },
@@ -433,16 +465,16 @@ fn list_dialog(dialog: &ListDialog) -> Element<'_, Message> {
         .max_height(LIST_SIZE.1 + 40.0)
         .style(|_| container::Style {
             background: Some(LIST_BACK.into()),
-            border: iced::Border { color: theme::LINE, width: 1.0, radius: 3.0.into() },
+            border: iced::Border { color: theme::LINE.get(), width: 1.0, radius: 3.0.into() },
             shadow: iced::Shadow {
-                color: Color::from_rgba8(0, 0, 0, 0.5),
+                color: Shade::rgba(0, 0, 0, 0.5).get(),
                 offset: iced::Vector::new(0.0, 4.0),
                 blur_radius: 14.0,
             },
             ..container::Style::default()
         });
     let scrim = container(space()).width(Fill).height(Fill).style(|_| container::Style {
-        background: Some(Color::from_rgba8(0, 0, 0, 0.35).into()),
+        background: Some(Shade::rgba(0, 0, 0, 0.35).into()),
         border: iced::border::rounded(4),
         ..container::Style::default()
     });

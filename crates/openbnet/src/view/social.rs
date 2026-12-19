@@ -18,6 +18,7 @@ use crate::app::{AccountPage, App, FriendDialog, FriendDo, FriendSub, Menu, Mess
 use crate::friends::{self, Friend, Group, Presence, Status};
 use crate::model;
 use crate::popup::{Width, popup};
+use crate::look::{self, Shade};
 use crate::theme;
 
 pub const WIDTH: f32 = 218.0;
@@ -90,15 +91,15 @@ impl Badge {
             format!("#{r:02x}{g:02x}{b:02x}")
         };
         let shape = match self {
-            Badge::Online => format!(r#"<circle cx="8" cy="8" r="7" fill="{}"/>"#, hex(theme::ONLINE)),
+            Badge::Online => format!(r#"<circle cx="8" cy="8" r="7" fill="{}"/>"#, hex(theme::ONLINE.get())),
             Badge::Away => format!(
                 concat!(
                     r#"<circle cx="8" cy="8" r="7" fill="{}"/>"#,
                     r#"<path d="M8 4v4.3l2.6 1.6" fill="none" stroke="{}" stroke-width="1.8" "#,
                     r#"stroke-linecap="round"/>"#,
                 ),
-                hex(theme::AWAY),
-                hex(theme::PAGE),
+                hex(theme::AWAY.get()),
+                hex(theme::PAGE.get()),
             ),
             Badge::Cut => format!(
                 concat!(
@@ -106,20 +107,20 @@ impl Badge {
                     r#"stroke-linejoin="round"/>"#,
                     r#"<path d="M8 6v4M8 12.2v.1" stroke="{1}" stroke-width="1.8" stroke-linecap="round"/>"#,
                 ),
-                hex(theme::WARNING),
-                hex(theme::PAGE),
+                hex(theme::WARNING.get()),
+                hex(theme::PAGE.get()),
             ),
             Badge::Busy => format!(
                 concat!(
                     r#"<circle cx="8" cy="8" r="7" fill="{}"/>"#,
                     r#"<path d="M4.5 8h7" stroke="{}" stroke-width="2" stroke-linecap="round"/>"#,
                 ),
-                hex(theme::BUSY),
-                hex(theme::PAGE),
+                hex(theme::BUSY.get()),
+                hex(theme::PAGE.get()),
             ),
             Badge::Offline => format!(
                 r#"<circle cx="8" cy="8" r="5.6" fill="none" stroke="{}" stroke-width="2.4"/>"#,
-                hex(theme::OFFLINE),
+                hex(theme::OFFLINE.get()),
             ),
             Badge::None => String::new(),
         };
@@ -159,7 +160,7 @@ pub(super) fn avatar_picture<'a>(
 pub(super) fn faded_picture<'a>(app: &App, account: u64, size: f32) -> Element<'a, Message> {
     match app.avatars.picture(account) {
         Some(handle) => image(handle.clone()).width(size).height(size).opacity(0.48_f32).into(),
-        None => container(center(icon(Icon::NoPortrait, size as u32, theme::TEXT_MUTED)))
+        None => container(center(icon(Icon::NoPortrait, size as u32, theme::TEXT_MUTED.get())))
             .width(size)
             .height(size)
             .style(move |theme| {
@@ -200,7 +201,7 @@ fn framed<'a>(
     let picture: Element<'a, Message> = match avatar {
         Some(handle) => image(handle).width(size).height(size).into(),
         None if chat => chat_no_portrait(size),
-        None => container(center(icon(Icon::NoPortrait, size as u32, theme::TEXT)))
+        None => container(center(icon(Icon::NoPortrait, size as u32, theme::TEXT.get())))
             .width(size)
             .height(size)
             .style(move |theme| {
@@ -216,7 +217,7 @@ fn framed<'a>(
     // A big picture, as on a profile, keeps a small badge on its edge.
     let mark = (size * 0.36).min(16.0).round();
     // A thin round ring of what lies behind, as in the official client.
-    let behind = on.unwrap_or(theme::PAGE);
+    let behind = on.unwrap_or(theme::PAGE.get());
     let ring = container(badge(kind, mark))
         .padding(1.5)
         .style(move |_| container::Style {
@@ -492,7 +493,7 @@ fn account_menu(app: &App) -> Element<'_, Message> {
     let region = t!("Connected to: {region}", region = crate::tr::or_as_is(app.settings.region.name().to_owned()));
     let who = row![
         column![
-            battle_tag(&account.profile, 14, theme::FRIEND_ONLINE),
+            battle_tag(&account.profile, 14, theme::FRIEND_ONLINE.get()),
             text(region).size(11).color(theme::TEXT_SOFT),
         ]
         .spacing(2)
@@ -638,7 +639,7 @@ const NO_FRIENDS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
 
 /// A friends list with no one on it: an invitation to add someone.
 fn no_friends<'a>() -> Element<'a, Message> {
-    let picture = iced::widget::svg(iced::widget::svg::Handle::from_memory(NO_FRIENDS.as_bytes()))
+    let picture = iced::widget::svg(iced::widget::svg::Handle::from_memory(look::drawing(NO_FRIENDS).into_bytes()))
         .width(96)
         .height(96);
     let add = button(text(t!("Add a Friend")).size(12).font(semibold()))
@@ -820,7 +821,7 @@ fn friend_row<'a>(app: &'a App, friend: &'a Friend, now: u64) -> Element<'a, Mes
 }
 
 /// Behind the note on the card about a friend.
-const NOTE_BACK: Color = Color::from_rgb8(0x2c, 0x2f, 0x3a);
+const NOTE_BACK: Shade = Shade::rgb(0x2c, 0x2f, 0x3a);
 
 /// A Real ID friend's real name, unless Settings › Friends & Chat hides it.
 pub(super) fn real_name<'a>(app: &App, friend: &'a Friend) -> Option<&'a str> {
@@ -1084,7 +1085,7 @@ pub fn report_dialog<'a>(app: &'a App, report: &'a crate::app::ReportDialog) -> 
     let field = |status_over: bool| container::Style {
         background: Some(REPORT_FIELD.into()),
         border: iced::Border {
-            color: if status_over { theme::FIELD_LINE_HOVER } else { theme::FIELD_LINE },
+            color: if status_over { theme::FIELD_LINE_HOVER.get() } else { theme::FIELD_LINE.get() },
             width: 1.0,
             radius: 2.0.into(),
         },
@@ -1146,16 +1147,16 @@ pub fn report_dialog<'a>(app: &'a App, report: &'a crate::app::ReportDialog) -> 
             background: REPORT_FIELD.into(),
             border: iced::Border {
                 color: match status {
-                    iced::widget::text_editor::Status::Focused { .. } => theme::ACCENT,
-                    iced::widget::text_editor::Status::Hovered => theme::FIELD_LINE_HOVER,
-                    _ => theme::FIELD_LINE,
+                    iced::widget::text_editor::Status::Focused { .. } => theme::ACCENT.get(),
+                    iced::widget::text_editor::Status::Hovered => theme::FIELD_LINE_HOVER.get(),
+                    _ => theme::FIELD_LINE.get(),
                 },
                 width: 1.0,
                 radius: 2.0.into(),
             },
-            placeholder: theme::TEXT_MUTED,
-            value: theme::TEXT,
-            selection: theme::ACCENT,
+            placeholder: theme::TEXT_MUTED.get(),
+            value: theme::TEXT.get(),
+            selection: theme::ACCENT.get(),
         });
     let block = iced::widget::checkbox(report.block)
         .label(t!("Block and Remove from friends list"))
@@ -1189,7 +1190,7 @@ pub fn report_dialog<'a>(app: &'a App, report: &'a crate::app::ReportDialog) -> 
     .spacing(10);
     let panel = container(panel).width(400).padding([16, 20]).style(|_| container::Style {
         background: Some(theme::PANEL.into()),
-        border: iced::Border { color: theme::LINE, width: 1.0, radius: 4.0.into() },
+        border: iced::Border { color: theme::LINE.get(), width: 1.0, radius: 4.0.into() },
         shadow: iced::Shadow {
             color: Color::from_rgba8(0, 0, 0, 0.5),
             offset: iced::Vector::new(0.0, 6.0),

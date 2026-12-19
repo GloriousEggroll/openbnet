@@ -72,7 +72,7 @@ fn connect(connection: &Connection) -> Option<Desktop> {
 fn give(desktop: &Desktop, window: &XdgToplevel) -> std::io::Result<()> {
     let drawings: Vec<(u32, Vec<u8>)> = SIZES
         .into_iter()
-        .filter_map(|size| Some((size, shared_pixels(&rasterize(crate::ICON, size)?.2))))
+        .filter_map(|size| Some((size, shared_pixels(&rasterize(crate::look::icon(), size)?.2))))
         .collect();
     let total: usize = drawings.iter().map(|(_, pixels)| pixels.len()).sum();
     if total == 0 {
@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn the_icon_can_be_drawn_in_every_size() {
         for size in SIZES {
-            let (width, height, rgba) = rasterize(crate::ICON, size).unwrap();
+            let (width, height, rgba) = rasterize(crate::look::icon(), size).unwrap();
             assert_eq!((width, height), (size, size));
             assert_eq!(shared_pixels(&rgba).len() as u32, size * size * CHANNELS);
             assert!(rgba.iter().any(|value| *value != 0));

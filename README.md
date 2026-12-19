@@ -298,6 +298,21 @@ sign-in, without anything secret.
 "Play without signing in", in the menu beside Play, leaves it to the game's
 own login screen. Other games always show theirs.
 
+## Two looks
+
+Settings → App → LAYOUT chooses how the client looks, at once:
+
+- **Use OpenBattlenet layout**, which it has unless you choose otherwise: the
+  pages and the favorites in a bar down the left side, a game's art in a band
+  across its page with Play in a bar under it, in dark stone and copper, under
+  a mark of its own.
+- **Use official layout**, after the official client: tabs and favorites
+  across the top, a game's controls at the bottom left, in navy and blue.
+
+The friends list is at the right in both. `src/look.rs` has the choice and the
+colours, which are written down for the second and made from that for the
+first.
+
 ## Languages
 
 Settings → App → APP LANGUAGE offers the official client's 15 languages, for
@@ -393,9 +408,10 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   does the Wine prefix. For World of Warcraft the list
   has its settings (`WTF`). Versions that share a folder leave each other alone;
   Diablo II and Lord of Destruction are deleted together.
-- **Favorites** are the icons below the tabs. The bar starts out with your
+- **Favorites** are in the bar at the left, or in the official layout the icons
+  below the tabs. The bar starts out with your
   games and is yours from then on: "+" adds one, a right click removes one,
-  and icons can be dragged into another order.
+  and they can be dragged into another order.
 - **Home**, **Shop** and **Battle.net Anniversary** are web pages. They show inside the
   window, signed in if openbnet is, and stay on Blizzard's sites: other links
   open in your browser. The view stores nothing on disk and is closed at

@@ -12,17 +12,18 @@ use super::bold;
 use super::group::frame;
 use crate::app::{App, Message};
 use crate::chat::GroupInvitation;
+use crate::look::{self, Shade};
 use crate::theme;
 
 /// Official: `.inline-invite:hover`, #148eff3d, with a line of
 /// `--blz-blue-500`.
-const HOVER: Color = Color::from_rgba8(0x14, 0x8e, 0xff, 0x3d as f32 / 255.0);
+const HOVER: Shade = Shade::rgba(0x14, 0x8e, 0xff, 0x3d as f32 / 255.0);
 /// Official: `.inline-invite-invitation-string`, `--blz-white-opacity-72`.
-const LEAD: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const LEAD: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// Official: `.invite-modal-inviter-name`, #ffffffb8.
-const INVITER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0xb8 as f32 / 255.0);
+const INVITER: Shade = Shade::rgba(0xff, 0xff, 0xff, 0xb8 as f32 / 255.0);
 /// Official: `.invite-group-info .invite-member-count`, #ffffff7a.
-const MEMBERS: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x7a as f32 / 255.0);
+const MEMBERS: Shade = Shade::rgba(0xff, 0xff, 0xff, 0x7a as f32 / 255.0);
 
 /// How wide the invitation's dialog is: the official `.modal` is 480px.
 const DIALOG_WIDTH: f32 = 420.0;
@@ -39,7 +40,7 @@ const ENVELOPE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 </svg>"##;
 
 fn envelope<'a>(size: f32) -> Element<'a, Message> {
-    svg(svg::Handle::from_memory(ENVELOPE.as_bytes())).width(size).height(size).into()
+    svg(svg::Handle::from_memory(look::drawing(ENVELOPE).into_bytes())).width(size).height(size).into()
 }
 
 /// The invitation in the list at the left; only its picture, and the
@@ -58,8 +59,8 @@ pub(super) fn rail_entry<'a>(invite: &'a GroupInvitation, open: bool) -> Element
                 .width(Fill)
         };
         let words = column![
-            line(t!("Invitation to:").to_owned(), 10.5, iced::Font::DEFAULT, LEAD),
-            line(invite.name.trim().to_owned(), 12.0, super::semibold(), theme::TEXT),
+            line(t!("Invitation to:").to_owned(), 10.5, iced::Font::DEFAULT, LEAD.get()),
+            line(invite.name.trim().to_owned(), 12.0, super::semibold(), theme::TEXT.get()),
         ];
         let words = container(words.width(Fill)).width(Fill).clip(true);
         row![picture, words].spacing(9).align_y(Alignment::Center).into()
@@ -76,7 +77,7 @@ pub(super) fn rail_entry<'a>(invite: &'a GroupInvitation, open: bool) -> Element
                 .then(|| HOVER.into()),
             border: iced::Border {
                 color: if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    theme::ACCENT_HOVER
+                    theme::ACCENT_HOVER.get()
                 } else {
                     Color::TRANSPARENT
                 },

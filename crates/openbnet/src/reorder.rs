@@ -34,6 +34,9 @@ impl Cells {
 
     /// Before which cell one dropped at `point` goes; `count` for the end.
     fn gap(&self, point: Point) -> usize {
+        if self.columns == 1 {
+            return ((point.y / self.size.height).round().max(0.0) as usize).min(self.count);
+        }
         let rows = self.count.div_ceil(self.columns.max(1)).max(1);
         let row = ((point.y / self.size.height).max(0.0) as usize).min(rows - 1);
         let column = ((point.x / self.size.width).round().max(0.0) as usize).min(self.columns);
@@ -42,6 +45,15 @@ impl Cells {
 
     /// The line where a cell goes in, relative to the first one.
     fn line(&self, gap: usize) -> Rectangle {
+        // Between the rows of a list rather than beside its one column.
+        if self.columns == 1 {
+            return Rectangle {
+                x: 6.0,
+                y: (gap as f32 * self.size.height - 1.0).max(0.0),
+                width: self.size.width - 12.0,
+                height: 2.0,
+            };
+        }
         let columns = self.columns.max(1);
         // The end of a row rather than the start of one not there.
         let (row, column) = if gap == self.count && gap > 0 && gap.is_multiple_of(columns) {
@@ -295,5 +307,17 @@ mod tests {
         assert_eq!(CELLS.line(5).position(), Point::new(49.0, 46.0));
         let full = Cells { count: 4, ..CELLS };
         assert_eq!(full.line(4).position(), Point::new(199.0, 6.0));
+    }
+
+    #[test]
+    fn in_a_list_a_drop_goes_between_rows() {
+        let list = Cells { size: Size::new(180.0, 40.0), columns: 1, count: 3 };
+        assert_eq!(list.at(Point::new(90.0, 45.0)), Some(1));
+        assert_eq!(list.gap(Point::new(170.0, 5.0)), 0);
+        assert_eq!(list.gap(Point::new(5.0, 65.0)), 2);
+        assert_eq!(list.gap(Point::new(5.0, 900.0)), 3);
+        let line = list.line(2);
+        assert_eq!((line.y, line.height), (79.0, 2.0));
+        assert!(line.width > 100.0);
     }
 }

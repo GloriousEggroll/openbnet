@@ -15,6 +15,7 @@ use openbnet_runner::proton::{self, LATEST_GE, Proton};
 use serde::{Deserialize, Serialize};
 
 use crate::downloads::Saved;
+use crate::look::Layout;
 use crate::shelf::Sort;
 
 pub const FILE_NAME: &str = "settings.json";
@@ -110,6 +111,8 @@ pub struct Installer {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClientSettings {
+    /// openbnet's own look, or one after the official client.
+    pub layout: Layout,
     /// Such as `enUS`, which it is when not chosen.
     pub language: Option<String>,
     pub on_launch: OnLaunch,

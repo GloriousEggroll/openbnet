@@ -8,7 +8,7 @@ use iced::widget::{
     Space, button, center, checkbox, column, container, row, scrollable, stack, svg,
     text, text_input,
 };
-use iced::{Alignment, Color, Element, Fill, Padding, Shrink, Size, border};
+use iced::{Alignment, Element, Fill, Padding, Shrink, Size, border};
 
 use super::icons::{Icon, icon};
 use super::social::{self, Badge};
@@ -18,6 +18,7 @@ use crate::friends::Friend;
 use crate::frame;
 use crate::model::Window;
 use crate::popup::{Width, popup};
+use crate::look::{self, Each, Shade};
 use crate::theme;
 
 pub const SIZE: Size = Size::new(264.0, 582.0);
@@ -28,8 +29,8 @@ pub const NOTE: &str = "profile-note";
 pub const FILTER: &str = "friends-of-filter";
 
 /// Official: the profile window's background, `--blz-grey-600`.
-const BODY: Color = theme::PAGE;
-const CARD: Color = Color::from_rgb8(0x2e, 0x31, 0x3c);
+const BODY: Shade = theme::PAGE;
+const CARD: Shade = Shade::rgb(0x2e, 0x31, 0x3c);
 const BANNER: f32 = 250.0;
 /// Mutual friends shown on the profile; "View All" has the rest.
 const MUTUAL_SHOWN: usize = 4;
@@ -46,15 +47,15 @@ const MENU_WIDTH: f32 = 160.0;
 /// above it. The official puts its own logo's silhouette there; openbnet
 /// puts OpenBattlenet's.
 fn glow() -> svg::Handle {
-    static GLOW: std::sync::OnceLock<svg::Handle> = std::sync::OnceLock::new();
-    GLOW.get_or_init(|| {
+    static GLOW: Each<svg::Handle> = Each::new();
+    GLOW.get(|| {
         // The logo's drawing, without its outer `<svg>`, all in white.
-        let logo = String::from_utf8_lossy(crate::ICON);
+        let logo = String::from_utf8_lossy(crate::look::icon());
         let inner = logo
             .split_once("viewBox=\"0 0 128 128\">")
             .and_then(|(_, rest)| rest.rsplit_once("</svg>"))
             .map_or("", |(inner, _)| inner)
-            .replace(r##"fill="#148eff""##, r##"fill="#fff""##);
+            .replace(look::icon_color(), "#fff");
         // Centred on the picture, whose middle is 80 pixels down.
         let (x, y, logo_size) = (132.0, 80.0, 220.0);
         let scale = logo_size / 128.0;
@@ -65,15 +66,15 @@ fn glow() -> svg::Handle {
                 r##"<defs><radialGradient id="g" gradientUnits="userSpaceOnUse" "##,
                 r##"cx="132" cy="105" r="132" "##,
                 r##"gradientTransform="translate(132 105) scale(1 .85) translate(-132 -105)">"##,
-                r##"<stop offset="0" stop-color="rgb(6,58,98)" stop-opacity=".97"/>"##,
-                r##"<stop offset=".55" stop-color="rgb(6,40,78)" stop-opacity=".7"/>"##,
-                r##"<stop offset="1" stop-color="rgb(6,34,71)" stop-opacity="0"/>"##,
+                r##"<stop offset="0" stop-color="#063a62" stop-opacity=".97"/>"##,
+                r##"<stop offset=".55" stop-color="#06284e" stop-opacity=".7"/>"##,
+                r##"<stop offset="1" stop-color="#062247" stop-opacity="0"/>"##,
                 r##"</radialGradient>"##,
                 r##"<radialGradient id="c" gradientUnits="userSpaceOnUse" "##,
                 r##"cx="132" cy="55" r="80">"##,
-                r##"<stop offset="0" stop-color="rgb(4,104,151)" stop-opacity=".85"/>"##,
-                r##"<stop offset=".6" stop-color="rgb(5,80,122)" stop-opacity=".45"/>"##,
-                r##"<stop offset="1" stop-color="rgb(6,64,103)" stop-opacity="0"/>"##,
+                r##"<stop offset="0" stop-color="#046897" stop-opacity=".85"/>"##,
+                r##"<stop offset=".6" stop-color="#05507a" stop-opacity=".45"/>"##,
+                r##"<stop offset="1" stop-color="#064067" stop-opacity="0"/>"##,
                 r##"</radialGradient></defs>"##,
                 r##"<rect width="264" height="{h}" fill="url(#g)"/>"##,
                 r##"<rect width="264" height="{h}" fill="url(#c)"/>"##,
@@ -86,7 +87,7 @@ fn glow() -> svg::Handle {
             scale = scale,
             inner = inner,
         );
-        svg::Handle::from_memory(drawing.into_bytes())
+        svg::Handle::from_memory(look::drawing(&drawing).into_bytes())
     })
     .clone()
 }
@@ -184,7 +185,7 @@ pub fn sent_requests<'a>(app: &'a App, sent: &'a SentRequests) -> Element<'a, Me
         .clip(true)
         .style(|_| container::Style {
             background: Some(theme::PAGE.into()),
-            border: iced::Border { color: theme::LINE, width: 1.0, radius: theme::CORNER.into() },
+            border: iced::Border { color: theme::LINE.get(), width: 1.0, radius: theme::CORNER.into() },
             ..container::Style::default()
         });
     frame::resizable(window, Message::ResizeSentRequests)
@@ -240,7 +241,7 @@ pub fn window<'a>(app: &'a App, profile: &'a ProfileWindow) -> Element<'a, Messa
     let real = friend.and_then(|friend| social::real_name(app, friend));
     let names = column![text(name).size(12).font(bold()).color(theme::TEXT)]
         // `.Identity--realId` of the official profile page: #bfbfc1.
-        .push(real.map(|real| text(real).size(11).font(bold()).color(Color::from_rgb8(0xbf, 0xbf, 0xc1))))
+        .push(real.map(|real| text(real).size(11).font(bold()).color(Shade::rgb(0xbf, 0xbf, 0xc1))))
         .spacing(5)
         .align_x(Alignment::Center);
     let mut head = column![Space::new().height(30), picture, names]
