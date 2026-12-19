@@ -290,6 +290,8 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   folder is `~/Games/Battle.net/<game>` unless you change it. A folder
   picked with "Change…" gets one for the game inside it. The **Download
   Manager** at the top right shows what is installed, updated and waiting.
+  The arrow on a waiting game moves it up in the queue. At the top it starts at
+  once, and the game that was loading waits and goes on after it.
   Closing the client pauses everything; it goes on when you say so. An update
   that the official client has paused shows as paused here too, and either
   client can go on with what the other has begun. Close the one before you
@@ -313,8 +315,9 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   games. Its files stay unless you tick "Also delete the game's files". Then
   openbnet deletes what the publisher's own list for uninstalling names, inside
   the game's folder only. What else is there, such as replays, stays, and so
-  does the Wine prefix. For World of Warcraft the list has its settings (`WTF`). Versions that share a folder leave each other
-  alone; Diablo II and Lord of Destruction are deleted together.
+  does the Wine prefix. For World of Warcraft the list
+  has its settings (`WTF`). Versions that share a folder leave each other alone;
+  Diablo II and Lord of Destruction are deleted together.
 - **Favorites** are the icons below the tabs. The bar starts out with your
   games and is yours from then on: "+" adds one, a right click removes one,
   and icons can be dragged into another order.

@@ -140,6 +140,11 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     let licenses = app.licenses();
     let mut panel = column![].spacing(7);
 
+    if classic::find(app.product()).is_some() {
+        let words = t!("Battle.net cannot sign you in to this game. Login in-game with a classic Diablo II account, which is separate from your Battle.net account. You can create a new account in-game.");
+        let note = text(words).size(12).color(theme::TEXT_SOFT);
+        panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
+    }
     if let Some(heading) = model::picker_heading(title, !licenses.is_empty()) {
         panel = panel.push(caption(heading).color(theme::TEXT_SOFT));
     }
@@ -348,6 +353,11 @@ fn play(app: &App) -> Element<'_, Message> {
     }
     if matches!(installed, Some(Installed::Present { .. })) {
         actions.push((t!("Game Settings"), Message::OpenGameSettings(app.product())));
+    }
+    // Looked for only while the menu is open.
+    let log = (is_there && app.menu == Some(Menu::Options)).then(|| app.log()).flatten();
+    if let Some(log) = log {
+        actions.push((t!("View Log"), Message::OpenLog(log)));
     }
     if app.may_modify(app.product()) {
         actions.push((t!("Modify Install"), Message::Modify(app.product())));

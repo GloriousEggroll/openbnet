@@ -855,5 +855,8 @@
   "Could not delete {name}: {error}": "{name} 삭제 실패: {error}",
   "It is no longer among your installed games.": "더 이상 설치된 게임 목록에 없습니다.",
   "The game was deleted. Files that are not part of it are still in {folder}.": "게임을 삭제했습니다. 게임에 속하지 않는 파일은 {folder}에 남아 있습니다.",
-  "Its installation was changed.": "설치 내용을 변경했습니다."
+  "Its installation was changed.": "설치 내용을 변경했습니다.",
+  "Battle.net cannot sign you in to this game. Login in-game with a classic Diablo II account, which is separate from your Battle.net account. You can create a new account in-game.": "이 게임은 Battle.net에서 자동으로 로그인할 수 없습니다. Battle.net 계정과 별개인 Diablo II 클래식 계정으로 게임 안에서 로그인하세요. 새 계정은 게임 안에서 만들 수 있습니다.",
+  "Move Up": "위로 이동",
+  "View Log": "로그 보기"
 }

@@ -128,7 +128,16 @@ pub fn details<'a>(
             Stage::Failed(error) => Some(text(error.clone()).size(11).color(theme::ERROR)),
             _ => None,
         };
-        let state = row![words.width(Fill), switch(entry, product, true)]
+        let up = app.downloads.can_move_up(product).then(|| {
+            let control = button(center(icon(Icon::ChevronUp, 10, theme::TEXT)))
+                .width(18)
+                .height(18)
+                .padding(0)
+                .style(theme::panel_button)
+                .on_press(Message::MoveDownloadUp(product));
+            tip(control, Some(t!("Move Up").to_owned()), tooltip::Position::Bottom)
+        });
+        let state = row![words.width(Fill), up, switch(entry, product, true)]
             .spacing(8)
             .align_y(Alignment::Center);
         return column![state, reason].spacing(6).width(width).into();

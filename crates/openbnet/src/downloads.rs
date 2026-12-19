@@ -332,6 +332,33 @@ impl Downloads {
         self.entries.insert(0, entry);
     }
 
+    /// The place of the one before `product` among those that go on without
+    /// the user, if `product` waits for its turn.
+    fn one_before(&self, product: &str) -> Option<(usize, usize)> {
+        let index = self.entries.iter().position(|entry| entry.saved.product == product)?;
+        let waits = self.entries[index].stage() == Stage::Queued;
+        let before = self.entries[..index].iter().rposition(|entry| entry.stage().is_active());
+        before.filter(|_| waits).map(|before| (before, index))
+    }
+
+    pub fn can_move_up(&self, product: &str) -> bool {
+        self.one_before(product).is_some()
+    }
+
+    /// Moves a waiting one before the one above it. If that is the one at
+    /// work, it makes way and waits, unless the folder of the other is in use.
+    pub fn move_up(&mut self, product: &str, is_free: impl Fn(&Path) -> bool) {
+        let Some((before, index)) = self.one_before(product) else {
+            return;
+        };
+        self.entries.swap(before, index);
+        if is_free(&self.entries[before].saved.root)
+            && let Some(job) = &self.entries[index].job
+        {
+            job.pause();
+        }
+    }
+
     pub fn pause(&mut self, product: &str) {
         if let Some(entry) = self.get_mut(product) {
             entry.pause();
@@ -578,6 +605,39 @@ pub mod tests {
         queue.fakes[1].1.state(State::Done);
         turn(&mut queue);
         assert_eq!(stages(&queue), [("a", Stage::Preparing)]);
+    }
+
+    #[test]
+    fn those_waiting_move_up_and_take_the_first_s_place() {
+        let mut queue = Downloads::default();
+        for product in ["a", "b", "c", "d"] {
+            queue.add(saved(product, Kind::Update));
+        }
+        turn(&mut queue);
+        queue.pause("c");
+        let first = queue.fakes[0].1.clone();
+        // Past the paused one, which is in another list.
+        assert!(!queue.can_move_up("a") && !queue.can_move_up("c") && queue.can_move_up("d"));
+        queue.move_up("d", |_| true);
+        let order = |queue: &Downloads| {
+            let active = queue.entries.iter().filter(|entry| entry.stage().is_active());
+            active.map(|entry| entry.product().to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(order(&queue), ["a", "d", "b"]);
+        turn(&mut queue);
+        assert!(!first.is_told_to_stop() && queue.fakes.len() == 1);
+
+        queue.move_up("d", |_| true);
+        assert!(first.is_told_to_stop());
+        assert_eq!(order(&queue), ["d", "a", "b"]);
+        first.state(State::Paused);
+        turn(&mut queue);
+        assert_eq!(queue.fakes[1].0.product, "d");
+        assert_eq!(queue.get("a").unwrap().stage(), Stage::Queued);
+        // Nothing stops for one that cannot start.
+        queue.move_up("a", |_| false);
+        assert!(!queue.fakes[1].1.is_told_to_stop());
+        assert_eq!(order(&queue), ["a", "d", "b"]);
     }
 
     #[test]

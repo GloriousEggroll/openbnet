@@ -890,6 +890,8 @@ pub enum Message {
     },
     PauseDownload(&'static str),
     ResumeDownload(&'static str),
+    /// Moves a waiting one up in the queue.
+    MoveDownloadUp(&'static str),
     /// Takes a product out of the queue.
     CancelDownload(&'static str),
     PauseDownloads,
@@ -4105,6 +4107,11 @@ impl App {
                 self.downloads.resume(product);
                 self.turn_downloads(true)
             }
+            Message::MoveDownloadUp(product) => {
+                let used = self.folders_in_use();
+                self.downloads.move_up(product, |folder| used.iter().all(|used| used != folder));
+                self.turn_downloads(true)
+            }
             Message::CancelDownload(product) => self.cancel_download(product),
             Message::PauseDownloads => {
                 self.downloads.pause_all();
@@ -4127,10 +4134,14 @@ impl App {
                 self.umu = Some(result);
                 failed.map_or_else(Task::none, |notice| self.notify(notice))
             }
-            Message::Notified(Outcome::OpenLog(log)) | Message::OpenLog(log) => Task::perform(
-                backend::detached(move || backend::open_log(&log)),
-                Message::LogOpened,
-            ),
+            Message::Notified(Outcome::OpenLog(log)) | Message::OpenLog(log) => {
+                // From the menu beside Play.
+                self.menu = self.menu.filter(|menu| *menu != Menu::Options);
+                Task::perform(
+                    backend::detached(move || backend::open_log(&log)),
+                    Message::LogOpened,
+                )
+            }
             Message::Notified(Outcome::Failed(notice, error)) => {
                 eprintln!("openbnet: no desktop notification: {error}");
                 self.show_toast(notice)
@@ -8441,6 +8452,11 @@ impl App {
         self.turn_downloads(true)
     }
 
+    /// What the open game wrote when it last ran, if it did.
+    pub fn log(&self) -> Option<PathBuf> {
+        Some(model::log_path(&self.paths.data_dir, self.title)).filter(|log| log.is_file())
+    }
+
     /// Whether a game can be taken off the list now: not while anything uses
     /// its folder.
     pub fn may_remove(&self, product: &str) -> bool {
@@ -10393,6 +10409,21 @@ mod tests {
 
     fn present_at(root: &str) -> Installed {
         Installed::Present { root: root.into(), version: "1".to_owned(), unfinished: None }
+    }
+
+    #[test]
+    fn the_log_is_there_once_a_game_has_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        send(&mut app, Message::SelectTitle("diablo4"));
+        assert_eq!(app.log(), None);
+        let log = model::log_path(&app.paths.data_dir, app.title);
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::write(&log, "example").unwrap();
+        assert_eq!(app.log(), Some(log.clone()));
+        app.menu = Some(Menu::Options);
+        send(&mut app, Message::OpenLog(log));
+        assert_eq!(app.menu, None);
     }
 
     #[test]

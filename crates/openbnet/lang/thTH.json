@@ -855,5 +855,8 @@
   "Could not delete {name}: {error}": "ลบ {name} ไม่สำเร็จ: {error}",
   "It is no longer among your installed games.": "ไม่อยู่ในรายการเกมที่ติดตั้งแล้วอีกต่อไป",
   "The game was deleted. Files that are not part of it are still in {folder}.": "ลบเกมแล้ว ไฟล์ที่ไม่ใช่ส่วนหนึ่งของเกมยังอยู่ใน {folder}",
-  "Its installation was changed.": "แก้ไขการติดตั้งแล้ว"
+  "Its installation was changed.": "แก้ไขการติดตั้งแล้ว",
+  "Battle.net cannot sign you in to this game. Login in-game with a classic Diablo II account, which is separate from your Battle.net account. You can create a new account in-game.": "Battle.net เข้าสู่ระบบเกมนี้ให้ไม่ได้ โปรดเข้าสู่ระบบในเกมด้วยบัญชี Diablo II แบบคลาสสิก ซึ่งแยกจากบัญชี Battle.net ของคุณ สร้างบัญชีใหม่ได้ในเกม",
+  "Move Up": "เลื่อนขึ้น",
+  "View Log": "ดูบันทึก"
 }

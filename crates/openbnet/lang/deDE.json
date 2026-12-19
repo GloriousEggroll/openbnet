@@ -867,5 +867,8 @@
   "Could not delete {name}: {error}": "{name} konnte nicht gelöscht werden: {error}",
   "It is no longer among your installed games.": "Es gehört nicht mehr zu deinen installierten Spielen.",
   "The game was deleted. Files that are not part of it are still in {folder}.": "Das Spiel wurde gelöscht. Dateien, die nicht dazugehören, sind noch in {folder}.",
-  "Its installation was changed.": "Die Installation wurde geändert."
+  "Its installation was changed.": "Die Installation wurde geändert.",
+  "Battle.net cannot sign you in to this game. Login in-game with a classic Diablo II account, which is separate from your Battle.net account. You can create a new account in-game.": "Battle.net kann dich bei diesem Spiel nicht anmelden. Melde dich im Spiel mit einem klassischen Diablo-II-Account an, der von deinem Battle.net-Account getrennt ist. Einen neuen Account kannst du im Spiel erstellen.",
+  "Move Up": "Nach oben",
+  "View Log": "Protokoll ansehen"
 }

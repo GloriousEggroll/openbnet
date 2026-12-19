@@ -13,12 +13,12 @@ use std::time::{Duration, Instant};
 
 const PAUSE: Duration = Duration::from_secs(1);
 /// How long none of a game's programs may run before it counts as ended: its
-/// launcher, the game and its updater start each other. In a prefix of its
-/// own umu ends before that, and tells how the game did.
+/// launcher, the game and its updater start each other.
 const GRACE: Duration = Duration::from_secs(6);
 
 /// Waits until umu has ended, or the game in `folder`. `None` is for a game
-/// that has ended in a way only umu will know, later.
+/// that ran and has ended. Its status is not told: many end with one that
+/// looks like an error when the player quits. Diablo II does.
 pub fn wait(child: Child, folder: &Path) -> io::Result<Option<ExitStatus>> {
     wait_with(child, PAUSE, GRACE, || runs_in(folder, Path::new("/proc")))
 }
@@ -33,7 +33,7 @@ fn wait_with(
     let mut last_seen: Option<Instant> = None;
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
+            return Ok(last_seen.is_none().then_some(status));
         }
         if is_running() {
             last_seen = Some(Instant::now());
@@ -135,7 +135,9 @@ mod tests {
         // An updater runs between the game and the game.
         assert_eq!(wait("sleep 5", &[false, true, false, false, true]), None);
         assert_eq!(wait("exit 3", &[]), Some(Some(3)));
-        // Never seen: umu is waited for.
+        // umu ends first, with what the game said when the player quit.
+        assert_eq!(wait("sleep 0.1; exit 1", &[true; 1000]), None);
+        // Never seen: umu is waited for, and says what went wrong.
         assert_eq!(wait("sleep 0.3; exit 4", &[]), Some(Some(4)));
     }
 

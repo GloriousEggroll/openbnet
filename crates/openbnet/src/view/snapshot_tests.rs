@@ -1995,6 +1995,14 @@ fn classic_snapshots() {
     let _ = app.update(Message::OpenGameSettings("d2"));
     let _ = app.update(Message::UseLaunchOptions("d2", true));
     render(&app, "classic-settings");
+    app.settings_open = false;
+    let log = crate::model::log_path(&app.paths.data_dir, app.title);
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "example").unwrap();
+    app.menu = Some(Menu::Options);
+    render(&app, "game-options");
+    let view = messages(&app, |ui| press(ui, "View Log"));
+    assert!(matches!(&view[..], [Message::OpenLog(shown)] if *shown == log), "{view:?}");
 }
 
 fn press(ui: &mut Simulator<'_, Message>, label: &str) {
@@ -2007,6 +2015,11 @@ fn downloads_are_paused_and_started_by_their_buttons() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_download(dir.path(), crate::downloads::tests::loading());
     app.menu = Some(Menu::Downloads);
+    for product in ["wow", "wow_classic"] {
+        let saved = crate::downloads::tests::saved(product, crate::downloads::Kind::Update);
+        app.downloads.add(saved);
+    }
+    render(&app, "panel-downloads-queue");
     let pause = messages(&app, |ui| press(ui, "Pause all"));
     assert!(matches!(pause[..], [Message::PauseDownloads]), "{pause:?}");
     let _ = app.update(Message::PauseDownloads);
