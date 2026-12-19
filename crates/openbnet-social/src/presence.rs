@@ -99,6 +99,11 @@ const GAME_ACCOUNT_KIND: u64 = 0x02;
 /// The programs that are not games.
 pub const LAUNCHER: u32 = fourcc(b"App");
 pub const MOBILE_APP: u32 = fourcc(b"BSAp");
+/// The launcher's file of texts for what it does, and the one text in it:
+/// "In App". Seen on the live server: the official client's game accounts
+/// name it, and say those words.
+const LAUNCHER_STREAM: u32 = fourcc(b"rprs");
+const IN_APP: u64 = 0;
 
 /// The numbers of the avatars in the public manifest when this was written:
 /// a field whose numbers all lie in here is likely the avatar.
@@ -886,6 +891,20 @@ fn boolean_value(value: bool) -> Writer {
     Writer::new().number(2, value.into())
 }
 
+/// Says of the client's own game account, `game`, that it is in the
+/// launcher: "In App", as the official client's says of itself. A game says
+/// what its player does by itself, through its own game account.
+pub fn publish_in_app(rpc: &mut impl Rpc, game: EntityId) -> Result<(), Error> {
+    let text = Writer::new().fixed32(1, LAUNCHER).fixed32(2, LAUNCHER_STREAM).number(3, IN_APP);
+    let key = write_key((key::BATTLE_NET, key::GAME_ACCOUNT, key::GAME_RICH_PRESENCE));
+    let field = Writer::new().message(1, key).message(2, Writer::new().message(7, text));
+    let request = Writer::new()
+        .message(1, game.write())
+        .message(2, Writer::new().message(1, field).number(2, 0));
+    rpc.call(SERVICE, method::UPDATE, &request.finish())?;
+    Ok(())
+}
+
 /// Sets the status the account shows its friends; `now` is in seconds since
 /// the Unix epoch, for when it went away. Untested against the real server.
 pub fn publish(rpc: &mut impl Rpc, own: u64, status: OwnStatus, now: u64) -> Result<(), Error> {
@@ -1090,6 +1109,29 @@ mod tests {
         // Another call of that listener is taken in and changes nothing.
         let failure = ServerCall { service: LISTENER_V2, method: 2, body: Vec::new() };
         assert_eq!(presences.apply(&failure), None);
+    }
+
+    #[test]
+    fn the_launcher_says_of_its_own_game_account_that_it_is_in_the_app() {
+        let own = game_account(b"App", 9);
+        let mut server = FakeServer::answering([]);
+        publish_in_app(&mut server, own).unwrap();
+        let (service, method, body) = &server.asked[0];
+        assert_eq!((*service, *method), (SERVICE, method::UPDATE));
+        // What it wrote reads back as a game account's rich presence: the
+        // launcher's one text.
+        assert_eq!(EntityId::read(proto::bytes(body, 1).unwrap()), Some(own));
+        let call = ServerCall {
+            service: LISTENER,
+            method: listener::ON_STATE_CHANGED,
+            // A request to set fields is laid out as a state is.
+            body: Writer::new().bytes(2, body).finish(),
+        };
+        let mut presences = Presences::new();
+        presences.apply(&call);
+        let told = presences.game_accounts[&own].rich_presence;
+        let expected = RichPresence { program: fourcc(b"App"), stream: 0x7270_7273, id: 0 };
+        assert_eq!(told, Some(expected));
     }
 
     #[test]

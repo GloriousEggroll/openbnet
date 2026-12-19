@@ -87,11 +87,12 @@ impl Social {
     /// Follows what friends do in their games, in words: the second version
     /// of the presence service has them. It wants a session, so the server
     /// refuses this until it has said that there is one; ask again then.
+    /// `own` is the account itself, followed too: what its own games say.
     /// Whether it is followed now.
-    pub fn follow_texts<R: Rpc>(&mut self, rpc: &mut R) -> Result<bool, Error> {
+    pub fn follow_texts<R: Rpc>(&mut self, rpc: &mut R, own: Option<u64>) -> Result<bool, Error> {
         if !self.follows_texts {
-            let accounts: Vec<u64> =
-                self.friends.friends.iter().map(|friend| friend.account).collect();
+            let friends = self.friends.friends.iter().map(|friend| friend.account);
+            let accounts: Vec<u64> = friends.chain(own).collect();
             presence::subscribe_texts(rpc, &accounts)?;
             self.follows_texts = true;
         }
@@ -209,13 +210,14 @@ mod tests {
         // Refused while there is no session: asked again later.
         let before = server.asked.len();
         server.answers.push_back(Err(Error::LoginServer("refused with code 3".to_owned())));
-        assert!(social.follow_texts(&mut server).is_err());
-        assert!(social.follow_texts(&mut server).unwrap());
+        assert!(social.follow_texts(&mut server, Some(3)).is_err());
+        assert!(social.follow_texts(&mut server, Some(3)).unwrap());
         // Once followed, it is not asked for again.
-        assert!(social.follow_texts(&mut server).unwrap());
+        assert!(social.follow_texts(&mut server, Some(3)).unwrap());
         let asked = &server.asked[before..];
         assert_eq!(asked.len(), 2);
-        let request = Writer::new().packed(1, [7, 8]).finish();
+        // The friends, and the account itself.
+        let request = Writer::new().packed(1, [7, 8, 3]).finish();
         assert!(asked.iter().all(|call| *call == (presence::SERVICE_V2, 3, request.clone())));
     }
 

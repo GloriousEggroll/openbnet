@@ -14,6 +14,7 @@ use openbnet_social::notifications::{self, Id, Kind, Notifications};
 use openbnet_social::presence::{
     self, FieldShape, FriendPresence, Game, OwnStatus, Presences, Status as Seen, program_code,
 };
+use openbnet_social::proto::EntityId;
 use openbnet_social::resources::{self, ContentHandle};
 use openbnet_social::session::{self, Social};
 
@@ -497,9 +498,15 @@ fn follow(
         show(&social, updates);
     }
     // What friends do in their games, in words: wanted of the session too.
-    let mut doing = follow_doing(connection, &mut social, false);
-    // Asked once more a while later, should the session have come unseen.
+    let mut doing = follow_doing(connection, &mut social, own, false);
+    // The launcher says of itself that it is in the app, as the official
+    // one does; a game says what its player does by itself.
+    let mut in_app = tell_in_app(connection, &games, false);
+    // Both asked once more a while later, should the session have come
+    // unseen.
     let mut asked_again = false;
+    let diagnosing = std::env::var_os(FIELDS_VARIABLE).is_some();
+    let mut own_games = None;
     let mut pace = Pace::new(Instant::now());
     loop {
         // Those over the pace stay queued, in their order.
@@ -925,14 +932,17 @@ fn follow(
                 Ok(request) => ask(connection, request, updates),
             }
         }
-        if !doing && !asked_again && started.elapsed() >= DOING_AGAIN_AFTER {
+        if (!doing || !in_app) && !asked_again && started.elapsed() >= DOING_AGAIN_AFTER {
             asked_again = true;
-            doing = follow_doing(connection, &mut social, true);
+            doing = doing || follow_doing(connection, &mut social, own, true);
+            in_app = in_app || tell_in_app(connection, &games, true);
         }
         if !counted && started.elapsed() >= FIELDS_AFTER {
             counted = true;
             let followed = if doing { "followed" } else { "not followed" };
             eprintln!("openbnet: what friends do in their games, in words, is {followed}");
+            let told = if in_app { "told" } else { "not told" };
+            eprintln!("openbnet: that the account's own launcher is in the app was {told}");
             print_rich_presence(connection, &social.presences, &text_files, own);
             print_field_counts(&social.presences);
         }
@@ -950,7 +960,9 @@ fn follow(
                 alive = Instant::now();
                 reopen_session(connection);
             }
-            Some(call) if (!whispers || !doing) && whisper::is_session_created(&call) => {
+            Some(call)
+                if (!whispers || !doing || !in_app) && whisper::is_session_created(&call) =>
+            {
                 if !whispers {
                     whispers = subscribe_whispers(connection, updates);
                     if whispers {
@@ -961,7 +973,10 @@ fn follow(
                     }
                 }
                 if !doing {
-                    doing = follow_doing(connection, &mut social, true);
+                    doing = follow_doing(connection, &mut social, own, true);
+                }
+                if !in_app {
+                    in_app = tell_in_app(connection, &games, true);
                 }
             }
             Some(call) => {
@@ -984,6 +999,13 @@ fn follow(
                     *kept = social.notifications.clone();
                     show(&social, updates);
                     find_texts(connection, &social.presences, &mut text_files, updates);
+                    if diagnosing && let Some(own) = own {
+                        let games = own_games_told(&social.presences, own);
+                        if own_games.as_ref() != Some(&games) {
+                            eprintln!("openbnet: the account's own games now: {games}");
+                            own_games = Some(games);
+                        }
+                    }
                 }
             }
             None if !connection.is_open() => return Ok(Ended::Dropped),
@@ -995,8 +1017,13 @@ fn follow(
 /// Follows what friends do in their games, in words. The server refuses it
 /// until it has said that the session exists; `told` then tells why not.
 /// Without it a game's name stands in the list, as before.
-fn follow_doing(connection: &mut LoginConnection, social: &mut Social, told: bool) -> bool {
-    match social.follow_texts(connection) {
+fn follow_doing(
+    connection: &mut LoginConnection,
+    social: &mut Social,
+    own: Option<u64>,
+    told: bool,
+) -> bool {
+    match social.follow_texts(connection, own) {
         Ok(followed) => followed,
         Err(error) => {
             if told {
@@ -1005,6 +1032,46 @@ fn follow_doing(connection: &mut LoginConnection, social: &mut Social, told: boo
             false
         }
     }
+}
+
+/// Says of the client's own game account, one of `games`, that it is in
+/// the launcher. Whether the server took it; `told` tells why not. Without
+/// it friends see the account online all the same.
+fn tell_in_app(connection: &mut LoginConnection, games: &[(u64, u64)], told: bool) -> bool {
+    let own = games.iter().find(|(high, _)| *high as u32 == presence::LAUNCHER);
+    let Some(&(high, low)) = own else {
+        return false;
+    };
+    match presence::publish_in_app(connection, EntityId { high, low }) {
+        Ok(()) => true,
+        Err(error) => {
+            if told {
+                eprintln!("openbnet: that the launcher is in the app was not told: {error}");
+            }
+            false
+        }
+    }
+}
+
+/// The games the account's own game accounts are in, and how long what
+/// each says it does is: for seeing that a game started here tells friends
+/// of itself. Not what it says.
+fn own_games_told(presences: &Presences, own: u64) -> String {
+    let games = presences.get(own).map(|presence| presence.games).unwrap_or_default();
+    if games.is_empty() {
+        return "none".to_owned();
+    }
+    let told = games.iter().map(|game| {
+        let name = program_code(game.program);
+        match &game.doing {
+            Some(text) => {
+                let (length, spaces) = (text.chars().count(), text.matches(' ').count());
+                format!("{name}, a text of {length} with {spaces} spaces")
+            }
+            None => format!("{name}, no text"),
+        }
+    });
+    told.collect::<Vec<_>>().join("; ")
 }
 
 /// Accepts or declines a friend request. The server then says that it is
