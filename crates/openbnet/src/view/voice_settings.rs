@@ -97,7 +97,7 @@ pub fn page(app: &App) -> Element<'_, Message> {
     ));
     let microphone =
         column![heading(t!("Microphone")), indent(column![microphone, keys].spacing(14))].spacing(10);
-    column![speakers, microphone].spacing(20).padding(Padding::new(0.0).top(12)).into()
+    column![super::voice_chat::setting(app), speakers, microphone].spacing(20).padding(Padding::new(0.0).top(12)).into()
 }
 
 /// A question over the settings: resetting them, or a key already set.

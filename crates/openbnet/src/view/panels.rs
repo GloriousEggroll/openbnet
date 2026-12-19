@@ -42,7 +42,9 @@ pub fn bar(app: &App) -> Element<'_, Message> {
     });
     let mark = bell_mark(app);
     let bell = opener(app, Icon::Bell, t!("Notifications"), Menu::Notifications, mark, notifications);
-    row![downloads, news, bell].spacing(2).into()
+    // Official: in voice, a green headset left of the bell.
+    let voice = super::voice_chat::top_mark(app);
+    row![downloads, news, voice, bell].spacing(2).into()
 }
 
 /// Whether the download manager has a game to show: one in the queue, one

@@ -115,6 +115,10 @@ pub enum Icon {
     Ticket,
     /// A microphone: Settings › Voice Chat.
     Microphone,
+    MicrophoneOff,
+    Speaker,
+    SpeakerOff,
+    SpeakerLoud,
     /// A padlock: the privacy policy.
     Lock,
 }
@@ -349,6 +353,22 @@ fn shape(icon: Icon) -> &'static str {
         Icon::Microphone => concat!(
             r#"<rect x="5.6" y="1.5" width="4.8" height="8" rx="2.4" fill="white" stroke="none"/>"#,
             r#"<path stroke-width="1.4" d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5"/>"#,
+        ),
+        Icon::MicrophoneOff => concat!(
+            r#"<rect x="5.6" y="1.5" width="4.8" height="8" rx="2.4" fill="white" stroke="none"/>"#,
+            r#"<path stroke-width="1.4" d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5M2 2l12 12"/>"#,
+        ),
+        Icon::Speaker => concat!(
+            r#"<path fill="white" stroke="none" d="M2 5.8h2.8L8.6 2.6v10.8L4.8 10.2H2z"/>"#,
+            r#"<path stroke-width="1.4" d="M11 6a2.8 2.8 0 0 1 0 4"/>"#,
+        ),
+        Icon::SpeakerLoud => concat!(
+            r#"<path fill="white" stroke="none" d="M2 5.8h2.8L8.6 2.6v10.8L4.8 10.2H2z"/>"#,
+            r#"<path stroke-width="1.4" d="M11 6a2.8 2.8 0 0 1 0 4M12.8 3.8a6 6 0 0 1 0 8.4"/>"#,
+        ),
+        Icon::SpeakerOff => concat!(
+            r#"<path fill="white" stroke="none" d="M2 5.8h2.8L8.6 2.6v10.8L4.8 10.2H2z"/>"#,
+            r#"<path stroke-width="1.4" d="M10.8 6l4 4M14.8 6l-4 4"/>"#,
         ),
         Icon::Ticket => concat!(
             r#"<path stroke-width="1.4" d="M2 4.5h12v2a1.5 1.5 0 0 0 0 3v2H2v-2"#,

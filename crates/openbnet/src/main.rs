@@ -11,6 +11,7 @@ mod autostart;
 mod avatars;
 mod backend;
 mod chat;
+mod cues;
 mod downloads;
 mod elastic;
 mod emoji;

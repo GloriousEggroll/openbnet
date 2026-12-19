@@ -65,6 +65,9 @@ with or endorsed by them.
 | Account avatars | Which avatar an account chose: a number in its status from Blizzard's login server (which field is not confirmed yet; see `presence::key::AVATAR`). Which picture each number is: Blizzard's public manifest `https://blzprofile.akamaized.net/static/avatar/account/manifest.json`, read at run time; the pictures from `https://blzprofile.akamaized.net/static/avatar/hashed/<hash>.jpg`, kept in the cache by hash. No picture is in the repository | Public servers |
 | Look and behaviour | Screenshots and recordings of the official client | Watching the client |
 | How to install and update | The formats above; OpenBlizz for which approach it takes | Public documentation, public project |
+| Voice chat: who is in it, joining, calls to a friend | Protocol buffer descriptions and log files of the official client; the published definitions of TrinityCore for the whisper, club and notification services (names and numbers only); a recording of the official client | Text search, own log files, public project, watching the client |
+| Voice chat: the sound | Vivox's own library for Linux, downloaded from Unity's public package server when the user switches voice chat on, and its public documentation and header files. Neither is in the repository | Public documentation, separate program |
+| Sounds of voice chat | The official client's own files where it is installed on the user's computer, read at run time; else tones made by openbnet. None of Blizzard's are in the repository | Own files |
 | Running games | umu-launcher and Proton | Open-source projects |
 
 ## Details
@@ -175,6 +178,10 @@ analysed.
 - Whether using these interfaces agrees with Blizzard's terms of use has not
   been examined by anybody qualified. The same goes for the text searches.
   Both should be, before openbnet is published widely.
+- Unity's terms: nothing was found that clearly permits using the Vivox
+  library outside projects made with Unity. That is why openbnet does not ship
+  it, loads it only in a program of its own, and names the terms before the
+  user downloads it.
 - openbnet has no agreement with Blizzard, so any part that relies on
   undocumented services can stop working.
 

@@ -19,6 +19,7 @@ openbnet-content.workspace = true
 openbnet-core.workspace = true
 openbnet-install.workspace = true
 openbnet-pane.workspace = true
+openbnet-voice.workspace = true
 openbnet-runner.workspace = true
 
 directories.workspace = true

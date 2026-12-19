@@ -3153,6 +3153,7 @@ dependencies = [
  "openbnet-pane",
  "openbnet-runner",
  "openbnet-social",
+ "openbnet-voice",
  "resvg",
  "rfd",
  "roxmltree 0.20.0",

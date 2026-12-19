@@ -566,14 +566,15 @@ impl Calls {
     }
 
     /// Takes in a call from the server; `None` if it is not about calls.
-    /// `their_game` tells a friend's launcher if they are online, and
-    /// nothing for someone who may not call.
+    /// `their_game` tells a friend's launcher if they are online;
+    /// `may_ring` who may call: friends.
     pub fn handle(
         &mut self,
         rpc: &mut dyn Rpc,
         call: &ServerCall,
         now: Instant,
         their_game: &dyn Fn(u64) -> Option<EntityId>,
+        may_ring: &dyn Fn(u64) -> bool,
     ) -> Option<Vec<Wish>> {
         let body = call.body.as_slice();
         let mut wishes = Vec::new();
@@ -648,7 +649,7 @@ impl Calls {
                 let rings = proto::all_bytes(body, 1);
                 let rings = rings.into_iter().filter(|one| proto::string(one, 1) == Some(RING));
                 for one in rings {
-                    self.rung(one, now, their_game);
+                    self.rung(one, now, may_ring);
                 }
             }
             _ => return None,
@@ -656,7 +657,7 @@ impl Calls {
         Some(wishes)
     }
 
-    fn rung(&mut self, ring: &[u8], now: Instant, their_game: &dyn Fn(u64) -> Option<EntityId>) {
+    fn rung(&mut self, ring: &[u8], now: Instant, may_ring: &dyn Fn(u64) -> bool) {
         let sender = proto::bytes(ring, 2).and_then(|sender| proto::number(sender, 1));
         let attributes = proto::all_bytes(ring, 4);
         let value = |name: &str| {
@@ -675,8 +676,7 @@ impl Calls {
             );
             return;
         };
-        // Only friends may ring.
-        if sender == self.own || their_game(sender).is_none() {
+        if sender == self.own || !may_ring(sender) {
             return;
         }
         let state = self.peers.entry(sender).or_default();
@@ -756,6 +756,10 @@ mod tests {
         (account == PEER).then_some(PEER_GAME)
     }
 
+    fn is_friend(account: u64) -> bool {
+        account == PEER
+    }
+
     fn token() -> Vec<u8> {
         let credentials =
             Writer::new().bytes(1, b".made.up.").bytes(2, b"secret").bytes(3, b"https://voice.example");
@@ -801,7 +805,7 @@ mod tests {
             Writer::new().message(3, description()),
         );
         let mut server = FakeServer::answering([Vec::new(), token()]);
-        let wishes = calls.handle(&mut server, &added, now, &online).unwrap();
+        let wishes = calls.handle(&mut server, &added, now, &online, &is_friend).unwrap();
         assert!(matches!(&wishes[..], [Wish::Join { peer: PEER, .. }]));
         assert_eq!(
             methods(&server),
@@ -823,7 +827,7 @@ mod tests {
         assert_eq!(methods(&server), [(NOTIFICATION_SERVICE, 1)]);
         // Answered: their voice shows, and it rings no more.
         let joined = state(PEER_GAME, Side { active: true, muted: true });
-        calls.handle(&mut server, &joined, now, &online).unwrap();
+        calls.handle(&mut server, &joined, now, &online, &is_friend).unwrap();
         let shown = calls.shown()[&PEER];
         assert_eq!((shown.ringing, shown.theirs.active, shown.theirs.muted), (false, true, true));
         calls.tick(&mut server, now + Duration::from_secs(9));
@@ -850,13 +854,13 @@ mod tests {
         let now = Instant::now();
         let mut calls = calling(now);
         let there = state(PEER_GAME, Side { active: true, muted: false });
-        calls.handle(&mut FakeServer::default(), &there, now, &online).unwrap();
+        calls.handle(&mut FakeServer::default(), &there, now, &online, &is_friend).unwrap();
         let mut server = FakeServer::default();
         calls.leave(&mut server, PEER, now).unwrap();
         assert_eq!(methods(&server), [(CHANNEL_SERVICE, 40)]);
         assert!(calls.shown()[&PEER].theirs.active);
         let gone = state(PEER_GAME, Side::default());
-        calls.handle(&mut server, &gone, now, &online).unwrap();
+        calls.handle(&mut server, &gone, now, &online, &is_friend).unwrap();
         assert_eq!(methods(&server)[1], (CHANNEL_SERVICE, 31));
         assert!(calls.shown().is_empty());
     }
@@ -866,13 +870,13 @@ mod tests {
         let now = Instant::now();
         let mut calls = started();
         let mut server = FakeServer::default();
-        calls.handle(&mut server, &ring_from(300, true), now, &online).unwrap();
+        calls.handle(&mut server, &ring_from(300, true), now, &online, &is_friend).unwrap();
         assert!(calls.shown().is_empty());
-        calls.handle(&mut server, &ring_from(PEER, true), now, &online).unwrap();
+        calls.handle(&mut server, &ring_from(PEER, true), now, &online, &is_friend).unwrap();
         assert!(calls.shown()[&PEER].incoming);
-        calls.handle(&mut server, &ring_from(PEER, false), now, &online).unwrap();
+        calls.handle(&mut server, &ring_from(PEER, false), now, &online, &is_friend).unwrap();
         assert!(calls.shown().is_empty());
-        calls.handle(&mut server, &ring_from(PEER, true), now, &online).unwrap();
+        calls.handle(&mut server, &ring_from(PEER, true), now, &online, &is_friend).unwrap();
         calls.tick(&mut server, now + RING_LASTS);
         assert!(calls.shown().is_empty());
     }
@@ -885,12 +889,12 @@ mod tests {
             call(MEMBERSHIP_LISTENER, 3, Writer::new().message(3, invitation))
         };
         let mut server = FakeServer::default();
-        calls.handle(&mut server, &invitation(description()), Instant::now(), &online);
+        calls.handle(&mut server, &invitation(description()), Instant::now(), &online, &is_friend);
         assert_eq!(methods(&server), [(CHANNEL_SERVICE, 51)]);
         // The channel is named as it came.
         assert_eq!(proto::bytes(&server.asked[0].2, 2), Some(id().finish().as_slice()));
         let other = Writer::new().message(1, id());
-        calls.handle(&mut server, &invitation(other), Instant::now(), &online);
+        calls.handle(&mut server, &invitation(other), Instant::now(), &online, &is_friend);
         assert_eq!(server.asked.len(), 1);
     }
 

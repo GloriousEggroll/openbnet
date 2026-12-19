@@ -68,6 +68,9 @@ pub fn dialog(app: &App) -> Element<'_, Message> {
     if app.services_asked {
         card = card.push(super::app_settings::services_dialog());
     }
+    if let Some(question) = super::voice_chat::question(app, crate::app::calling::Place::Settings) {
+        card = card.push(question);
+    }
     if let Some(question) = super::voice_settings::question(app) {
         card = card.push(question);
     }

@@ -65,11 +65,11 @@ pub(super) fn menu<'a>(app: &App, group: &Group, member: &Member, here: MemberMe
                 .padding([5, 6])
                 .into(),
             Some(entry) => {
-                // Voice is not there yet; a chat or a wish list only with a
+                // Voice where a channel has it; a chat or a wish list only with a
                 // friend (the official client's without "non-friend
                 // whispers").
                 let enabled = match entry {
-                    MemberEntry::JoinVoice => false,
+                    MemberEntry::JoinVoice => group.channels.iter().any(|channel| channel.voice),
                     MemberEntry::StartChat | MemberEntry::WishList => friend,
                     _ => true,
                 };

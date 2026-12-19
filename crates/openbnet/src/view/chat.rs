@@ -136,6 +136,9 @@ pub fn window(app: &App) -> Element<'_, Message> {
             layers = layers.push(person);
         }
     }
+    if let Some(question) = super::voice_chat::question(app, crate::app::calling::Place::Chats) {
+        layers = layers.push(question);
+    }
     if let Some(found) = &chats.lightbox {
         layers = layers.push(super::gif::lightbox(app, found));
     }
@@ -328,7 +331,12 @@ fn rail(app: &App) -> Element<'_, Message> {
         // whose rail item has them only when the native side says
         // `has_unread_message`, which it does not for a channel's message.
         // Its channels show it instead, and the bell.
-        list = list.push(entry(group_picture(32.0), name, false, selected, Message::OpenRoom(room)));
+        let spoken = app.calling.current.is_some_and(
+            |now| matches!(now.room, Room::Channel { group: id, .. } if id == group.id),
+        );
+        let picture =
+            if spoken { super::voice_chat::rail_picture(32.0, false) } else { group_picture(32.0) };
+        list = list.push(entry(picture, name, false, selected, Message::OpenRoom(room)));
     }
     list = list.push(heading(t!("CHATS"), Icon::Chat, Message::NewChat));
     // Chats of several friends, then conversations with one. Official:
@@ -344,7 +352,11 @@ fn rail(app: &App) -> Element<'_, Message> {
         let selected = chats.open == Some(room);
         let behind = if selected { SELECTED } else { RAIL };
         let badge = Some(Badge::of_status(&status));
-        let picture = picture(app, conversation.peer, 30.0, badge, behind);
+        let picture = if app.calling.is_in(room) {
+            super::voice_chat::rail_picture(30.0, true)
+        } else {
+            picture(app, conversation.peer, 30.0, badge, behind)
+        };
         let name = open.then(|| (name, friend_line(app, conversation.peer)));
         let shown_name = conversation.battle_tag.split('#').next().unwrap_or_default();
         let item = entry(picture, name, conversation.unread, selected, Message::OpenRoom(room));
@@ -437,6 +449,8 @@ fn conversation(app: &App, peer: u64) -> Element<'_, Message> {
                 friend(app, peer).is_some().then_some(Message::AddPeopleWith(peer)),
             ),
             tool(Icon::PopOut, t!("Open chat in a new window"), Some(Message::PopOutChat(peer))),
+            // With a friend only.
+            super::voice_chat::headset(app, Room::Whisper(peer), 28.0, friend(app, peer).is_some()),
         ],
     ]
     .spacing(10)
@@ -444,9 +458,12 @@ fn conversation(app: &App, peer: u64) -> Element<'_, Message> {
     let header = container(header).padding(Padding::new(16.0).top(26.0).bottom(10.0));
     let room = Room::Whisper(peer);
     let look = Look::Window;
-    column![header, rule(), messages(app, room, look), composer(app, room, look)]
-        .width(Fill)
-        .into()
+    let said = column![messages(app, room, look), composer(app, room, look)].width(Fill);
+    let beside = super::voice_chat::beside(app, peer, MEMBERS_OPEN);
+    let edge = beside
+        .is_some()
+        .then(|| container(Space::new().width(1).height(Fill)).style(fill(DAY_RULE)));
+    column![header, rule(), row![said, edge, beside]].width(Fill).into()
 }
 
 /// A group: its channels, the open channel, and its members.
@@ -598,9 +615,18 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
         let name = if unread { name.font(bold()).color(Color::WHITE) } else { name };
         let hash = text("#").size(13).color(if unread { Color::WHITE } else { theme::TEXT_SOFT });
         let hash = if unread { hash.font(bold()) } else { hash };
-        let label = row![hash, name].spacing(6).align_y(Alignment::Center);
+        // In voice: a green headset at the right, and under the name those
+        // who are there, whether or not the account is.
+        let mark = chats_headset(app, room);
+        let label = row![hash, name, mark].spacing(6).align_y(Alignment::Center);
+        let company = super::voice_chat::company(app, room, CHANNELS);
+        let lines = app.in_voice(room).len() + usize::from(app.calling.is_in(room));
+        // Seven pictures fit beside each other.
+        let height = 26.0 + company.is_some().then(|| lines.div_ceil(7) as f32 * 20.0).unwrap_or(0.0);
+        let label = column![label, company].spacing(5);
         let item = button(label)
             .width(Fill)
+            .height(Fill)
             .padding([4, 10])
             .style(move |theme, status| {
                 let mut style = theme::social_item(theme, status);
@@ -625,7 +651,7 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
             });
             container(orange).padding(Padding::new(0.0).left(3.0)).height(Fill).align_y(Alignment::Center)
         });
-        let item = container(stack![item, marker, dot]).height(26);
+        let item = container(stack![item, marker, dot]).height(height);
         let which = (group.id, channel.id);
         let menu = (app.chats.channel_menu == Some(which)).then(|| channel_menu(group, which));
         let item = crate::popup::context_menu(
@@ -683,8 +709,12 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
         // a plain member suggests (`InviteMembers` sends them there).
         tool(Icon::AddPeople, t!("Add People"), Some(Message::InviteMembers(group.id))),
         bell,
-        // Not yet: voice.
-        tool(Icon::Headset, t!("Join Voice"), None),
+        super::voice_chat::headset(
+            app,
+            Room::Channel { group: group.id, channel: open },
+            30.0,
+            found.is_some_and(|channel| channel.voice),
+        ),
     ]
     .spacing(2);
     // Official: `.channel-header … .channel-description`, 12px at
@@ -713,7 +743,7 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
         messages(app, room, look)
     };
     let middle = column![said, composer(app, room, look)].width(Fill);
-    let members = member_column(app, group);
+    let members = member_column(app, group, open);
     let edge = container(Space::new().width(1).height(Fill)).style(fill(DAY_RULE));
     // The channel's name, its buttons and the line under them go over the
     // members too.
@@ -729,7 +759,7 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
 /// The members at the right of a group's channel or of a chat of several
 /// friends: the account itself first, under a line of its own, then the
 /// others; a right click on one opens the menu on them.
-pub(super) fn member_column<'a>(app: &'a App, group: &'a Group) -> Element<'a, Message> {
+pub(super) fn member_column<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Message> {
     let named = !app.chats.members_folded;
     // The account itself first, under a line of its own; then everyone
     // else, those online first, by name, as the official `compareUsers`.
@@ -738,7 +768,12 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group) -> Element<'a, M
     // In a chat of several friends, those invited and not joined yet too.
     let everyone = group.members.iter().chain(&group.invited);
     let mut others: Vec<_> = everyone.filter(|m| Some(m.account) != own).collect();
-    others.sort_by_key(|member| (!shown_online(app, member), member.name.to_lowercase()));
+    // Those in the channel's voice before all.
+    let room = Room::Channel { group: group.id, channel: open };
+    others.sort_by_key(|member| {
+        let there = super::voice_chat::is_there(app, room, member.account);
+        (!there, !shown_online(app, member), member.name.to_lowercase())
+    });
     let mine = group.members.iter().find(|m| Some(m.account) == own);
     let line = |member: &'a crate::chat::Member| -> Element<'a, Message> {
         let blocked = Some(member.account) != own && is_blocked(app, member.account);
@@ -752,9 +787,19 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group) -> Element<'a, M
         let name = friend(app, member.account)
             .and_then(|found| super::social::real_name(app, found))
             .map_or_else(|| member.name.clone(), |full| format!("{} ({full})", member.name));
+        let is_own = Some(member.account) == own;
+        let (below, voice) = if is_own {
+            (
+                super::voice_chat::own_line(app, room),
+                super::voice_chat::own_microphone(app, room),
+            )
+        } else {
+            (None, super::voice_chat::speaker(app, room, member.account))
+        };
         // Cut off with dots where the column ends, as in the official client.
-        let name = if name.chars().count() > MEMBER_NAME_CHARS {
-            let kept: String = name.chars().take(MEMBER_NAME_CHARS - 3).collect();
+        let room_for = MEMBER_NAME_CHARS - if voice.is_some() { 4 } else { 0 };
+        let name = if name.chars().count() > room_for {
+            let kept: String = name.chars().take(room_for - 3).collect();
             format!("{}...", kept.trim_end())
         } else {
             name
@@ -766,8 +811,13 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group) -> Element<'a, M
             .align_y(Alignment::Center);
         // Official: `group.presence.blocked` in the member's `.status`
         // line, where their presence would be.
-        let name = column![name, blocked.then(|| text("(Blocked)").size(11).color(theme::TEXT_SOFT))];
-        let anchor = row![picture, name].spacing(8).align_y(Alignment::Center);
+        let name = column![
+            name,
+            blocked.then(|| text("(Blocked)").size(11).color(theme::TEXT_SOFT)),
+            below
+        ]
+        .width(Fill);
+        let anchor = row![picture, name, voice].spacing(8).align_y(Alignment::Center);
         super::member_menu::on(app, group, member, None, container(anchor).width(Fill))
     };
     let mut members = column![].spacing(8);
@@ -798,6 +848,11 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group) -> Element<'a, M
         .padding(if named { Padding::new(14.0).top(14.0).bottom(0.0) } else { Padding::ZERO.top(14.0) })
         .clip(true);
     members.into()
+}
+
+/// The green headset in the row of the channel the account speaks in.
+fn chats_headset<'a>(app: &App, room: Room) -> Option<Element<'a, Message>> {
+    app.calling.is_in(room).then(|| icon(Icon::Headset, 13, theme::ONLINE))
 }
 
 /// Whether the account blocked this player.
