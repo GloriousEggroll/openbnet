@@ -33,6 +33,23 @@ pub(crate) struct Tokens {
 
 /// A trait so that its users are tested without a network.
 pub(crate) trait LoginServer {
+    /// Whether it is asked at all: not while the user has what it is for
+    /// switched off.
+    fn in_use(&self) -> bool {
+        true
+    }
+
+    /// A token for `program` without signing in, from a connection that is
+    /// open already. `None` if there is none, or it has none to give.
+    fn open_token(&self, _program: &str) -> Option<GameToken> {
+        None
+    }
+
+    /// Whether signing in is to wait for the user, see [`crate::Account::hold_off`].
+    fn held_off(&self) -> bool {
+        false
+    }
+
     /// Signs in with `login` and gets a token for each of `programs`.
     /// [`Error::SessionExpired`] if the server no longer takes the login.
     fn tokens(&self, login: &GameToken, programs: &[&str], check: Check)
@@ -62,6 +79,20 @@ impl LoginServer for Online {
     }
 }
 
+/// In place of the login server while the user has not chosen to use it:
+/// nothing is sent anywhere.
+pub(crate) struct Unused;
+
+impl LoginServer for Unused {
+    fn in_use(&self) -> bool {
+        false
+    }
+
+    fn tokens(&self, _: &GameToken, _: &[&str], _: Check) -> Result<Tokens, Error> {
+        Err(Error::ServicesOff)
+    }
+}
+
 /// For when there is no window to show a page in: the user signs in again.
 pub(crate) fn no_check(_page: String) -> Result<GameToken, Error> {
     Err(Error::SessionExpired)
@@ -83,14 +114,26 @@ pub(crate) fn forget_login(store: &Store) -> Result<(), Error> {
     store.save_game_tokens(&Default::default())
 }
 
-/// One token for `program`, with the stored login. `None` if there is no
-/// login, or none the server takes, which is then forgotten.
+/// One token for `program`: from the open connection if it can, since the
+/// server ends that one when the client signs in on another; else with the
+/// stored login. `None` if there is no login, or none the server takes, which
+/// is then forgotten.
 pub(crate) fn token(
     store: &Store,
     server: &dyn LoginServer,
     program: &str,
 ) -> Result<Option<GameToken>, Error> {
+    // Not asked, and the login stays for when the user switches it on.
+    if !server.in_use() {
+        return Ok(None);
+    }
     let Some(login) = login(store)? else { return Ok(None) };
+    if let Some(token) = server.open_token(program) {
+        return Ok(Some(token));
+    }
+    if server.held_off() {
+        return Err(Error::LoginServer("the account is in use somewhere else".to_owned()));
+    }
     match server.tokens(&login, &[program], &mut no_check) {
         Ok(mut found) => Ok(found.tokens.pop()),
         Err(Error::SessionExpired) => {
@@ -174,9 +217,20 @@ pub(crate) mod tests {
     pub(crate) struct FakeServer {
         pub asked: RefCell<Vec<String>>,
         pub down: bool,
+        /// Whether a connection is open that gives tokens.
+        pub open: bool,
+        pub held_off: bool,
     }
 
     impl LoginServer for FakeServer {
+        fn held_off(&self) -> bool {
+            self.held_off
+        }
+
+        fn open_token(&self, program: &str) -> Option<GameToken> {
+            self.open.then(|| GameToken::new(format!("token-{program}")))
+        }
+
         fn tokens(
             &self,
             login: &GameToken,
@@ -234,6 +288,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn nothing_signs_in_again_while_a_connection_is_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        let server = FakeServer { open: true, ..FakeServer::default() };
+        let game = token(&store, &server, "WoW").unwrap().unwrap();
+        assert_eq!(game.secret(), "token-WoW");
+        let page = "https://account.blizzard.com/overview";
+        assert!(crate::signed_in_address(&store, &server, page).unwrap().is_some());
+        ensure_session(&store, &FakeSite, &server, &mut vec![cookie("old")]).unwrap();
+        assert!(server.asked.borrow().is_empty(), "not signed in for any of them");
+        // Signed out, the connection is not asked either.
+        forget_login(&store).unwrap();
+        assert_eq!(token(&store, &server, "WoW").unwrap(), None);
+    }
+
+    #[test]
+    fn nothing_signs_in_by_itself_while_the_account_is_in_use_elsewhere() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        let server = FakeServer { held_off: true, ..FakeServer::default() };
+        assert!(matches!(token(&store, &server, "WoW"), Err(Error::LoginServer(_))));
+        // Says nothing about the session: the user need not sign in again.
+        let lapsed = ensure_session(&store, &FakeSite, &server, &mut vec![cookie("old")]);
+        assert!(matches!(lapsed, Err(Error::LoginServer(_))));
+        assert!(server.asked.borrow().is_empty());
+        assert!(login(&store).unwrap().is_some(), "the login is kept");
+    }
+
+    #[test]
     fn the_browser_is_signed_in_with_a_token_of_its_own() {
         let temp = tempfile::tempdir().unwrap();
         let store = store(temp.path(), LOGIN);
@@ -249,6 +332,21 @@ pub(crate) mod tests {
         // Without a login there is nothing to sign in with.
         forget_login(&store).unwrap();
         assert_eq!(crate::signed_in_address(&store, &server, page).unwrap(), None);
+    }
+
+    #[test]
+    fn a_login_server_that_is_not_used_is_not_asked() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        assert_eq!(token(&store, &Unused, "WoW").unwrap(), None);
+        let page = "https://account.blizzard.com/overview";
+        assert_eq!(crate::signed_in_address(&store, &Unused, page).unwrap(), None);
+        // A session the site no longer takes is then one to sign in again for.
+        let mut cookies = vec![cookie("old")];
+        let expired = ensure_session(&store, &FakeSite, &Unused, &mut cookies);
+        assert!(matches!(expired, Err(Error::SessionExpired)));
+        assert!(login(&store).unwrap().is_some(), "kept for when it is switched on");
+        assert!(matches!(Unused.tokens(&login(&store).unwrap().unwrap(), &["WoW"], &mut no_check), Err(Error::ServicesOff)));
     }
 
     #[test]

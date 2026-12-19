@@ -15,6 +15,7 @@ pub mod friends;
 pub mod notifications;
 pub mod presence;
 pub mod proto;
+pub mod resources;
 pub mod recent_players;
 pub mod report;
 pub mod rpc;

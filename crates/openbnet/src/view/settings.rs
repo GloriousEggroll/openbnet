@@ -65,6 +65,9 @@ pub fn dialog(app: &App) -> Element<'_, Message> {
     if app.reset_asked {
         card = card.push(super::notify_settings::reset_dialog());
     }
+    if app.services_asked {
+        card = card.push(super::app_settings::services_dialog());
+    }
     if let Some(question) = super::voice_settings::question(app) {
         card = card.push(question);
     }

@@ -26,6 +26,19 @@ pub use catalog::{Catalog, Period, Promotion};
 use openbnet_core::ribbit::Region;
 use openbnet_core::transport::{HttpTransport, Transport};
 
+/// The content-api addresses a game's page is built from: the news-page
+/// layout and the shop recommendations shown beside it, as `(page, offers)`.
+/// `None` when `content_id` is not a valid one.
+///
+/// These are what [`Content::page`] fetches, anonymously. The addresses are
+/// exposed so the signed-in and anonymous responses can be compared, to find
+/// out whether a user's token makes the service answer with their own,
+/// account-specific version of the page.
+pub fn api_urls(content_id: &str) -> Option<(String, String)> {
+    page::is_content_id(content_id)
+        .then(|| (page::page_url(content_id), home::offers_url(content_id)))
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]

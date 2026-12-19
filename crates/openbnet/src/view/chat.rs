@@ -277,7 +277,7 @@ fn faint_picture<'a>(app: &'a App, account: u64, size: f32) -> Element<'a, Messa
 
 /// What the friend is doing, as under their name in the friends list.
 fn friend_line(app: &App, peer: u64) -> Option<String> {
-    friend(app, peer).map(|friend| friend.line(crate::app::unix_now()))
+    friend(app, peer).map(|friend| friend.line(crate::app::unix_now(), app.doing(friend)))
 }
 
 /// The picture of an account, with its status when given, lying on `on`:

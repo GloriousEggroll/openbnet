@@ -25,8 +25,8 @@ const POLL: Duration = Duration::from_millis(200);
 /// Far more than any answer used here.
 const MAX_MESSAGE: usize = 1 << 20;
 /// How long the connection may say nothing before it tells the server it is
-/// still there.
-pub(crate) const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(60);
+/// still there: as long as the official client waits.
+pub(crate) const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(21);
 
 // Services, by the hash of their names, and their methods.
 const CONNECTION: u32 = 0x6544_6991;
@@ -233,6 +233,8 @@ pub(crate) struct Connection {
     /// The game accounts the sign-in named, each a pair of numbers: the
     /// client's own among them.
     pub game_accounts: Vec<(u64, u64)>,
+    /// The code the server disconnected the client with, if it did.
+    pub goodbye: Option<u64>,
 }
 
 fn trouble(message: impl Into<String>) -> Error {
@@ -333,7 +335,7 @@ impl Connection {
             .map_err(|error| trouble(error.to_string()))?;
         let pending = Default::default();
         let game_accounts = Vec::new();
-        Ok(Connection { socket, next: 0, pending, last_sent: Instant::now(), open: true, game_accounts })
+        Ok(Connection { socket, next: 0, pending, last_sent: Instant::now(), open: true, game_accounts, goodbye: None })
     }
 
     /// A token that signs the game `program` in.
@@ -406,6 +408,7 @@ impl Connection {
         match incoming {
             Incoming::Call { service: CONNECTION, method: FORCE_DISCONNECT } => {
                 let code = number_in(body, 1).unwrap_or(0);
+                self.goodbye = Some(code);
                 Err(self.drop_with(format!("disconnected with code {code}")))
             }
             Incoming::Call { service: CONNECTION, method: ECHO } => {
@@ -585,6 +588,7 @@ mod tests {
                 last_sent: Instant::now(),
                 open: true,
                 game_accounts: Vec::new(),
+                goodbye: None,
             };
         (connection, server.join().unwrap())
     }
@@ -646,6 +650,7 @@ mod tests {
         server.send(Message::binary(frame(CONNECTION, FORCE_DISCONNECT, 1, &goodbye))).unwrap();
         assert!(connection.next_call().is_err());
         assert!(!connection.is_open());
+        assert_eq!(connection.goodbye, Some(3020));
         assert!(connection.call(CONNECTION, CONNECT, &[]).is_err(), "stays closed");
     }
 

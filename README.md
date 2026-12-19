@@ -50,6 +50,10 @@ Early. What works today:
 Sign-in and the library are new and have had little testing against real
 accounts; see [Signing in](#signing-in) for how to report a problem.
 
+Everything that uses Blizzard's login server is off until you switch it on:
+friends, their status, chat, groups, the bell, the status friends see, and
+signing games in. See [Battle.net's services](#battlenets-services).
+
 The friends panel looks and folds like the official one, and its account
 menu works: the status, copying the BattleTag, the account's pages and
 logging out. Redeem Code and My Gifts open in the client, signed in as the
@@ -63,11 +67,25 @@ Friends, their status and the bell come over the connection to Blizzard's
 login server that the official client also keeps open while it runs
 (`crates/openbnet-social`): the friends list with favorites, whether each
 friend is online, away, busy or offline and what they play, and friend
-requests under the bell with its red number of unread ones. What was seen
+requests under the bell with its red number of unread ones. A friend in a
+game has the game's icon at the end of their row and, under their name,
+what they do in it ("Character Select"), as in the official client. That
+line comes finished from the second version of the server's presence
+service, which the official client uses and which openbnet follows for
+this alone. Where the server tells none, the older way stands in: the
+friend's status names a text in the game's own list, which comes from
+Blizzard's download server in the language openbnet is shown in; a text of
+that list which the game fills with values is left out, and the game's name
+shows. What was seen
 or dismissed there is kept on this computer, as the official client keeps
 it. openbnet opens a session with the client's own game account, as the
 official client does, so friends see it online on the desktop, with the
-status chosen in it.
+status chosen in it, and says of that game account that it is "In App", as
+the official client's says of itself. What the account does in a game, the
+game tells friends by itself, through its own game account. When the account
+signs in somewhere else, openbnet disconnects and asks whether to reconnect,
+as the official client does: until the user goes online again, nothing signs
+in to the login server by itself.
 
 "Chats and Groups", and Start Chat on a friend's card, open the chat window
 as in the official client: conversations with friends and the account's
@@ -151,9 +169,11 @@ WebKitGTK view. While the page is not one of
 Battle.net's own, such as that of a company one can sign in with, the window
 names its site at the top, since there is no address bar. openbnet does not
 read or store what you type there. All it adds to the page is a style that
-hides the scroll bars, and a small script that adds "Keep me logged in" below
-the password and tells openbnet whether it is ticked; once you are signed in, it reads
-the view's cookies. The view keeps nothing on disk.
+hides the scroll bars, and a small script that tells openbnet whether "Keep me
+logged in" is ticked: it binds to the page's own "Keep me logged in" when the
+page shows one, and only adds its own below the password when the page has
+none. Once you are signed in, it reads the view's cookies. The view keeps
+nothing on disk.
 
 Without "Keep me logged in", openbnet asks you to sign in again the next time
 it starts.
@@ -198,13 +218,49 @@ answers of the account site. The raw answers hold personal data (BattleTag,
 game accounts, purchase history): look through them and remove what you do
 not want to share before attaching them to a report.
 
+## Battle.net's services
+
+Friends, chat, groups, the bell, the status friends see and signing games in
+all go through Blizzard's login server (`us.actual.battle.net`, port 1119),
+the one the official client keeps a connection to. Blizzard's license
+agreement does not allow programs of others to connect to it (section 1.C.ix:
+"any connection using third-party programs or tools not expressly authorized
+by Blizzard"), and Blizzard has not authorized openbnet. So openbnet does not
+use that server until you say so: Settings › App, "Connect to Battle.net's
+social and login services", which first shows what that means and asks.
+
+While it is off, which it is at first:
+
+- nothing connects to the login server. Signing in is on Blizzard's account
+  site alone, as in a web browser;
+- the library, the shop, game pages, installing, updating and starting games
+  work as before;
+- games ask for the login themselves, and the game's page says so;
+- the friends panel says that friends and chat are off, with a button to the
+  setting;
+- pages that openbnet opens in your browser are not signed in for you;
+- a session the site has ended can only come back through the site's own
+  long-lived cookie. Without that, the sign-in window comes back.
+
+Switching it on may ask you to sign in again, because the login that server
+takes comes from the client's sign-in page: the friends panel then has a
+"Sign in again" button. Switching it off ends the connection at once; a login
+kept from before stays in the keyring, unused, until you log out. "Reset to
+Defaults" on that page switches it off too.
+
+[docs/ACCOUNT-SAFETY.md](docs/ACCOUNT-SAFETY.md) says in plain words what an
+account risks either way.
+
 ## Signing in to games
 
-World of Warcraft starts signed in, on the license chosen on its page, and so
+With [Battle.net's services](#battlenets-services) on, World of Warcraft
+starts signed in, on the license chosen on its page, and so
 does Diablo IV. Signing in to openbnet is enough. Blizzard's sign-in page
-ends with a token for the client, and openbnet keeps it. For every launch it
-shows that token to Blizzard's login server, which hands out another one for
-the game that works once. The same token renews openbnet's own session when
+ends with a token for the client, and openbnet keeps it. For every launch
+Blizzard's login server hands out another one for the game that works once,
+over the connection that friends and chat use. Only without that connection
+does openbnet sign in again for it, with the client's token. Pages opened
+signed in and a new session of the account site get theirs the same way. The same token renews openbnet's own session when
 the site has ended it.
 
 The client's token is as good as a password. openbnet keeps it in the
@@ -217,7 +273,8 @@ and removes the token again when the game ends.
 
 Where the login server (`us.actual.battle.net`, port 1119) cannot be reached,
 openbnet signs in to the account site alone, and Play asks for a sign-in
-later. `~/.local/share/openbnet/logs/sign-in.log` has the steps of the last
+later. With Battle.net's services off it is not asked at all, and the game
+shows its own login screen. `~/.local/share/openbnet/logs/sign-in.log` has the steps of the last
 sign-in, without anything secret.
 
 "Play without signing in", in the menu beside Play, leaves it to the game's

@@ -122,6 +122,12 @@ pub struct ClientSettings {
     pub autostart_hidden: bool,
     pub start_page: StartPage,
     pub several_instances: bool,
+    /// "Connect to Battle.net's social and login services": whether
+    /// openbnet uses the login server the official client connects to, for
+    /// friends, chat, groups, the bell, the account's status and signing
+    /// games in. Not in the official client, which is allowed to. Off until
+    /// the user chooses it, knowing what Blizzard's license agreement says.
+    pub online_services: bool,
 }
 
 impl ClientSettings {

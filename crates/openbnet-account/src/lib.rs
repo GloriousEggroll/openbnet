@@ -11,7 +11,7 @@ use openbnet_core::classic::{CdKey, Classic};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use openbnet_weblogin::{Browser, OpenOptions};
@@ -58,9 +58,21 @@ impl LoginConnection {
         &self.connection.game_accounts
     }
 
+    /// The code the server disconnected the client with, if it did.
+    pub fn goodbye(&self) -> Option<u64> {
+        self.connection.goodbye
+    }
+
     /// The number of the account, as the server told it.
     pub fn account(&self) -> Option<u64> {
         self.account
+    }
+
+    /// A login for one launch of the game `program`, like
+    /// [`Account::game_token`] but without signing in again: the server ends
+    /// this connection when the client signs in on another.
+    pub fn game_token(&mut self, program: &str) -> Result<GameToken, Error> {
+        self.connection.game_token(program)
     }
 
     /// Sends a request to `method` of `service` and waits for its answer.
@@ -77,7 +89,7 @@ impl LoginConnection {
     /// The next call the server made, if one comes within about fifteen
     /// seconds. Call it again and again while the connection is wanted: it
     /// also answers the server's checks that the client is still there, and
-    /// after a minute of silence says so of its own accord.
+    /// after some seconds of silence says so of its own accord.
     pub fn next_call(&mut self) -> Result<Option<ServerCall>, Error> {
         self.connection.next_call()
     }
@@ -284,6 +296,11 @@ pub enum Error {
     #[error("not signed in")]
     NotSignedIn,
 
+    /// The user has not chosen to use the login server, see
+    /// [`Account::use_services`]. Nothing was sent.
+    #[error("Battle.net's social and login services are switched off in the settings")]
+    ServicesOff,
+
     /// [`Surface::Window`] was asked for and could not be opened: the
     /// helper is not installed or did not start. Nothing was shown to the
     /// user, so falling back to [`Surface::Browser`] is safe.
@@ -338,6 +355,51 @@ pub struct Account {
     keyring: bool,
     /// Whether this program made the stored session.
     fresh: Arc<AtomicBool>,
+    /// Whether the login server is used, see [`Account::use_services`].
+    services: Arc<AtomicBool>,
+    /// See [`Account::hold_off`].
+    held_off: Arc<AtomicBool>,
+    /// See [`Account::use_tokens_from`].
+    open: Arc<Mutex<Option<TokenSource>>>,
+}
+
+/// Gets a token for a program from a connection that is open.
+#[derive(Clone)]
+struct TokenSource(Arc<dyn Fn(&str) -> Option<GameToken> + Send + Sync>);
+
+impl std::fmt::Debug for TokenSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TokenSource(..)")
+    }
+}
+
+/// The login server as the user has it: the real one, or not used.
+impl LoginServer for Account {
+    fn in_use(&self) -> bool {
+        self.uses_services()
+    }
+
+    fn held_off(&self) -> bool {
+        self.held_off.load(Ordering::Relaxed)
+    }
+
+    fn open_token(&self, program: &str) -> Option<GameToken> {
+        let open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        open.and_then(|source| source.0(program))
+    }
+
+    fn tokens(
+        &self,
+        login: &GameToken,
+        programs: &[&str],
+        check: client::Check,
+    ) -> Result<client::Tokens, Error> {
+        if self.uses_services() {
+            client::Online.tokens(login, programs, check)
+        } else {
+            client::Unused.tokens(login, programs, check)
+        }
+    }
 }
 
 impl Account {
@@ -348,13 +410,75 @@ impl Account {
     /// Methods that need credentials may ask the user to unlock the keyring
     /// and wait for it, so do not call them on a user interface's thread.
     pub fn new(data_dir: &Path) -> Account {
-        Account { dir: data_dir.join("account"), keyring: true, fresh: Arc::default() }
+        Account {
+            dir: data_dir.join("account"),
+            keyring: true,
+            fresh: Arc::default(),
+            services: Arc::default(),
+            open: Arc::default(),
+            held_off: Arc::default(),
+        }
     }
 
     /// Like [`Account::new`], but never uses the keyring. For tests, which
     /// must not touch the one of whoever runs them.
     pub fn in_files(data_dir: &Path) -> Account {
-        Account { dir: data_dir.join("account"), keyring: false, fresh: Arc::default() }
+        Account {
+            dir: data_dir.join("account"),
+            keyring: false,
+            fresh: Arc::default(),
+            services: Arc::default(),
+            open: Arc::default(),
+            held_off: Arc::default(),
+        }
+    }
+
+    /// Whether to use Blizzard's login server, the one the official client
+    /// connects to: for friends, chat and the rest of
+    /// [`Account::login_connection`], for signing games in, for opening
+    /// pages in the browser signed in, and for a new session of the account
+    /// site when the old one has lapsed. Blizzard's license agreement does
+    /// not allow programs of others to connect to it, so it is the user's
+    /// choice, and off until they make it.
+    ///
+    /// While it is off, nothing connects to that server: signing in is on
+    /// the account site alone, [`Account::game_token`] and
+    /// [`Account::signed_in_address`] find nothing, and the two that need
+    /// it are [`Error::ServicesOff`]. A login stored before stays, unused.
+    /// It holds for every copy of this `Account`.
+    pub fn use_services(&self, on: bool) {
+        self.services.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether to leave the login server to another client of the account:
+    /// signing in would end that one's connection. While on, nothing signs
+    /// in by itself, and what needs it fails with [`Error::LoginServer`].
+    /// What the user starts still does: [`Account::login_connection`] and
+    /// the sign-in windows. Holds for every copy of this `Account`.
+    pub fn hold_off(&self, on: bool) {
+        self.held_off.store(on, Ordering::Relaxed);
+    }
+
+    /// Where to ask for tokens before signing in for one: the open
+    /// [`Account::login_connection`], which the server ends when the client
+    /// signs in on another. `source` gets a program's code, may wait, and
+    /// answers `None` when it has nothing to give. Holds for every copy of
+    /// this `Account`, until the next.
+    pub fn use_tokens_from(
+        &self,
+        source: impl Fn(&str) -> Option<GameToken> + Send + Sync + 'static,
+    ) {
+        let mut open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        *open = Some(TokenSource(Arc::new(source)));
+    }
+
+    /// What [`Account::use_services`] was told last.
+    pub fn uses_services(&self) -> bool {
+        self.services.load(Ordering::Relaxed)
+    }
+
+    fn server(&self) -> &dyn LoginServer {
+        self
     }
 
     /// The profile saved at the last sign-in, if a session is stored. Does
@@ -375,7 +499,8 @@ impl Account {
     /// if the user closes the window, or [`Error::TimedOut`].
     ///
     /// With [`Surface::Window`], the sign-in counts for the games too, unless
-    /// the login server cannot be reached. [`Error::NoWindow`] means the
+    /// the login server cannot be reached or is not used
+    /// ([`Account::use_services`]): then it is one of the account site alone. [`Error::NoWindow`] means the
     /// window could not be opened at all. With [`Surface::Browser`], the
     /// browser runs with a throw-away profile that is deleted however this
     /// returns. See [`DUMP_ENV`] for the diagnostic dump.
@@ -384,7 +509,7 @@ impl Account {
         let store = self.store();
         store.ensure_dir()?;
         store.remove_browser_profiles()?;
-        if surface == Surface::Window {
+        if surface == Surface::Window && self.uses_services() {
             match bgs::reach("us") {
                 Ok(()) => {
                     let signed_in = self.sign_in_as_client(None, &[], cancel);
@@ -463,7 +588,7 @@ impl Account {
         refresh_library(
             &self.store(),
             &UreqHttp,
-            &client::Online,
+            self.server(),
             dump_dir().as_deref(),
             unix_seconds(),
         )
@@ -475,14 +600,18 @@ impl Account {
     /// without a stored login or one the server takes. The address holds the
     /// token: never log or show it.
     pub fn signed_in_address(&self, page: &str) -> Result<Option<String>, Error> {
-        signed_in_address(&self.store().quiet(), &client::Online, page)
+        signed_in_address(&self.store().quiet(), self.server(), page)
     }
 
     /// A connection to the login server, signed in as the client with the
     /// stored login, for friends, status and notifications. The same
     /// connection the official client keeps open. [`Error::SessionExpired`]
-    /// without a login the server takes.
+    /// without a login the server takes, [`Error::ServicesOff`] while the
+    /// server is not used.
     pub fn login_connection(&self) -> Result<LoginConnection, Error> {
+        if !self.uses_services() {
+            return Err(Error::ServicesOff);
+        }
         let store = self.store().quiet();
         let login = client::login(&store)?.ok_or(Error::SessionExpired)?;
         let mut connection = bgs::Connection::open("us")?;
@@ -495,7 +624,7 @@ impl Account {
     /// Reads the BattleTag again, which changes when the user changes it on
     /// the account's site, and saves it. Returns the profile as saved.
     pub fn refresh_profile(&self) -> Result<Profile, Error> {
-        refresh_profile(&self.store().quiet(), &UreqHttp, &client::Online)
+        refresh_profile(&self.store().quiet(), &UreqHttp, self.server())
     }
 
     /// Uses the stored session once, so that it does not lapse: the site
@@ -508,7 +637,7 @@ impl Account {
     /// other error says nothing about the session. Never asks to unlock the
     /// keyring: [`Error::KeyringLocked`] is the answer then.
     pub fn keep_alive(&self) -> Result<(), Error> {
-        keep_alive(&self.store().quiet(), &UreqHttp, &client::Online)
+        keep_alive(&self.store().quiet(), &UreqHttp, self.server())
     }
 
     /// Like [`Account::keep_alive`], for when openbnet starts: whether the
@@ -525,7 +654,7 @@ impl Account {
             client::forget_login(&store)?;
             return Err(Error::NotSignedIn);
         }
-        keep_alive(&store, &UreqHttp, &client::Online)
+        keep_alive(&store, &UreqHttp, self.server())
     }
 
     /// The stored session's cookies, for showing Battle.net's own pages (the
@@ -560,9 +689,10 @@ impl Account {
     /// A token that signs the game with program code `program` (`WoW`) in as
     /// this account, for handing to the game as it starts. It works once, so
     /// every launch needs a new one from the login server. `None` if the user
-    /// has to sign in first, see [`Account::sign_in_to_game`].
+    /// has to sign in first, see [`Account::sign_in_to_game`], and while the
+    /// login server is not used.
     pub fn game_token(&self, program: &str) -> Result<Option<GameToken>, Error> {
-        client::token(&self.store(), &client::Online, program)
+        client::token(&self.store(), self.server(), program)
     }
 
     /// Signs in to openbnet again in a window that says it is for the game
@@ -578,6 +708,9 @@ impl Account {
         name: &str,
         cancel: &AtomicBool,
     ) -> Result<GameToken, Error> {
+        if !self.uses_services() {
+            return Err(Error::ServicesOff);
+        }
         let title = format!("Sign in to {name}");
         let (_, mut tokens) = self.sign_in_as_client(Some(title), &[program], cancel)?;
         tokens.pop().ok_or(Error::SessionExpired)
@@ -953,6 +1086,24 @@ mod tests {
             },
             cookies: vec![cookie("SESSIONID")],
         }
+    }
+
+    #[test]
+    fn the_login_server_is_not_used_until_the_user_says_so() {
+        let (_temp, account) = account();
+        assert!(!account.uses_services());
+        assert!(matches!(account.login_connection(), Err(Error::ServicesOff)));
+        let cancel = AtomicBool::new(false);
+        let game = account.sign_in_to_game("WoW", "World of Warcraft", &cancel);
+        assert!(matches!(game, Err(Error::ServicesOff)));
+        assert_eq!(account.game_token("WoW").unwrap(), None);
+        assert_eq!(account.signed_in_address("https://account.battle.net/").unwrap(), None);
+        // Every copy follows, such as the one a connection runs with.
+        let copy = account.clone();
+        account.use_services(true);
+        assert!(copy.uses_services());
+        copy.use_services(false);
+        assert!(!account.uses_services());
     }
 
     #[test]

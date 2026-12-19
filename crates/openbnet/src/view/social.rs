@@ -58,6 +58,8 @@ pub(super) enum Badge {
     Away,
     Busy,
     Offline,
+    /// Not connected, though the user wants to be.
+    Cut,
     /// No badge: the picture alone.
     None,
 }
@@ -96,6 +98,15 @@ impl Badge {
                     r#"stroke-linecap="round"/>"#,
                 ),
                 hex(theme::AWAY),
+                hex(theme::PAGE),
+            ),
+            Badge::Cut => format!(
+                concat!(
+                    r#"<path d="M8 2 15 14.2H1z" fill="{0}" stroke="{0}" stroke-width="1.6" "#,
+                    r#"stroke-linejoin="round"/>"#,
+                    r#"<path d="M8 6v4M8 12.2v.1" stroke="{1}" stroke-width="1.8" stroke-linecap="round"/>"#,
+                ),
+                hex(theme::WARNING),
                 hex(theme::PAGE),
             ),
             Badge::Busy => format!(
@@ -236,8 +247,16 @@ pub(super) fn shown_status(app: &App) -> (Badge, &'static str) {
     };
     if app.flow.signing_out() {
         (Badge::Offline, t!("Signing out…"))
-    } else if account.needs_sign_in {
+    } else if account.needs_sign_in
+        // Nobody sees it online: not connected to where friends are.
+        || !app.settings.client.online_services
+        || app.friends_need_sign_in
+    {
         (Badge::Offline, t!("Offline"))
+    } else if app.signed_in_elsewhere {
+        (Badge::Cut, t!("Offline"))
+    } else if app.connecting() {
+        (Badge::Cut, t!("Connecting…"))
     } else {
         let presence = app.settings.presence;
         (Badge::of_presence(presence), presence.shown())
@@ -275,6 +294,21 @@ pub fn friends_window(app: &App) -> Element<'_, Message> {
 /// What the panel holds: the account, the tools, the lists and the way to
 /// the chats.
 fn panel_content(app: &App) -> Element<'_, Message> {
+    if !app.settings.client.online_services {
+        return column![header(app), services_off(), bottom(app)].spacing(12).height(Fill).into();
+    }
+    if app.signed_in_elsewhere {
+        let online = button(center(text(t!("Go Online")).size(12).font(bold())))
+            .width(Fill)
+            .height(26)
+            .padding(0)
+            .style(theme::social_button)
+            .on_press(Message::GoOnline);
+        return column![header(app), online, space::vertical(), bottom(app)]
+            .spacing(12)
+            .height(Fill)
+            .into();
+    }
     column![
         header(app),
         tools(app),
@@ -284,6 +318,67 @@ fn panel_content(app: &App) -> Element<'_, Message> {
     .spacing(12)
     .height(Fill)
     .into()
+}
+
+/// What the publisher says about an account in use somewhere else.
+const ELSEWHERE_HELP: &str = "https://us.battle.net/support/en/article/BLZBNTBGS0000003C";
+
+/// The account signed in somewhere else: come back, which ends that one's
+/// connection, or leave it. The official client asks the same.
+pub(super) fn elsewhere_dialog(app: &App) -> Element<'_, Message> {
+    let choice = |label: &'static str, style: fn(&iced::Theme, button::Status) -> button::Style, message| {
+        button(text(label).size(13).font(bold())).padding([6, 16]).style(style).on_press(message)
+    };
+    let words = t!("Your Battle.net account was logged in somewhere else. If that was not you, change your \
+                    password and check your security settings.");
+    let help = row![
+        text(t!("More help")).size(12).color(theme::ACCENT_HOVER),
+        icon(Icon::External, 11, theme::ACCENT_HOVER),
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    let help = button(help)
+        .padding(0)
+        .style(button::text)
+        .on_press(Message::OpenSignedIn(ELSEWHERE_HELP));
+    let line = container(Space::new().width(Fill).height(1)).style(theme::hairline);
+    let content = column![
+        text(words).size(13).color(theme::TEXT),
+        row![
+            choice(t!("Reconnect"), theme::primary, Message::GoOnline),
+            choice(t!("Stay Offline"), theme::secondary, Message::StayOffline),
+        ]
+        .spacing(8),
+        line,
+        help,
+    ]
+    .spacing(14);
+    let scrim = container(space())
+        .width(Fill)
+        .height(Fill)
+        .style(theme::rounded(Radius::new(app.corner()), theme::scrim));
+    let card = iced::widget::opaque(container(content).width(340).padding(20).style(theme::menu));
+    let place = column![top::title_strip(app), center(card).padding(Padding::new(30.0).top(0))];
+    stack![iced::widget::opaque(scrim), place].into()
+}
+
+/// In place of the lists while Battle.net's services are off: there is
+/// nobody to list, and where to switch them on.
+fn services_off<'a>() -> Element<'a, Message> {
+    let open = button(text(t!("Open Settings")).size(12).font(bold()))
+        .padding([6, 16])
+        .style(theme::secondary)
+        .on_press(Message::OpenAppSettings);
+    let words = column![
+        text(t!("Friends and chat are off.")).size(13).font(semibold()).color(theme::TEXT),
+        text(t!("Friends, chat, groups and notifications use Battle.net's social and login \
+                 services, which are off. You can turn them on in the settings."))
+            .size(12)
+            .color(theme::TEXT_MUTED),
+        open,
+    ]
+    .spacing(10);
+    container(words).padding([6, 8]).height(Fill).into()
 }
 
 /// The panel, or its folded strip.
@@ -590,18 +685,23 @@ fn lists(app: &App) -> Element<'_, Message> {
             content = content.push(friend_row(app, friend, now));
         }
         if app.friends.is_none() && group == Group::Friends {
-            content = content.push(
-                container(
-                    text(if app.connecting() {
-                        t!("Loading friends…")
-                    } else {
-                        t!("Friends are not connected.")
-                    })
-                    .size(12)
-                    .color(theme::TEXT_MUTED),
-                )
-                .padding([6, 8]),
-            );
+            let words = if app.connecting() {
+                t!("Loading friends…")
+            } else if app.friends_need_sign_in {
+                t!("Sign in again to connect friends and chat.")
+            } else {
+                t!("Friends are not connected.")
+            };
+            let words = text(words).size(12).color(theme::TEXT_MUTED);
+            // The login that friends and chat need comes with a sign-in.
+            let again = app.friends_need_sign_in.then(|| {
+                let can = app.account.as_ref().is_some_and(|account| account.can_sign_in_again());
+                button(text(t!("Sign in again")).size(12).font(bold()))
+                    .padding([6, 16])
+                    .style(theme::secondary)
+                    .on_press_maybe(can.then_some(Message::SignInAgain))
+            });
+            content = content.push(container(column![words, again].spacing(8)).padding([6, 8]));
         }
     }
     scrollable(content)
@@ -640,24 +740,59 @@ fn heading<'a>(group: Group, folded: bool, count: Option<(usize, usize)>) -> Ele
 }
 
 /// A friend, with the card about them while the pointer is over either.
+/// The icon of the game a friend plays, at the end of their row.
+const GAME_ICON: f32 = 24.0;
+/// The line under a friend's name: how high it is, and about how wide one
+/// of its letters is, for cutting what does not fit beside the icon.
+const LINE_HEIGHT: f32 = 15.0;
+const LETTER_WIDTH: f32 = 5.2;
+
+/// What a friend does in a game, on one line: what does not fit ends in
+/// "...", as in the official client.
+fn doing_line<'a>(line: String) -> Element<'a, Message> {
+    let fitted = iced::widget::responsive(move |size| {
+        // The dots are narrow: about two letters.
+        let fits = ((size.width / LETTER_WIDTH) as usize).saturating_sub(2).max(4);
+        text(super::group_settings::ellipsized(&line, fits))
+            .size(11)
+            .color(theme::TEXT_SOFT)
+            .wrapping(text::Wrapping::None)
+            .into()
+    });
+    container(fitted).width(Fill).height(LINE_HEIGHT).clip(true).into()
+}
+
 fn friend_row<'a>(app: &'a App, friend: &'a Friend, now: u64) -> Element<'a, Message> {
     let online = friend.status.is_online();
     // Official: `.friend.offline .name`, `--blz-white-opacity-48`.
     let name_color = if online { theme::FRIEND_ONLINE } else { theme::TEXT_MUTED };
+    // The game they play shows by its icon, at the end of the row, and what
+    // they do in it under their name, as in the official client.
+    let game = app.game_of(friend).filter(|_| online);
+    let line = friend.line(now, app.doing(friend));
+    let line: Element<'a, Message> = match game {
+        Some(_) => doing_line(line),
+        None => text(line).size(11).color(theme::TEXT_SOFT).into(),
+    };
     let content = row![
         friend_picture(app, friend, 28.0),
-        column![
-            row![
-                text(shown_name(app, friend)).size(13).font(semibold()).color(name_color)
-                    .wrapping(text::Wrapping::None),
-                // A friend with a note has its mark after the name.
-                has_note(friend).then(|| icon(Icon::Note, 11, theme::TEXT_SOFT)),
+        container(
+            column![
+                row![
+                    text(shown_name(app, friend)).size(13).font(semibold()).color(name_color)
+                        .wrapping(text::Wrapping::None),
+                    // A friend with a note has its mark after the name.
+                    has_note(friend).then(|| icon(Icon::Note, 11, theme::TEXT_SOFT)),
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center),
+                line,
             ]
-            .spacing(5)
-            .align_y(Alignment::Center),
-            text(friend.line(now)).size(11).color(theme::TEXT_SOFT),
-        ]
-        .spacing(1),
+            .spacing(1),
+        )
+        .width(Fill)
+        .clip(true),
+        game.map(|title| super::title_icon(app, title, GAME_ICON)),
     ]
     .spacing(9)
     .align_y(Alignment::Center);
@@ -814,8 +949,13 @@ fn friend_card<'a>(app: &App, friend: &'a Friend, now: u64) -> Element<'a, Messa
     let real = real_name(app, friend).map(|full| text(full).size(12).color(theme::TEXT));
     let who = row![
         friend_picture(app, friend, 40.0),
-        column![name, real, text(friend.card_line(now)).size(11).color(theme::TEXT_SOFT), since]
-            .spacing(2),
+        column![
+            name,
+            real,
+            text(friend.card_line(now, app.doing(friend))).size(11).color(theme::TEXT_SOFT),
+            since
+        ]
+        .spacing(2),
     ]
     .spacing(10)
     .align_y(Alignment::Center);
@@ -885,7 +1025,8 @@ fn bottom(app: &App) -> Element<'_, Message> {
         .height(32)
         .padding(0)
         .style(theme::social_button)
-        .on_press(Message::OpenChats);
+        // Nothing to open without them.
+        .on_press_maybe(app.settings.client.online_services.then_some(Message::OpenChats));
     let collapse = button(center(icon(Icon::Collapse, 14, theme::TEXT_SOFT)))
         .width(28)
         .height(32)

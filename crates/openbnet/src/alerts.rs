@@ -563,6 +563,7 @@ mod tests {
             battle_tag: format!("Pat{id}#1234"),
             status,
             activity: activity.map(str::to_owned),
+            game: None,
             favorite: false,
             since: None,
             note: None,

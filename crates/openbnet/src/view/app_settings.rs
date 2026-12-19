@@ -9,11 +9,21 @@ use crate::model::MenuEntry;
 use crate::settings::{OnClose, OnLaunch, StartPage};
 use crate::theme;
 
-use iced::widget::{button, center, checkbox, column, container, opaque, row, space, stack, text};
-use iced::{Alignment, Element, Fill, Padding};
+use iced::widget::{
+    Space, button, center, checkbox, column, container, mouse_area, opaque, row, space, stack, text,
+};
+use iced::{Alignment, Border, Color, Element, Fill, Padding, Shadow, Vector};
 use openbnet_core::locale;
 
 const LIST_WIDTH: f32 = 290.0;
+
+/// What "Connect to Battle.net's social and login services" switches on.
+const SERVICES: &str = mark!("Turns on friends, chat, groups, notifications, your status and automatic \
+    sign-in to games. While this is off, OpenBattlenet never connects to Battle.net's login server, \
+    and you sign in to games in-game.");
+/// And what that may cost.
+const SERVICES_RISK: &str = mark!("Blizzard's license agreement does not allow third-party programs \
+    to connect this way. Turning this on could get your account suspended or closed.");
 
 fn check<'a>(
     label: &'a str,
@@ -144,6 +154,25 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     ]
     .spacing(12);
 
+    // Not in the official client, which may use them. Under the box, as
+    // wide as its words.
+    let means = column![
+        text(crate::tr::text(SERVICES)).size(12).color(theme::TEXT_SOFT),
+        text(crate::tr::text(SERVICES_RISK)).size(12).color(theme::WARNING),
+    ]
+    .spacing(6);
+    let services = column![
+        section(t!("Battle.net Services")),
+        check(
+            t!("Connect to Battle.net's social and login services"),
+            client.online_services,
+            ClientOption::OnlineServices,
+            true,
+        ),
+        container(means).padding(Padding::ZERO.left(25)),
+    ]
+    .spacing(12);
+
     let advanced = column![
         section(t!("Advanced Features")),
         explain(
@@ -159,7 +188,81 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     ]
     .spacing(12);
 
-    column![general, startup, advanced].spacing(24).padding(Padding::new(0.0).top(12)).into()
+    column![services, general, startup, advanced]
+        .spacing(24)
+        .padding(Padding::new(0.0).top(12))
+        .into()
+}
+
+/// Asked before Battle.net's services are switched on: what they are, and
+/// what Blizzard's license agreement says about using them.
+pub(super) fn services_dialog<'a>() -> Element<'a, Message> {
+    let close = button(center(icon(Icon::Close, 10, theme::TEXT_SOFT)))
+        .width(20)
+        .height(20)
+        .padding(0)
+        .style(theme::window_button)
+        .on_press(Message::ConfirmServices(false));
+    let title = text(t!("Connect to Battle.net's services?"))
+        .size(15)
+        .font(bold())
+        .color(theme::TEXT)
+        .width(Fill);
+    let words = |words: &'static str, color| text(words).size(12).color(color);
+    let on_label = t!("I Understand, Turn On");
+    let on = button(center(text(on_label).size(12).font(bold())))
+        .width(crate::fit::width(150.0, [on_label], 12.0, bold()))
+        .height(28)
+        .padding(0)
+        .style(theme::primary)
+        .on_press(Message::ConfirmServices(true));
+    let cancel = button(center(text(t!("Cancel")).size(12).font(bold())))
+        .width(crate::fit::width(80.0, [t!("Cancel")], 12.0, bold()))
+        .height(28)
+        .padding(0)
+        .style(theme::secondary)
+        .on_press(Message::ConfirmServices(false));
+    let panel = column![
+        row![title, close].align_y(Alignment::Start),
+        words(
+            t!("OpenBattlenet will connect to Battle.net's login server the way the official app \
+                does. This turns on friends, chat, groups, notifications, your status and automatic \
+                sign-in to games."),
+            theme::TEXT_SOFT,
+        ),
+        words(
+            t!("Blizzard's license agreement does not allow third-party programs to connect this \
+                way, and Blizzard can tell that OpenBattlenet is not the official app. Your account \
+                could be suspended or closed. This is at your own risk."),
+            theme::WARNING,
+        ),
+        words(
+            t!("You may be asked to sign in again. You can turn this off at any time."),
+            theme::TEXT_SOFT,
+        ),
+        row![on, cancel, Space::new().width(Fill)].spacing(8).padding(Padding::ZERO.top(4)),
+    ]
+    .spacing(12);
+    let panel = container(panel).width(430).padding(18).style(|_| container::Style {
+        background: Some(Color::from_rgb8(0x15, 0x17, 0x1e).into()),
+        border: Border { color: theme::LINE, width: 1.0, radius: 3.0.into() },
+        shadow: Shadow {
+            color: Color::from_rgba8(0, 0, 0, 0.5),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: 14.0,
+        },
+        ..container::Style::default()
+    });
+    let scrim = container(space()).width(Fill).height(Fill).style(|_| container::Style {
+        background: Some(Color::from_rgba8(0, 0, 0, 0.35).into()),
+        border: iced::border::rounded(4),
+        ..container::Style::default()
+    });
+    stack![
+        opaque(mouse_area(scrim).on_press(Message::ConfirmServices(false))),
+        center(opaque(panel)),
+    ]
+    .into()
 }
 
 /// "Show a brief countdown instead of closing immediately".

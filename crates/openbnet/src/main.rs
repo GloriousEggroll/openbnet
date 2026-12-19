@@ -33,7 +33,9 @@ mod news;
 mod notify;
 mod parent;
 mod popup;
+mod probe;
 mod reorder;
+mod rich_presence;
 mod settings;
 mod shelf;
 mod slides;
@@ -51,8 +53,13 @@ mod web_pane;
 const ICON: &[u8] = include_bytes!("../assets/openbattlenet.svg");
 
 fn main() -> iced::Result {
-    let settings = settings::Settings::load(&app::Paths::discover().settings);
+    let paths = app::Paths::discover();
+    let settings = settings::Settings::load(&paths.settings);
     openbnet_core::locale::set(settings.client.language());
+    // A diagnostic, off unless OPENBNET_CONTENT_PROBE is set; see mod probe.
+    // Before the single-instance check, so it runs even beside a running
+    // client.
+    probe::run_if_asked(&paths.data_dir, settings.client.online_services);
     if !instance::claim(settings.client.several_instances) {
         // The openbnet that runs shows its window instead.
         return Ok(());

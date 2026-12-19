@@ -335,6 +335,8 @@ pub enum ClientOption {
     AutostartHidden(bool),
     StartPage(StartPage),
     SeveralInstances(bool),
+    /// Switching it on asks first, see [`Message::ConfirmServices`].
+    OnlineServices(bool),
 }
 
 /// An installed game under Settings › Game Settings.
@@ -813,6 +815,11 @@ pub enum Message {
         id: u32,
         result: Result<iced::widget::image::Handle, String>,
     },
+    /// The texts that say what friends do in a game: one program's file.
+    StatusTexts {
+        file: crate::rich_presence::File,
+        result: Result<std::sync::Arc<crate::rich_presence::Table>, String>,
+    },
     PictureLoaded {
         key: Key,
         result: Result<Picture, String>,
@@ -921,6 +928,13 @@ pub enum Message {
     /// The answer to "Are you sure you want to reset your Notifications
     /// Settings back to their default values?": Reset or Cancel.
     ConfirmReset(bool),
+    /// The answer to what switching Battle.net's services on means.
+    ConfirmServices(bool),
+    /// Connects again after the account signed in somewhere else, which
+    /// ends that one's connection.
+    GoOnline,
+    /// Leaves the account to where it signed in.
+    StayOffline,
     /// Settings › Notifications.
     NotifyOption(NotifyOption, bool),
     NotifyPosition(crate::alerts::Position),
@@ -1115,6 +1129,8 @@ pub enum Message {
     CancelSentRequest(u64),
     /// "Friend & Chat Settings".
     OpenFriendSettings,
+    /// Settings › App, where Battle.net's services are switched on.
+    OpenAppSettings,
     UndockFriends,
     DockFriends,
     ListSelect(u64),
@@ -1200,6 +1216,23 @@ pub enum Message {
     /// Once a minute: "updated 5 minutes ago" keeps up, and what is due
     /// runs.
     Tick,
+}
+
+/// Tells of a file of status texts, for finding out how those with a place
+/// for a value are filled: see `link::FIELDS_VARIABLE`. They are Blizzard's
+/// public texts, about nobody.
+fn print_status_texts(file: &crate::rich_presence::File, table: &crate::rich_presence::Table) {
+    let name = openbnet_social::presence::program_code(file.program);
+    let open = crate::rich_presence::Texts::with_places(table);
+    eprintln!(
+        "openbnet: status texts of {name} {:#x}: {} texts, {} with a place for a value",
+        file.stream,
+        table.len(),
+        open.len(),
+    );
+    for (id, text) in open.into_iter().take(12) {
+        eprintln!("openbnet:   text {id}: {text}");
+    }
 }
 
 /// Seconds since the Unix epoch.
@@ -1310,6 +1343,16 @@ pub struct App {
     pub notify_open: std::collections::BTreeSet<crate::alerts::Section>,
     /// "Reset to Defaults" of that page asks first.
     pub reset_asked: bool,
+    /// Switching Battle.net's services on asks first: what it means shows.
+    pub services_asked: bool,
+    /// The services are on, but the login server has no login of this
+    /// account that it takes: signing in again makes one.
+    pub friends_need_sign_in: bool,
+    /// The account signed in somewhere else, which ended the connection:
+    /// openbnet stays offline until the user goes online.
+    pub signed_in_elsewhere: bool,
+    /// The question about that shows.
+    pub elsewhere_asked: bool,
     /// "Changes saved" shows, until the message with this number.
     pub saved_shown: Option<u64>,
     saved_count: u64,
@@ -1378,6 +1421,8 @@ pub struct App {
     pub gallery: Gallery,
     /// The avatars of friends and of the account.
     pub avatars: crate::avatars::Avatars,
+    /// What friends do in their games, in words.
+    pub status_texts: crate::rich_presence::Texts,
     pub carousel: Carousel,
     /// The banner that makes room for the one showing.
     pub leaving: Option<Leaving>,
@@ -1457,6 +1502,7 @@ impl App {
         } else {
             Account::new(&paths.data_dir)
         };
+        store.use_services(settings.client.online_services);
         let content = Content::new(&paths.cache_dir.join("content"));
         let downloads = Downloads::restore(&settings.downloads);
         App {
@@ -1522,6 +1568,10 @@ impl App {
             voice: crate::voice::Voice::default(),
             notify_open: [crate::alerts::Section::Friends].into(),
             reset_asked: false,
+            services_asked: false,
+            friends_need_sign_in: false,
+            signed_in_elsewhere: false,
+            elsewhere_asked: false,
             saved_shown: None,
             saved_count: 0,
             taskbar_told: None,
@@ -1562,6 +1612,7 @@ impl App {
             shop_outside: false,
             gallery: Gallery::default(),
             avatars: crate::avatars::Avatars::default(),
+            status_texts: crate::rich_presence::Texts::default(),
             carousel: Carousel::default(),
             leaving: None,
             carousel_page: None,
@@ -2313,7 +2364,25 @@ impl App {
         }
         // Those in the menu of games to add, at once when it opens.
         keys.extend(self.shelf.entries().iter().filter_map(|entry| self.icon(entry.title)));
+        // Those of the games that friends play, beside their names.
+        let friends = self.friends.iter().flatten();
+        keys.extend(friends.filter_map(|friend| self.icon(self.game_of(friend)?)));
         keys
+    }
+
+    /// The game a friend plays, where openbnet knows it.
+    pub fn game_of(&self, friend: &friends::Friend) -> Option<&'static Title> {
+        openbnet_account::title_for_title_id(friend.game.as_ref()?.program)
+    }
+
+    /// What a friend does in their game, in words: "Main Menu". The
+    /// server's finished line where it told one, as the official client
+    /// shows it; else the text of the game's own list that their status
+    /// names, once that is loaded.
+    pub fn doing<'a>(&'a self, friend: &'a friends::Friend) -> Option<&'a str> {
+        let game = friend.game.as_ref()?;
+        let listed = || self.status_texts.text(game.rich_presence?);
+        game.doing.as_deref().or_else(listed)
     }
 
     /// The upright picture of a game.
@@ -2654,8 +2723,32 @@ impl App {
             }
             ClientOption::StartPage(choice) => client.start_page = choice,
             ClientOption::SeveralInstances(on) => client.several_instances = on,
+            // Only once the user has read what it means.
+            ClientOption::OnlineServices(true) => {
+                self.services_asked = !client.online_services;
+                return Task::none();
+            }
+            ClientOption::OnlineServices(false) => {
+                client.online_services = false;
+                return Task::batch([self.apply_services(), self.saved_changes()]);
+            }
         }
         self.saved_changes()
+    }
+
+    /// Follows "Connect to Battle.net's social and login services": what
+    /// may use the login server, and the connection to it.
+    fn apply_services(&mut self) -> Task<Message> {
+        let on = self.settings.client.online_services;
+        self.store.use_services(on);
+        if on {
+            return self.connect();
+        }
+        // A game that waits to be signed in is not going to be.
+        self.cancel_game_sign_in();
+        self.friends_need_sign_in = false;
+        self.disconnect();
+        Task::none()
     }
 
     /// Everything under Settings › App but the language, as the official
@@ -2663,7 +2756,8 @@ impl App {
     fn reset_client_options(&mut self) -> Task<Message> {
         let language = self.settings.client.language.take();
         self.settings.client = crate::settings::ClientSettings { language, ..Default::default() };
-        self.save_autostart()
+        // The services are off again too, as at first.
+        Task::batch([self.apply_services(), self.save_autostart()])
     }
 
     fn save_autostart(&mut self) -> Task<Message> {
@@ -2874,7 +2968,8 @@ impl App {
                 let mut notifications = notifications;
                 notifications.merge_marks(self.notifications.marks());
                 self.notifications = notifications;
-                let mut tasks = vec![self.keep_notification_marks()];
+                // The icons of the games that friends play now.
+                let mut tasks = vec![self.keep_notification_marks(), self.load_pictures()];
                 for (category, favorite, title, text) in told {
                     tasks.push(self.raise(category, favorite, title, text));
                 }
@@ -2882,6 +2977,31 @@ impl App {
             }
             Message::Social(link::Update::SignedOut) => {
                 self.link = None;
+                // The panel says how to get one.
+                self.friends_need_sign_in = self.settings.client.online_services;
+                Task::none()
+            }
+            Message::Social(link::Update::SignedInElsewhere) => {
+                // Signed out or switched off meanwhile: nothing to ask.
+                if !self.signed_in() || !self.settings.client.online_services {
+                    return Task::none();
+                }
+                self.link = None;
+                self.friends = None;
+                self.friend_card = None;
+                self.friend_menu = None;
+                self.friend_dialog = None;
+                self.store.hold_off(true);
+                self.signed_in_elsewhere = true;
+                self.elsewhere_asked = true;
+                Task::none()
+            }
+            Message::GoOnline => {
+                self.be_online_again();
+                self.connect()
+            }
+            Message::StayOffline => {
+                self.elsewhere_asked = false;
                 Task::none()
             }
             Message::Social(link::Update::Limits(limits)) => {
@@ -3063,6 +3183,19 @@ impl App {
             Message::AvatarLoaded { id, result } => {
                 self.avatars.picture_loaded(id, result);
                 self.avatars.load(&self.paths.cache_dir, &self.transport)
+            }
+            Message::Social(link::Update::StatusTexts(file)) => {
+                self.status_texts.found(file);
+                self.status_texts.load(&self.paths.cache_dir, &self.transport)
+            }
+            Message::StatusTexts { file, result } => {
+                if std::env::var_os(link::FIELDS_VARIABLE).is_some()
+                    && let Ok(table) = &result
+                {
+                    print_status_texts(&file, table);
+                }
+                self.status_texts.loaded(&file, result);
+                self.status_texts.load(&self.paths.cache_dir, &self.transport)
             }
             Message::Social(link::Update::NotSent { room, text }) => {
                 if let Some(lines) = self.chats_lines_mut(room) {
@@ -4194,6 +4327,13 @@ impl App {
                     SettingsPage::Privacy | SettingsPage::About => return Task::none(),
                 }
                 self.save()
+            }
+            Message::ConfirmServices(on) => {
+                if !std::mem::take(&mut self.services_asked) || !on {
+                    return Task::none();
+                }
+                self.settings.client.online_services = true;
+                Task::batch([self.apply_services(), self.saved_changes()])
             }
             Message::ConfirmReset(reset) => {
                 self.reset_asked = false;
@@ -5878,6 +6018,12 @@ impl App {
                 let client = self.client_window.map_or_else(Task::none, window::gain_focus);
                 Task::batch([client, self.update(Message::OpenSettings)])
             }
+            Message::OpenAppSettings => {
+                self.menu = None;
+                self.settings_page = SettingsPage::App;
+                let client = self.client_window.map_or_else(Task::none, window::gain_focus);
+                Task::batch([client, self.update(Message::OpenSettings)])
+            }
             Message::UndockFriends => {
                 self.menu = None;
                 self.settings.friends_undocked = true;
@@ -5943,8 +6089,10 @@ impl App {
             Message::Escape if self.voice.escape() => Task::none(),
             Message::CloseSettings | Message::Escape => {
                 // The dialog on top first.
-                if self.report.take().is_some()
+                if std::mem::take(&mut self.elsewhere_asked)
+                    || self.report.take().is_some()
                     || std::mem::take(&mut self.reset_asked)
+                    || std::mem::take(&mut self.services_asked)
                     || self.chats.lightbox.take().is_some()
                     || self.key_dialog.take().is_some()
                     || self.close_modify()
@@ -6553,22 +6701,40 @@ impl App {
     }
 
     /// Opens the connection for friends, their status and the bell, unless
-    /// it is open or there is no one signed in.
+    /// it is open, there is no one signed in, or the user has not switched
+    /// Battle.net's services on.
     fn connect(&mut self) -> Task<Message> {
-        if self.link.is_some() || !self.signed_in() || cfg!(test) {
+        if !self.may_connect() || cfg!(test) {
             return Task::none();
         }
+        self.friends_need_sign_in = false;
+        self.be_online_again();
         let (requests, updates) =
             link::start(self.store.clone(), self.settings.presence, self.kept_notifications());
+        let link = requests.clone();
+        self.store.use_tokens_from(move |program| link::game_token(&link, program));
         self.link = Some(requests);
         // Known from the start, so channels show blocked people as such.
         self.ask_link(link::Request::BlockList);
         Task::run(updates, Message::Social)
     }
 
+    /// Forgets that the account signed in somewhere else.
+    fn be_online_again(&mut self) {
+        self.signed_in_elsewhere = false;
+        self.elsewhere_asked = false;
+        self.store.hold_off(false);
+    }
+
+    /// Whether [`App::connect`] would open the connection.
+    fn may_connect(&self) -> bool {
+        self.link.is_none() && self.signed_in() && self.settings.client.online_services
+    }
+
     /// Ends the connection; what it showed was the account's.
     fn disconnect(&mut self) {
         self.ask_link(link::Request::Stop);
+        self.be_online_again();
         self.link = None;
         self.friends = None;
         self.blocked.clear();
@@ -7380,7 +7546,8 @@ impl App {
     /// account when it can be.
     fn open_signed_in(&mut self, page: String) -> Task<Message> {
         self.menu = None;
-        if !self.signed_in() {
+        // The token for it is the login server's.
+        if !self.signed_in() || !self.settings.client.online_services {
             return self.open_outside(page);
         }
         let account = self.store.clone();
@@ -8636,6 +8803,12 @@ impl App {
         if self.changing(product).is_some() {
             return Task::none();
         }
+        // The token that signs a game in is the login server's: without
+        // Battle.net's services, or while the account is in use somewhere
+        // else, the game asks for the login itself.
+        if !self.settings.client.online_services || self.signed_in_elsewhere {
+            return self.start(product, None);
+        }
         let Some((handoff, license)) = self.handoff(product) else {
             // Right after signing in, the licenses are still on their way.
             let loading = self.account.as_ref().is_some_and(|account| {
@@ -8691,6 +8864,11 @@ impl App {
 
     /// Whether Play will sign `product` in.
     pub fn signs_in(&self, product: &str) -> bool {
+        self.settings.client.online_services && !self.signed_in_elsewhere && self.could_sign_in(product)
+    }
+
+    /// Whether Play would sign `product` in, were Battle.net's services on.
+    pub fn could_sign_in(&self, product: &str) -> bool {
         self.has_helper != Some(false) && self.handoff(product).is_some()
     }
 
@@ -8706,7 +8884,14 @@ impl App {
         }
         self.has_helper = Some(found != Found::NoHelper);
         match found {
-            Found::NoHelper => self.start(product, None),
+            Found::NoHelper => {
+                let text = t!(
+                    "Starting {name} without signing in: openbnet-gamelogin.exe is missing from this installation.",
+                    name = handoff.name()
+                );
+                let notice = about(&self.shelf, product, Tone::Error, text);
+                Task::batch([self.notify(notice), self.start(product, None)])
+            }
             Found::Failed(error) => {
                 let name = handoff.name();
                 let text = t!("Could not sign in to {name}: {error}", name = name, error = error);
@@ -8787,9 +8972,9 @@ impl App {
         if let Some(account) = &mut self.account {
             account.game_sign_in_finished(result.is_ok());
         }
-        // It also left a new session.
+        // It also left a new session, and a login for friends and chat.
         let refresh = if result.is_ok() {
-            Task::batch([self.reopen_web(), self.refresh_library()])
+            Task::batch([self.reopen_web(), self.refresh_library(), self.connect()])
         } else {
             Task::none()
         };
@@ -9890,9 +10075,11 @@ mod tests {
         assert!(app.launching.is_empty());
     }
 
-    /// World of Warcraft, installed, with a license chosen.
+    /// World of Warcraft, installed, with a license chosen, and Battle.net's
+    /// services on, which sign games in.
     fn warcraft(dir: &std::path::Path) -> App {
         let mut app = app(dir);
+        app.settings.client.online_services = true;
         open_client(&mut app);
         let library = Library {
             fetched_at: 2,
@@ -10080,11 +10267,107 @@ mod tests {
     }
 
     #[test]
+    fn without_battle_net_s_services_a_game_asks_for_the_login_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        app.settings.client.online_services = false;
+        // It would be signed in, which the game's page says.
+        assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
+        send(&mut app, Message::Play("wow"));
+        // At once, and nobody was asked for a token.
+        assert_eq!(app.starts, [("wow".to_owned(), None)]);
+        assert!(app.game_sign_in.is_none());
+    }
+
+    #[test]
+    fn battle_net_s_services_are_off_until_the_user_has_read_what_they_mean() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        let on = |app: &App| (app.settings.client.online_services, app.store.uses_services());
+        assert_eq!(on(&app), (false, false));
+        assert!(!app.may_connect());
+
+        // The box only asks.
+        let tick = |on| Message::ClientOption(ClientOption::OnlineServices(on));
+        send(&mut app, tick(true));
+        assert!(app.services_asked && on(&app) == (false, false));
+        for refuse in [Message::ConfirmServices(false), Message::Escape] {
+            send(&mut app, refuse);
+            assert!(!app.services_asked && on(&app) == (false, false));
+            send(&mut app, tick(true));
+        }
+        send(&mut app, Message::ConfirmServices(true));
+        assert!(!app.services_asked && on(&app) == (true, true));
+        assert!(app.may_connect());
+        assert!(Settings::load(&app.paths.settings).client.online_services, "saved");
+        // An answer nobody asked for switches nothing on.
+        send(&mut app, tick(false));
+        send(&mut app, Message::ConfirmServices(true));
+        assert_eq!(on(&app), (false, false));
+
+        // Off needs no question, and takes what they showed along.
+        send(&mut app, tick(true));
+        send(&mut app, Message::ConfirmServices(true));
+        app.friends = Some(Vec::new());
+        app.friends_need_sign_in = true;
+        send(&mut app, tick(false));
+        assert_eq!(on(&app), (false, false));
+        assert!(app.friends.is_none() && !app.friends_need_sign_in && !app.may_connect());
+        assert!(!Settings::load(&app.paths.settings).client.online_services);
+
+        // "Reset to Defaults" is off as well.
+        send(&mut app, tick(true));
+        send(&mut app, Message::ConfirmServices(true));
+        send(&mut app, Message::ResetSettings);
+        assert_eq!(on(&app), (false, false));
+    }
+
+    #[test]
+    fn a_sign_in_somewhere_else_leaves_it_to_the_user_to_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        let elsewhere = || Message::Social(link::Update::SignedInElsewhere);
+        send(&mut app, elsewhere());
+        assert!(!app.signed_in_elsewhere, "not with the services off");
+        app.settings.client.online_services = true;
+        app.friends = Some(Vec::new());
+        send(&mut app, elsewhere());
+        assert!(app.signed_in_elsewhere && app.elsewhere_asked);
+        assert!(app.link.is_none() && app.friends.is_none());
+        // Closing the question is staying offline.
+        send(&mut app, Message::Escape);
+        assert!(app.signed_in_elsewhere && !app.elsewhere_asked);
+        send(&mut app, Message::GoOnline);
+        assert!(!app.signed_in_elsewhere);
+        send(&mut app, elsewhere());
+        send(&mut app, Message::StayOffline);
+        assert!(app.signed_in_elsewhere && !app.elsewhere_asked);
+        app.disconnect();
+        assert!(!app.signed_in_elsewhere, "gone with the account");
+    }
+
+    #[test]
+    fn a_login_the_server_does_not_take_asks_to_sign_in_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        // Not while the services are off: nothing was asked then.
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(!app.friends_need_sign_in);
+        app.settings.client.online_services = true;
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(app.friends_need_sign_in && app.link.is_none());
+    }
+
+    #[test]
     fn games_openbnet_cannot_sign_in_start_as_before() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
         press_play(&mut app, Found::NoHelper);
         assert_eq!(app.starts, [("wow".to_owned(), None)]);
+        assert!(app.notices.iter().any(|text| text.contains("openbnet-gamelogin.exe")));
         assert!(!app.signs_in("wow"));
 
         let mut app = warcraft(dir.path());
@@ -11097,6 +11380,7 @@ mod notify_tests {
             battle_tag: format!("Pat{id}#1234"),
             status: if online { Status::Online } else { Status::Offline(None) },
             activity: None,
+            game: None,
             favorite,
             since: None,
             note: None,
@@ -11111,6 +11395,65 @@ mod notify_tests {
 
     const BOTH: Decision = Decision { toast: true, sound: true };
     const NONE: Decision = Decision { toast: false, sound: false };
+
+    #[test]
+    fn what_a_friend_does_in_a_game_shows_once_its_texts_are_loaded() {
+        use openbnet_social::presence::{Game, RichPresence};
+        use sha2::Digest;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let wow = u32::from_be_bytes(*b"\0WoW");
+        let key = RichPresence { program: wow, stream: 5, id: 3 };
+        let mut playing = friend("1", true, false);
+        playing.activity = Some("World of Warcraft".to_owned());
+        playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: None });
+        let idle = friend("2", true, false);
+        send(&mut app, shown(vec![playing.clone(), idle.clone()]));
+        // The game shows by its icon; its name stands until the texts came.
+        assert_eq!(app.game_of(&playing).map(|title| title.name), Some("World of Warcraft"));
+        assert_eq!(app.doing(&playing), None);
+        assert_eq!(playing.line(0, app.doing(&playing)), "World of Warcraft");
+
+        // The server says where the game's texts are; then they load.
+        let texts = b"<Locale><e id=\"3\">Main Menu</e><e id=\"4\">Round {0}</e></Locale>";
+        let handle = openbnet_social::resources::ContentHandle {
+            region: 0,
+            usage: u32::from_be_bytes(*b"exam"),
+            hash: sha2::Sha256::digest(texts).to_vec(),
+            url: None,
+        };
+        let file = crate::rich_presence::File::new(wow, 5, &handle).unwrap();
+        send(&mut app, Message::Social(link::Update::StatusTexts(file.clone())));
+        assert_eq!(app.doing(&playing), None);
+        let table = std::sync::Arc::new(crate::rich_presence::parse(texts).unwrap());
+        send(&mut app, Message::StatusTexts { file: file.clone(), result: Ok(table) });
+        assert_eq!(app.doing(&playing), Some("Main Menu"));
+        assert_eq!(playing.line(0, app.doing(&playing)), "Main Menu");
+
+        // A text that wants values stays the game's name; so does one the
+        // file lacks, and a file that did not load.
+        for id in [4, 99] {
+            let rich_presence = Some(RichPresence { id, ..key });
+            playing.game = Some(Game { program: wow, rich_presence, doing: None });
+            assert_eq!(playing.line(0, app.doing(&playing)), "World of Warcraft");
+        }
+        // The server's finished line goes before the list's text: it has
+        // what the game filled in.
+        let told = Some("Forever - A Place".to_owned());
+        playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: told.clone() });
+        assert_eq!(app.doing(&playing), Some("Forever - A Place"));
+        playing.game = Some(Game { program: wow, rich_presence: None, doing: told });
+        assert_eq!(playing.line(0, app.doing(&playing)), "Forever - A Place");
+        send(&mut app, Message::StatusTexts { file, result: Err("expected by this test".to_owned()) });
+        playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: None });
+        assert_eq!(app.doing(&playing), None);
+        // One who plays nothing has neither a game nor a text.
+        assert_eq!((app.game_of(&idle), app.doing(&idle)), (None, None));
+        // A game openbnet does not know has no icon, and still its text.
+        let unknown = u32::from_be_bytes(*b"ZZZZ");
+        playing.game = Some(Game { program: unknown, rich_presence: None, doing: None });
+        assert_eq!(app.game_of(&playing), None);
+    }
 
     #[test]
     fn friends_coming_online_follow_the_page() {

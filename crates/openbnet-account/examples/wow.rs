@@ -17,6 +17,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dirs = directories::ProjectDirs::from("", "", "openbnet").ok_or("no home directory")?;
     let data_dir = dirs.data_dir();
     let account = Account::new(data_dir);
+    // Run on purpose, to talk to the login server: whoever does has chosen to.
+    account.use_services(true);
 
     let library = account.cached_library().ok_or("no saved library")?;
     let license = match rest.first() {

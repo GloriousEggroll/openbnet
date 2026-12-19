@@ -117,12 +117,15 @@ the commands used during development:
 | Readable text in `battle.net.dll`, and the client's cached data | Where What's New comes from | openbnet uses the address. It is public and answers without an account |
 | Readable text in the updater, `Agent.exe` | Names of its local requests | Not used. The code written for it was deleted |
 | Protocol buffer descriptions inside `battle.net.dll`, read as data | Names, field numbers and method numbers of the friends (v2), presence (v1, v2), whisper (v2), connection and notification services | openbnet's own encoders and decoders in `crates/openbnet-social` use the numbers. Nothing was disassembled |
-| The client's log files | Its order of loading friends, the presence field keys, and that its bell keeps notifications in a local table | openbnet loads in the same order and keeps the bell's marks locally |
+| Protocol buffer descriptions inside `battle.net.dll`, read as data, and the published definitions of the protocol | Where the texts of friends' rich presences are: the resources service, its number and fields | `crates/openbnet-social/src/resources.rs` asks it where those files are, in the language openbnet is shown in: the request's third field is the language as four letters, `enUS` by its default in the description |
+| The files of rich presence texts on Blizzard's download server, which are public and the same for everyone | Their form: XML with one numbered text each, as it is or after sixteen bytes beginning `ZpmC` and compressed with zlib; and that a file's name is its SHA-256 | `crates/openbnet/src/rich_presence.rs` reads them, and uses only a file that matches its name. Nothing of them ships with openbnet |
+| The client's log files | Its order of loading friends, the presence field keys, that its bell keeps notifications in a local table, and that game accounts have fields past those the first presence service sends by itself (one numbered 28) | openbnet loads in the same order and keeps the bell's marks locally. `OPENBNET_PRESENCE_FIELDS` showed the shape of those further fields; of them openbnet uses the one with a game account's status in words |
 | The published protocol definitions of TrinityCore's `bnetserver` | Numbers of the version 1 presence service, the club service and listener, and error codes | Names and numbers only; no code |
 | Unicode's `emoji-test.txt` (Emoji 18.0, Unicode License v3) | The emoji of the chat window's picker, their names and groups | `crates/openbnet/data/emoji.tsv`, made from it by a script; the notice is in the file |
 | Twemoji v17.0.3 by Twitter, Inc and contributors (CC-BY 4.0), github.com/jdecked/twemoji | The pictures emoji are drawn with | Packed unchanged in `crates/openbnet/data/twemoji.pack.gz`; licence in `crates/openbnet/data/TWEMOJI-LICENSE.txt` |
-| Recordings of the official client by the user | How the "Chats and Groups" window looks and behaves | openbnet's chat window follows its layout and colours |
-| The login server, through openbnet's own connection, read only | What the fields of friends and presence mean, how long the connection lasts unanswered | Only counts, field numbers and kinds of value were looked at |
+| Recordings of the official client by the user | How the "Chats and Groups" window looks and behaves; what it shows when the account signs in somewhere else | openbnet's chat window follows its layout and colours; it too goes offline and asks whether to reconnect, in words of its own |
+| The system's counters of the official client's connection to the login server, on the user's computer | That it sends something small after 21 seconds without sending, and a request that is answered every 300 seconds | Times and byte counts only; nothing was read or decrypted. openbnet says that it is still there, and that its session is in use, at the same intervals. Which message is which is inferred from the sizes |
+| The login server, through openbnet's own connection, read only | What the fields of friends and presence mean, how long the connection lasts unanswered; that the second presence service answers a client with a session, that it refuses the first one's query by key, and that its field 22 of a game account is what the account does in finished words (as long as the line the official client showed for that friend, and six letters with one space for a launcher); and that a launcher of the official client says "In App" of itself and has three fields of its own, which openbnet's did not | Only counts, field numbers, kinds of value and lengths of texts were looked at. openbnet now says "In App" too. It does not set the launcher's three own fields: what they hold is not known |
 | Readable text in `battle.net.dll` | How a login opens Blizzard's web pages | openbnet uses the address found, `/login/sso`, and its two parameters |
 | The client's logs and cache | The address of the patch notes page | openbnet uses the address. The page is public |
 | The icon inside the client's programs | For a temporary app icon | Removed. openbnet has a logo of its own |
@@ -137,6 +140,13 @@ analysed.
   pages "openbnet (client for Battle.net)". It does not pretend to be the
   official client. The shop hides its top bar for anything with "Battle.net"
   in the name, which is part of the reason for the wording.
+- It connects to the login server only when the user has switched that on
+  (Settings › App, "Connect to Battle.net's social and login services"),
+  after being shown that Blizzard's license agreement does not allow programs
+  of others to. It is off at first. While it is off, nothing connects there:
+  signing in is on the account site alone, and games ask for the login
+  themselves. `Account::use_services` in `crates/openbnet-account` is the one
+  place that decides, and the tests beside it hold it to that.
 - To the login server it also gives its own name and version. It does sign in
   there as the program `App`, which is the official client's entry, and gives
   Windows as the platform: there is no entry for other clients.
@@ -157,6 +167,11 @@ analysed.
 
 ## Not settled
 
+- Blizzard's End User License Agreement (last revised March 21, 2024),
+  section 1.C.ix, prohibits "any connection using third-party programs or
+  tools not expressly authorized by Blizzard". openbnet is not authorized.
+  That is why the login server is the user's choice, and why
+  `ACCOUNT-SAFETY.md` tells users what they risk.
 - Whether using these interfaces agrees with Blizzard's terms of use has not
   been examined by anybody qualified. The same goes for the text searches.
   Both should be, before openbnet is published widely.

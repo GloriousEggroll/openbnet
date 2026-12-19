@@ -9,16 +9,19 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use openbnet_account::{Account, Error as AccountError, LoginConnection};
+use openbnet_account::{Account, Error as AccountError, GameToken, LoginConnection};
 use openbnet_social::notifications::{self, Id, Kind, Notifications};
 use openbnet_social::presence::{
-    self, FriendPresence, OwnStatus, Presences, Status as Seen, program_code,
+    self, FieldShape, FriendPresence, Game, OwnStatus, Presences, Status as Seen, program_code,
 };
+use openbnet_social::proto::EntityId;
+use openbnet_social::resources::{self, ContentHandle};
 use openbnet_social::session::{self, Social};
 
 use crate::chat::{self, Group, Line, Room};
 use openbnet_social::{block_list, club, friends, recent_players, report};
 use crate::friends::{Friend, Presence, Status};
+use crate::rich_presence;
 use openbnet_social::whisper;
 
 /// What the app shows of the connection.
@@ -30,6 +33,9 @@ pub enum Update {
     Shown { friends: Vec<Friend>, notifications: Notifications },
     /// The stored login is no longer taken; the thread has ended.
     SignedOut,
+    /// The account signed in somewhere else, which ended the connection; so
+    /// has the thread.
+    SignedInElsewhere,
     /// The conversations with friends: each friend, their BattleTag, and
     /// whether something in it is unread.
     Conversations(Vec<(u64, String, bool)>),
@@ -46,6 +52,8 @@ pub enum Update {
     /// The avatar each account has chosen, by account: friends' and the
     /// account's own. Those without one are left out.
     Avatars(BTreeMap<u64, u32>),
+    /// Where the texts are that say what friends do in a game.
+    StatusTexts(rich_presence::File),
     /// The server refused something the user asked: what to tell them.
     Refused(String),
     /// The friend request to `target` went out, or was refused: with the
@@ -161,9 +169,35 @@ pub struct Suggested {
     pub mutual: Vec<String>,
 }
 
+/// Where a token goes. Dropped without an answer when the
+/// connection has none to give.
+#[derive(Debug, Clone)]
+pub struct TokenReply(Sender<GameToken>);
+
+impl PartialEq for TokenReply {
+    /// Every one is for a launch of its own.
+    fn eq(&self, _: &TokenReply) -> bool {
+        false
+    }
+}
+
+/// How long one who needs a token waits for the connection, which may be busy.
+const TOKEN_WAIT: Duration = Duration::from_secs(15);
+
+/// Asks the open connection for a token for `program`. `None` if it has none
+/// to give: then [`Account`] signs in for one. Waits.
+pub fn game_token(link: &Sender<Request>, program: &str) -> Option<GameToken> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    let program = program.to_owned();
+    link.send(Request::GameToken { program, reply: TokenReply(reply) }).ok()?;
+    answer.recv_timeout(TOKEN_WAIT).ok()
+}
+
 /// What the app asks of the connection.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Request {
+    /// A token for a game, or for a page of Battle.net: see [`game_token`].
+    GameToken { program: String, reply: TokenReply },
     /// Show friends this status.
     Publish(Presence),
     /// The bell was opened.
@@ -286,7 +320,8 @@ pub enum FriendChange {
 }
 
 /// Set to have the account fields that hold numbers counted on the error
-/// output, once: to find the one with the avatar.
+/// output, once: to find the one with the avatar. So are the fields of game
+/// accounts, for what friends do in their games: see [`print_rich_presence`].
 pub const FIELDS_VARIABLE: &str = "OPENBNET_PRESENCE_FIELDS";
 /// Set, every call of the server is told on standard error: which service,
 /// which method, how long. Never what it holds.
@@ -314,6 +349,9 @@ fn service_name(service: u32) -> String {
 /// How long after connecting they are counted: by then the server has told
 /// the fields of every friend.
 const FIELDS_AFTER: Duration = Duration::from_secs(20);
+/// How long after connecting what friends do in words is asked for once
+/// more, if the server refused it and did not say that the session exists.
+const DOING_AGAIN_AFTER: Duration = Duration::from_secs(10);
 
 /// How long to wait before connecting again after the connection failed;
 /// it doubles each time up to the last.
@@ -397,6 +435,10 @@ fn run(
             Ok(mut connection) => {
                 let since = Instant::now();
                 let ended = follow(&mut connection, &mut presence, &mut kept, requests, updates);
+                let ended = match connection.goodbye() {
+                    Some(session::SIGNED_IN_ELSEWHERE) => Ok(Ended::Replaced),
+                    _ => ended,
+                };
                 // One that ends right after signing in counts as a failure:
                 // else it would be tried every few seconds for good.
                 if since.elapsed() >= LASTED {
@@ -407,9 +449,14 @@ fn run(
             Err(error) => Err(error),
         };
         match ended {
-            Ok(Ended::Stopped) => return,
+            // Switched off meanwhile: nothing was sent.
+            Ok(Ended::Stopped) | Err(AccountError::ServicesOff) => return,
             Err(AccountError::SessionExpired) => {
                 let _ = updates.unbounded_send(Update::SignedOut);
+                return;
+            }
+            Ok(Ended::Replaced) => {
+                let _ = updates.unbounded_send(Update::SignedInElsewhere);
                 return;
             }
             Ok(Ended::Dropped) | Err(_) => {}
@@ -439,6 +486,9 @@ enum Ended {
     Stopped,
     /// The server closed it, or stopped answering.
     Dropped,
+    /// The account signed in somewhere else. Coming back would end that one,
+    /// so it is left to the user, as in the official client.
+    Replaced,
 }
 
 fn follow(
@@ -455,6 +505,8 @@ fn follow(
         eprintln!("openbnet: no session, so friends may not see openbnet online: {error}");
     }
     let mut alive = Instant::now();
+    // The session ended, though not by another sign-in: a new one is due.
+    let mut lost = false;
     let mut social = Social::start(connection, kept.marks().collect::<Vec<_>>())?;
     // The server tells only of unread conversations; those read meanwhile
     // stay until the user takes them off.
@@ -468,6 +520,7 @@ fn follow(
         eprintln!("openbnet: the account's own status is not followed: {error}");
     }
     let started = Instant::now();
+    let mut text_files = TextFiles::new();
     let mut counted = std::env::var_os(FIELDS_VARIABLE).is_none();
     let tracing = std::env::var_os(CALLS_VARIABLE).is_some();
     // Online is what friends see of a client that just signed in.
@@ -486,6 +539,16 @@ fn follow(
         *kept = social.notifications.clone();
         show(&social, updates);
     }
+    // What friends do in their games, in words: wanted of the session too.
+    let mut doing = follow_doing(connection, &mut social, own, false);
+    // The launcher says of itself that it is in the app, as the official
+    // one does; a game says what its player does by itself.
+    let mut in_app = tell_in_app(connection, &games, false);
+    // Both asked once more a while later, should the session have come
+    // unseen.
+    let mut asked_again = false;
+    let diagnosing = std::env::var_os(FIELDS_VARIABLE).is_some();
+    let mut own_games = None;
     let mut pace = Pace::new(Instant::now());
     loop {
         // Those over the pace stay queued, in their order.
@@ -886,6 +949,12 @@ fn follow(
                     }
                     let _ = updates.unbounded_send(Update::MessageOfTheDaySaved(done.is_ok()));
                 }
+                Ok(Request::GameToken { program, reply }) => match connection.game_token(&program) {
+                    Ok(token) => {
+                        let _ = reply.0.send(token);
+                    }
+                    Err(error) => eprintln!("openbnet: no token from the open connection ({error})"),
+                },
                 Ok(Request::Suggestions) => {
                     let update = suggestions(connection, &social.friends.friends);
                     let _ = updates.unbounded_send(update);
@@ -911,31 +980,54 @@ fn follow(
                 Ok(request) => ask(connection, request, updates),
             }
         }
+        if (!doing || !in_app) && !asked_again && started.elapsed() >= DOING_AGAIN_AFTER {
+            asked_again = true;
+            doing = doing || follow_doing(connection, &mut social, own, true);
+            in_app = in_app || tell_in_app(connection, &games, true);
+        }
         if !counted && started.elapsed() >= FIELDS_AFTER {
             counted = true;
+            let followed = if doing { "followed" } else { "not followed" };
+            eprintln!("openbnet: what friends do in their games, in words, is {followed}");
+            let told = if in_app { "told" } else { "not told" };
+            eprintln!("openbnet: that the account's own launcher is in the app was {told}");
+            print_rich_presence(connection, &social.presences, &text_files, own);
             print_field_counts(&social.presences);
         }
         if alive.elapsed() >= session::SESSION_ALIVE_EVERY {
             alive = Instant::now();
             if let Err(error) = session::keep_session(connection) {
-                // Ended, most likely by another sign-in: a new one.
-                eprintln!("openbnet: the session was not kept ({error}); opening another");
-                reopen_session(connection);
+                // The server may have said why: that is read first.
+                eprintln!("openbnet: the session was not kept ({error})");
+                lost = true;
             }
         }
         // Short, so that a status chosen meanwhile goes out at once.
         match connection.next_call_within(Duration::from_millis(200))? {
-            Some(call) if session::session_ended(&call) => {
-                alive = Instant::now();
-                reopen_session(connection);
+            Some(call) if let Some(status) = session::session_ended(&call) => {
+                eprintln!("openbnet: the session ended with status {status}");
+                if status == session::SIGNED_IN_ELSEWHERE {
+                    return Ok(Ended::Replaced);
+                }
+                lost = true;
             }
-            Some(call) if !whispers && whisper::is_session_created(&call) => {
-                whispers = subscribe_whispers(connection, updates);
-                if whispers {
-                    group_invites = load_groups(connection, updates);
-                    show_group_invites(&mut social, &group_invites);
-                    *kept = social.notifications.clone();
-                    show(&social, updates);
+            Some(call)
+                if (!whispers || !doing || !in_app) && whisper::is_session_created(&call) =>
+            {
+                if !whispers {
+                    whispers = subscribe_whispers(connection, updates);
+                    if whispers {
+                        group_invites = load_groups(connection, updates);
+                        show_group_invites(&mut social, &group_invites);
+                        *kept = social.notifications.clone();
+                        show(&social, updates);
+                    }
+                }
+                if !doing {
+                    doing = follow_doing(connection, &mut social, own, true);
+                }
+                if !in_app {
+                    in_app = tell_in_app(connection, &games, true);
                 }
             }
             Some(call) => {
@@ -957,12 +1049,84 @@ fn follow(
                 if social.handle(connection, &call, now())? {
                     *kept = social.notifications.clone();
                     show(&social, updates);
+                    find_texts(connection, &social.presences, &mut text_files, updates);
+                    if diagnosing && let Some(own) = own {
+                        let games = own_games_told(&social.presences, own);
+                        if own_games.as_ref() != Some(&games) {
+                            eprintln!("openbnet: the account's own games now: {games}");
+                            own_games = Some(games);
+                        }
+                    }
                 }
             }
             None if !connection.is_open() => return Ok(Ended::Dropped),
+            None if std::mem::take(&mut lost) => {
+                alive = Instant::now();
+                reopen_session(connection);
+            }
             None => {}
         }
     }
+}
+
+/// Follows what friends do in their games, in words. The server refuses it
+/// until it has said that the session exists; `told` then tells why not.
+/// Without it a game's name stands in the list, as before.
+fn follow_doing(
+    connection: &mut LoginConnection,
+    social: &mut Social,
+    own: Option<u64>,
+    told: bool,
+) -> bool {
+    match social.follow_texts(connection, own) {
+        Ok(followed) => followed,
+        Err(error) => {
+            if told {
+                eprintln!("openbnet: what friends do in their games is not followed: {error}");
+            }
+            false
+        }
+    }
+}
+
+/// Says of the client's own game account, one of `games`, that it is in
+/// the launcher. Whether the server took it; `told` tells why not. Without
+/// it friends see the account online all the same.
+fn tell_in_app(connection: &mut LoginConnection, games: &[(u64, u64)], told: bool) -> bool {
+    let own = games.iter().find(|(high, _)| *high as u32 == presence::LAUNCHER);
+    let Some(&(high, low)) = own else {
+        return false;
+    };
+    match presence::publish_in_app(connection, EntityId { high, low }) {
+        Ok(()) => true,
+        Err(error) => {
+            if told {
+                eprintln!("openbnet: that the launcher is in the app was not told: {error}");
+            }
+            false
+        }
+    }
+}
+
+/// The games the account's own game accounts are in, and how long what
+/// each says it does is: for seeing that a game started here tells friends
+/// of itself. Not what it says.
+fn own_games_told(presences: &Presences, own: u64) -> String {
+    let games = presences.get(own).map(|presence| presence.games).unwrap_or_default();
+    if games.is_empty() {
+        return "none".to_owned();
+    }
+    let told = games.iter().map(|game| {
+        let name = program_code(game.program);
+        match &game.doing {
+            Some(text) => {
+                let (length, spaces) = (text.chars().count(), text.matches(' ').count());
+                format!("{name}, a text of {length} with {spaces} spaces")
+            }
+            None => format!("{name}, no text"),
+        }
+    });
+    told.collect::<Vec<_>>().join("; ")
 }
 
 /// Accepts or declines a friend request. The server then says that it is
@@ -1875,10 +2039,9 @@ fn club_event(
     false
 }
 
-/// When openbnet took its session back last. Another sign-in of the same
-/// account, such as openbnet on another computer, ends openbnet's session;
-/// taking it back ends theirs. openbnet takes it back once, then leaves it to
-/// them for a while, so that the two do not take it from each other for good.
+/// When openbnet opened its session again last. The server ends one for other
+/// reasons than another sign-in too; should it go on doing so, openbnet does
+/// without for a while.
 static RECLAIMED: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
 const RECLAIM_WINDOW: Duration = Duration::from_secs(600);
 const RECLAIMS: usize = 2;
@@ -1890,7 +2053,7 @@ fn reopen_session(connection: &mut LoginConnection) {
         let mut reclaimed = RECLAIMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         reclaimed.retain(|at| at.elapsed() < RECLAIM_WINDOW);
         if reclaimed.len() >= RECLAIMS {
-            eprintln!("openbnet: another sign-in of this account keeps the session for now");
+            eprintln!("openbnet: the session ended too often; doing without for now");
             return;
         }
         reclaimed.push(Instant::now());
@@ -1916,12 +2079,13 @@ fn show(social: &Social, updates: &UnboundedSender<Update>) {
         .iter()
         .map(|friend| {
             let seen = social.presences.get(friend.account);
-            let (status, activity) = shown(seen.as_ref());
+            let (status, activity, game) = shown(seen.as_ref());
             Friend {
                 id: friend.account.to_string(),
                 battle_tag: friend.battle_tag.clone(),
                 status,
                 activity,
+                game,
                 favorite: friend.favorite,
                 since: friend.since,
                 note: friend.note.clone(),
@@ -1958,10 +2122,138 @@ fn print_field_counts(presences: &Presences) {
     }
 }
 
-/// A friend's status and what they do, as the list shows them.
-fn shown(presence: Option<&FriendPresence>) -> (Status, Option<String>) {
+/// The files with the texts of rich presences that the server was asked
+/// about, by program and stream; `None` where it named none.
+type TextFiles = BTreeMap<(u32, u32), Option<ContentHandle>>;
+
+/// Asks the server where the texts of the rich presences in use are, once
+/// for each program's file, in the language openbnet is shown in, and tells
+/// the app. A refusal leaves that game's name in the list.
+fn find_texts(
+    connection: &mut LoginConnection,
+    presences: &Presences,
+    asked: &mut TextFiles,
+    updates: &UnboundedSender<Update>,
+) {
+    for (program, stream) in presences.rich_presence_streams() {
+        if asked.contains_key(&(program, stream)) {
+            continue;
+        }
+        let language = resources::language(openbnet_core::locale::current().code);
+        let other = language.is_some_and(|language| language != resources::ENGLISH);
+        let found = match resources::content_handle(connection, program, stream, language) {
+            // A language the program has no texts in: English then.
+            Ok(None) | Err(_) if other => {
+                resources::content_handle(connection, program, stream, None)
+            }
+            found => found,
+        };
+        let name = program_code(program);
+        let handle = found.unwrap_or_else(|error| {
+            eprintln!("openbnet: where the status texts of {name} are was not told: {error}");
+            None
+        });
+        if let Some(handle) = &handle {
+            match rich_presence::File::new(program, stream, handle) {
+                Ok(file) => {
+                    let _ = updates.unbounded_send(Update::StatusTexts(file));
+                }
+                Err(why) => eprintln!("openbnet: the status texts of {name} are not used: {why}"),
+            }
+        }
+        asked.insert((program, stream), handle);
+    }
+}
+
+/// Tells how the fields of game accounts are used, which rich presences are
+/// in use and where the server says their texts are, how many game accounts
+/// say what they do in words, and what the second presence service has of
+/// the account's own: its shape beside a friend's on the official client
+/// shows what that client tells and openbnet does not. Nothing about whose
+/// they are, nor what the fields hold: of a text only how long it is. The
+/// files are the same for everyone.
+fn print_rich_presence(
+    connection: &mut LoginConnection,
+    presences: &Presences,
+    files: &TextFiles,
+    own: Option<u64>,
+) {
+    eprintln!("openbnet: fields of game accounts:");
+    for ((program, group, field), used) in presences.game_fields() {
+        eprintln!(
+            "openbnet:   {} {group} {field}: set {} times, kinds {:?}, {} with a space, \
+             message fields {:?}",
+            program_code(*program),
+            used.set,
+            used.kinds,
+            used.spaced,
+            used.inner,
+        );
+    }
+    eprintln!("openbnet: files with rich presence texts: {}", files.len());
+    for ((program, stream), file) in files {
+        let name = program_code(*program);
+        match file {
+            Some(file) => eprintln!(
+                "openbnet:   {name} {stream:#x}: region {}, usage {}, hash {}, at {}",
+                program_code(file.region),
+                program_code(file.usage),
+                hex::encode(&file.hash),
+                file.url.as_deref().unwrap_or("no address"),
+            ),
+            None => eprintln!("openbnet:   {name} {stream:#x}: no file"),
+        }
+    }
+    eprintln!("openbnet: rich presences in use:");
+    for (key, count) in presences.rich_presences() {
+        let name = program_code(key.program);
+        eprintln!("openbnet:   {name} {:#x} text {}: {count} game accounts", key.stream, key.id);
+    }
+    let doing = presences.doing_shapes();
+    eprintln!(
+        "openbnet: game accounts that say what they do in words: {}, {} of them a game of a \
+         friend's that shows; {} friends are in a game",
+        doing.len(),
+        presences.doing_shown(),
+        presences.playing().len(),
+    );
+    for (program, length, spaces) in doing {
+        let name = program_code(program);
+        eprintln!("openbnet:   {name}: a text of {length} with {spaces} spaces");
+    }
+    if let Some(own) = own {
+        eprintln!("openbnet: the account's own, from the second presence service:");
+        match presence::query_v2_shapes(connection, own, &[]) {
+            Ok(states) => {
+                for state in &states {
+                    let whose = state.program.map_or_else(|| "the account".to_owned(), program_code);
+                    eprintln!("openbnet:   of {whose}: {} fields", state.fields.len());
+                    state.fields.iter().for_each(|shape| eprintln!("openbnet:     {}", told(shape)));
+                }
+            }
+            Err(error) => eprintln!("openbnet:   refused: {error}"),
+        }
+    }
+}
+
+/// A field's shape in words.
+fn told(shape: &FieldShape) -> String {
+    let name = program_code(shape.program);
+    let mut told = format!("{name} {} {}: kinds {:?}", shape.group, shape.field, shape.kinds);
+    if let Some((length, spaces)) = shape.text {
+        told += &format!(", a text of {length} with {spaces} spaces");
+    }
+    if !shape.inner.is_empty() {
+        told += &format!(", fields inside {:?}", shape.inner);
+    }
+    told
+}
+
+/// A friend's status, what they do and the game they do it in, as the list
+/// shows them.
+fn shown(presence: Option<&FriendPresence>) -> (Status, Option<String>, Option<Game>) {
     let Some(presence) = presence else {
-        return (Status::Offline(None), None);
+        return (Status::Offline(None), None, None);
     };
     let status = match presence.status {
         Seen::Online => Status::Online,
@@ -1969,9 +2261,10 @@ fn shown(presence: Option<&FriendPresence>) -> (Status, Option<String>) {
         Seen::Busy => Status::Busy,
         Seen::Offline(seen) => Status::Offline(seen),
     };
-    let game = presence.games.first().map(|game| game_name(game.program));
-    let activity = game.or_else(|| presence.mobile.then(|| t!("Mobile").to_owned()));
-    (status, activity)
+    let game = presence.games.first().cloned();
+    let name = game.as_ref().map(|game| game_name(game.program));
+    let activity = name.or_else(|| presence.mobile.then(|| t!("Mobile").to_owned()));
+    (status, activity, game)
 }
 
 /// The name of the game with this program code, such as `WoW`.
@@ -2006,15 +2299,16 @@ mod tests {
         let wow = u32::from_be_bytes(*b"\0WoW");
         let playing = FriendPresence {
             status: Seen::Away(Some(5)),
-            games: vec![Game { program: wow, rich_presence: None }],
+            games: vec![Game { program: wow, rich_presence: None, doing: None }],
             mobile: false,
         };
-        let (status, activity) = shown(Some(&playing));
+        let (status, activity, game) = shown(Some(&playing));
+        assert_eq!(game, Some(Game { program: wow, rich_presence: None, doing: None }));
         assert_eq!(status, Status::Away(Some(5)));
         assert_eq!(activity.as_deref(), Some("World of Warcraft"));
         let phone = FriendPresence { status: Seen::Online, games: Vec::new(), mobile: true };
         assert_eq!(shown(Some(&phone)).1.as_deref(), Some("Mobile"));
-        assert_eq!(shown(None), (Status::Offline(None), None), "nothing told yet");
+        assert_eq!(shown(None), (Status::Offline(None), None, None), "nothing told yet");
     }
 
     #[test]
@@ -2063,4 +2357,26 @@ mod tests {
 /// code the official client has words for.
 fn refusal_words(error: &openbnet_social::Error) -> Option<&'static str> {
     friends::refusal_code(error).and_then(club::refusal_words).map(crate::tr::text)
+}
+
+#[cfg(test)]
+mod game_token_tests {
+    use super::*;
+
+    #[test]
+    fn a_game_s_login_comes_over_the_open_connection() {
+        let (link, requests) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let Ok(Request::GameToken { program, reply }) = requests.recv() else { panic!() };
+            assert_eq!(program, "Fen");
+            reply.0.send(GameToken::parse("US-0123456789abcdef").unwrap()).unwrap();
+            // The second is dropped unanswered, as while reconnecting.
+            drop(requests.recv());
+        });
+        assert!(game_token(&link, "Fen").is_some());
+        assert_eq!(game_token(&link, "Fen"), None);
+        server.join().unwrap();
+        // The thread has ended.
+        assert_eq!(game_token(&link, "Fen"), None);
+    }
 }

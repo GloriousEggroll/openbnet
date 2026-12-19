@@ -115,7 +115,8 @@ pub fn client(app: &App) -> Element<'_, Message> {
     let body = crate::tour::spotlight(body, app.tour.map(|shown| (shown, tour::card(shown))));
 
     // Also from the settings, which stay open below them.
-    let dialog = app.modify.as_ref().map(|dialog| install::modify_dialog(app, dialog));
+    let dialog = app.elsewhere_asked.then(|| social::elsewhere_dialog(app));
+    let dialog = dialog.or_else(|| Some(install::modify_dialog(app, app.modify.as_ref()?)));
     let dialog = dialog.or_else(|| Some(install::remove_dialog(app, app.remove.as_ref()?)));
     let dialog = dialog.or_else(|| app.settings_open.then(|| settings::dialog(app)));
     let dialog = dialog.or_else(|| Some(install::dialog(app, app.install.as_ref()?)));
