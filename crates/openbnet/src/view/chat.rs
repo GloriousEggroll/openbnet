@@ -615,10 +615,11 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
         let name = if unread { name.font(bold()).color(Color::WHITE) } else { name };
         let hash = text("#").size(13).color(if unread { Color::WHITE } else { theme::TEXT_SOFT });
         let hash = if unread { hash.font(bold()) } else { hash };
-        // In voice: a green headset at the right, and under the name those
-        // who are there, whether or not the account is.
-        let mark = chats_headset(app, room);
-        let label = row![hash, name, mark].spacing(6).align_y(Alignment::Center);
+        // Under the name those who are in voice, whether or not the account
+        // is; the headset at the right lies over the row, see below.
+        let speaks_here = app.calling.is_in(room);
+        let space = speaks_here.then(|| Space::new().width(16));
+        let label = row![hash, name, space].spacing(6).align_y(Alignment::Center);
         let company = super::voice_chat::company(app, room, CHANNELS);
         let lines = app.in_voice(room).len() + usize::from(app.calling.is_in(room));
         // Seven pictures fit beside each other.
@@ -651,7 +652,17 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
             });
             container(orange).padding(Padding::new(0.0).left(3.0)).height(Fill).align_y(Alignment::Center)
         });
-        let item = container(stack![item, marker, dot]).height(height);
+        let item = stack![item, marker, dot];
+        // Official (`.channel-list-voice-button`): under the pointer only,
+        // but always while the account is in the channel's voice.
+        let item: Element<'a, Message> = if speaks_here {
+            item.push(super::voice_chat::channel_headset(app, room)).into()
+        } else if channel.voice {
+            iced::widget::hover(item, super::voice_chat::channel_headset(app, room))
+        } else {
+            item.into()
+        };
+        let item = container(item).height(height);
         let which = (group.id, channel.id);
         let menu = (app.chats.channel_menu == Some(which)).then(|| channel_menu(group, which));
         let item = crate::popup::context_menu(
@@ -849,11 +860,6 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group, open: u64) -> El
         .padding(if named { Padding::new(14.0).top(14.0).bottom(0.0) } else { Padding::ZERO.top(14.0) })
         .clip(true);
     members.into()
-}
-
-/// The green headset in the row of the channel the account speaks in.
-fn chats_headset<'a>(app: &App, room: Room) -> Option<Element<'a, Message>> {
-    app.calling.is_in(room).then(|| icon(Icon::Headset, 13, theme::ONLINE))
 }
 
 /// Whether the account blocked this player.

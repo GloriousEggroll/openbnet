@@ -46,6 +46,31 @@ pub(super) fn headset<'a>(app: &App, room: Room, size: f32, has_voice: bool) -> 
     hint(control, words.to_owned())
 }
 
+/// The small headset at the right of a channel's row, over it: joins the
+/// channel's voice without opening the channel first, and leaves it.
+pub(super) fn channel_headset<'a>(app: &App, room: Room) -> Element<'a, Message> {
+    let inside = app.calling.is_in(room);
+    let (color, words) =
+        if inside { (GREEN, t!("Leave Voice")) } else { (theme::TEXT, t!("Join Voice")) };
+    // Official: `.voice-button-small`, lit up #ffffff2e under the pointer.
+    let control = button(center(icon(Icon::Headset, 13, color)))
+        .width(20)
+        .height(20)
+        .padding(0)
+        .style(|_, status| button::Style {
+            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                .then(|| Color::from_rgba8(0xff, 0xff, 0xff, 0x2e as f32 / 255.0).into()),
+            border: border::rounded(4),
+            ..button::Style::default()
+        })
+        .on_press(Message::Call(Event::Turn(room)));
+    container(hint(control, words.to_owned()))
+        .width(Fill)
+        .align_x(Alignment::End)
+        .padding(Padding::ZERO.top(3).right(6))
+        .into()
+}
+
 /// The green headset at the top of the main window while in voice, which
 /// opens the room.
 pub(super) fn top_mark<'a>(app: &App) -> Option<Element<'a, Message>> {

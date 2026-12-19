@@ -3496,6 +3496,23 @@ fn voice_chat_snapshots() {
     let channel = Room::Channel { group: 5, channel: 3 };
     app.chats.open = Some(channel);
     write(crate::view::chats(&app), "vchat-group-outside", BIG_CHATS);
+    // The headset of a channel's row: under the pointer only, and it joins
+    // without opening the channel.
+    let headset = Point::new(BIG_CHATS.width * 0.387, 115.0);
+    write_after(crate::view::chats(&app), "vchat-group-pointed", BIG_CHATS, |ui| {
+        rest_at(ui, Point::new(headset.x - 70.0, headset.y));
+    });
+    let pressed = |app: &App| {
+        let chats = crate::view::chats(app);
+        let mut ui = Simulator::with_size(iced::Settings::default(), BIG_CHATS, chats);
+        click_at(&mut ui, headset);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let found = pressed(&app);
+    assert!(
+        matches!(found[..], [Message::Call(Event::Turn(room))] if room == channel),
+        "{found:?}"
+    );
     joined(&mut app, channel, 3);
     write(crate::view::chats(&app), "vchat-group-inside", BIG_CHATS);
 
