@@ -212,6 +212,28 @@ us|1|aabb|tpr/hs|Windows enUS speech?:Windows deDE text?|1.2.3|hsb
     }
 
     #[test]
+    fn a_record_is_enough_to_know_a_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(BUILD_INFO), TABLE).unwrap();
+        let before = Install::detect(root).unwrap().unwrap();
+        complete(&before);
+        // As the official client does when it takes over a game without a
+        // storage.
+        fs::remove_file(root.join(BUILD_INFO)).unwrap();
+        let after = Install::detect(root).unwrap().unwrap();
+        let (build, old) = (after.build("hsb").unwrap(), &before.builds[0]);
+        assert_eq!((&build.version, &build.build_key), (&old.version, &old.build_key));
+        assert_eq!((&build.tags, &build.branch), (&old.tags, &old.branch));
+
+        let client = InstalledBuild { product: "bna".to_owned(), ..old.clone() };
+        fs::write(root.join(PRODUCT_DB), encode(root, &client, "")).unwrap();
+        assert!(Install::detect(root).unwrap().is_none(), "the official client is no game");
+        fs::write(root.join(PRODUCT_DB), b"\x12\x40x").unwrap();
+        assert!(Install::detect(root).unwrap().is_none());
+    }
+
+    #[test]
     fn a_record_of_the_official_client_stays() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

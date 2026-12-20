@@ -159,12 +159,17 @@ pub struct Install {
 }
 
 impl Install {
-    /// Reads the installation rooted at `dir`; `None` if it has no
-    /// `.build.info`.
+    /// Reads the installation rooted at `dir`; `None` if it has neither
+    /// `.build.info` nor, as games without a storage that the official client
+    /// has taken over, a `.product.db` that says as much.
     pub fn detect(dir: &Path) -> Result<Option<Install>> {
         let mut install = match fs::read_to_string(dir.join(BUILD_INFO)) {
             Ok(text) => Install::parse(dir.to_path_buf(), &text)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let build = read_record(&dir.join(PRODUCT_DB)).and_then(|it| recorded_build(&it));
+                let root = dir.to_path_buf();
+                return Ok(build.map(|build| Install { root, builds: vec![build] }));
+            }
             Err(error) => return Err(error.into()),
         };
         if install.builds.iter().any(|build| build.product.is_empty())
@@ -337,6 +342,32 @@ fn unfinished_in(record: &[u8], at: SystemTime) -> Option<Unfinished> {
 fn read_record(path: &Path) -> Option<Vec<u8>> {
     let size = fs::metadata(path).ok()?.len();
     if size > PRODUCT_DB_LIMIT { None } else { fs::read(path).ok() }
+}
+
+/// What a `.product.db` says is installed. The official client and its
+/// updater have one too, which are no games.
+fn recorded_build(record: &[u8]) -> Option<InstalledBuild> {
+    let product = product_db_code(record)?;
+    let base = message(message(record, 4)?, 1)?;
+    let text = |within, field| match find(within, field) {
+        Some(Value::Bytes(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
+        _ => String::new(),
+    };
+    let is_installed = matches!(find(base, 1), Some(Value::Number(1)));
+    let build_key = text(base, 14);
+    if !is_installed || build_key.is_empty() || matches!(product.as_str(), "agent" | "bna") {
+        return None;
+    }
+    Some(InstalledBuild {
+        product,
+        cdn_path: String::new(),
+        branch: message(record, 3).map(|settings| text(settings, 2)).unwrap_or_default(),
+        active: true,
+        version: text(base, 7),
+        build_key,
+        cdn_key: String::new(),
+        tags: text(base, 17),
+    })
 }
 
 /// The product code recorded in the folder's `.product.db`, if there is a

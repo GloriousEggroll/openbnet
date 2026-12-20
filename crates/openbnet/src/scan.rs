@@ -109,7 +109,8 @@ impl Walk {
             if kind.is_dir() {
                 folders.push((name.to_lowercase(), entry.path()));
             } else {
-                is_game |= name == ".build.info" || name.eq_ignore_ascii_case(classic::PROGRAM);
+                is_game |= matches!(&*name, ".build.info" | ".product.db")
+                    || name.eq_ignore_ascii_case(classic::PROGRAM);
             }
         }
         if is_game && let Some(found) = games_in(&real) {
