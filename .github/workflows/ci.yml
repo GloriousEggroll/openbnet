@@ -55,7 +55,14 @@ jobs:
         run: just doc
 
       - name: Unit tests
-        run: just test
+        run: |
+          set -o pipefail
+          if ! just test 2>&1 | tee /tmp/test.log; then
+            msg=$(grep -A 15 -E '^failures:' /tmp/test.log | tail -n 50 || tail -n 50 /tmp/test.log)
+            enc=$(printf '%s\n' "$msg" | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+            echo "::error title=unit test failure::$enc"
+            exit 101
+          fi
 
       - name: Unit tests (openbnet-webview)
         env:
@@ -80,7 +87,7 @@ jobs:
       # Allow WPE WebKit's bubblewrap sandbox to create user/mount namespaces
       # inside Docker (`openbnet-pane` intentionally strips the env override
       # that disables the sandbox).
-      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+      options: --privileged
     steps:
       - name: Install build dependencies
         run: |
