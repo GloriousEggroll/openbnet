@@ -243,12 +243,22 @@ see [the honest part](#the-honest-part).
 download servers only: the account site for your library, the shop, the pages
 and pictures of games, and the servers that games are downloaded from.
 
+**Your library, prices and what you own** can only be read while signed in, so
+these requests are tied to your account, with the services on or off. They are
+made by WebKit, the same browser engine that shows you the sign-in page. Blizzard
+sees an ordinary WebKit browser that is signed in as you, and OpenBattlenet does
+not add its name. It only reads. It asks for the data without the rest of the
+page, when it starts, while you use it, and every few minutes to keep you signed
+in, so Blizzard could still notice that it is not a person with a browser.
+Without the sign-in window's program installed, OpenBattlenet asks by itself and
+gives its own name.
+
 **With the services on**, it also connects to Battle.net's login server and
 speaks its protocol. Blizzard has not published that protocol for others to
 use. That server has no entry for other clients, so OpenBattlenet signs in
 there **through the official app's entry** (the program code `App`, on
-Windows), while giving its own name and version, `openbattlenet`. It does not
-hide what it is, and Blizzard can tell.
+Windows), while giving its own name and version, `openbattlenet`. On this
+connection Blizzard can tell what it is.
 
 ## What it never does
 
@@ -260,9 +270,11 @@ These are promises you can check in the source code:
 - It **never sends your data to the developers** or to anyone but Blizzard and
   the services listed in [PRIVACY.md](PRIVACY.md). OpenBattlenet has no servers
   of its own.
-- It **never hides its name.** Its own requests say `openbattlenet`. It
-  contains none of Blizzard's keys or secrets. With the services on, it does
-  use the official app's entry on the login server, as described above.
+- It **never claims to be a browser it is not.** What it asks with WebKit says
+  WebKit. What it asks by itself, such as downloads, says `openbattlenet`, and so
+  does its connection to the login server, though it uses the official app's
+  entry there, as described above.
+- It **contains none of Blizzard's keys or secrets.**
 - It **never modifies a running game or automates play.** No cheats, no bots,
   nothing injected. See [how games are
   started](#how-games-are-started-and-what-auto-login-adds).
@@ -286,8 +298,10 @@ We will not tell you your account is safe, because we cannot know that.
   account pages, and downloads and starts games with its own installer.
   Blizzard has not authorized that either. Less of it reaches Blizzard, but we
   cannot promise there is no risk.
-- **Blizzard can tell.** OpenBattlenet gives its own name, and there are other
-  differences too.
+- **Blizzard can tell.** With the services on, OpenBattlenet gives its own name
+  to the login server. Downloads give it too, from the same internet address. On
+  the website it looks like an ordinary WebKit browser, but there are other
+  differences, such as what it asks for and when.
 - **We do not know how Blizzard treats this in practice.** We have no agreement
   with Blizzard and no data on whether accounts have been acted against. Not
   having heard of a case would not mean there is none.

@@ -49,6 +49,20 @@
 //!
 //! `--hidden` keeps the window from being shown; it is for tests.
 //!
+//! # Requests without a window
+//!
+//! Started as `openbnet-webview --requests`, the helper shows nothing and
+//! takes, besides `cookies` and `close`:
+//!
+//! | command | reply |
+//! |---------|-------|
+//! | `{"id":1,"cmd":"fill","cookies":[COOKIE, …]}` | `{"id":1,"filled":true}`: the view has these and no others |
+//! | `{"id":2,"cmd":"visit","url":U,"limit":N}` | `{"id":2,"answer":ANSWER}`: it went to the page |
+//! | `{"id":3,"cmd":"fetch","url":U,"json":J,"limit":N}` | `{"id":3,"answer":ANSWER}`: a page of the site asked for it |
+//!
+//! `json` is what to send, or `null` to send nothing. `ANSWER` has `status`,
+//! `content_type` and `body`, which `limit` bounds.
+//!
 //! The view keeps nothing on disk: cookies and site data live in memory
 //! and are gone when the helper exits.
 
@@ -63,7 +77,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::process::{BrowserProcess, Pipes};
 use crate::{CallError, Cookie, Error, OpenOptions, detect};
@@ -158,8 +172,11 @@ pub(crate) fn arguments(options: &OpenOptions) -> Vec<String> {
     args
 }
 
-pub(crate) fn encode(id: u64, command: &str) -> Vec<u8> {
-    let mut bytes = json!({ "id": id, "cmd": command }).to_string().into_bytes();
+/// `params` is an object with what else `command` takes, or `{}`.
+pub(crate) fn encode(id: u64, command: &str, mut params: Value) -> Vec<u8> {
+    params["id"] = id.into();
+    params["cmd"] = command.into();
+    let mut bytes = params.to_string().into_bytes();
     bytes.push(b'\n');
     bytes
 }
@@ -465,13 +482,14 @@ impl Connection {
     pub(crate) fn call(
         &mut self,
         command: &str,
+        params: Value,
         timeout: Duration,
         exited: &dyn Fn() -> bool,
     ) -> Result<Value, CallError> {
         let id = self.next_id;
         self.next_id += 1;
         self.commands
-            .write_all(&encode(id, command))
+            .write_all(&encode(id, command, params))
             .map_err(|error| match error.kind() {
                 io::ErrorKind::BrokenPipe => CallError::Gone,
                 _ => CallError::Failed(error.to_string()),
@@ -503,6 +521,8 @@ impl Connection {
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+
+    use serde_json::json;
 
     use super::*;
 
@@ -617,7 +637,7 @@ mod tests {
 
     #[test]
     fn encodes_one_line_per_command() {
-        let bytes = encode(7, "cookies");
+        let bytes = encode(7, "cookies", json!({}));
         assert_eq!(bytes.last(), Some(&b'\n'));
         assert_eq!(bytes.iter().filter(|&&byte| byte == b'\n').count(), 1);
         let message: Value = serde_json::from_slice(&bytes).unwrap();

@@ -18,7 +18,7 @@ use openbnet_weblogin::{Browser, OpenOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::client::LoginServer;
-use crate::http::{Http, UreqHttp};
+use crate::http::{Http, Web};
 use crate::parse::ApiState;
 use crate::signin::SystemClock;
 use crate::store::{Session, Store};
@@ -551,7 +551,7 @@ impl Account {
         )];
         let waited = signin::wait(
             &mut window,
-            &UreqHttp,
+            &Web::default(),
             &SystemClock,
             cancel,
             http::unix_now(),
@@ -571,7 +571,7 @@ impl Account {
         }
 
         let (cookies, state) = waited?;
-        let profile = finish_sign_in(&store, &UreqHttp, cookies, state, dump.as_deref())?;
+        let profile = finish_sign_in(&store, &Web::default(), cookies, state, dump.as_deref())?;
         client::forget_login(&store)?;
         store.set_brief(!remember)?;
         self.fresh.store(true, Ordering::Relaxed);
@@ -587,7 +587,7 @@ impl Account {
     pub fn refresh_library(&self) -> Result<Library, Error> {
         refresh_library(
             &self.store(),
-            &UreqHttp,
+            &Web::default(),
             self.server(),
             dump_dir().as_deref(),
             unix_seconds(),
@@ -624,7 +624,7 @@ impl Account {
     /// Reads the BattleTag again, which changes when the user changes it on
     /// the account's site, and saves it. Returns the profile as saved.
     pub fn refresh_profile(&self) -> Result<Profile, Error> {
-        refresh_profile(&self.store().quiet(), &UreqHttp, self.server())
+        refresh_profile(&self.store().quiet(), &Web::default(), self.server())
     }
 
     /// Uses the stored session once, so that it does not lapse: the site
@@ -637,7 +637,7 @@ impl Account {
     /// other error says nothing about the session. Never asks to unlock the
     /// keyring: [`Error::KeyringLocked`] is the answer then.
     pub fn keep_alive(&self) -> Result<(), Error> {
-        keep_alive(&self.store().quiet(), &UreqHttp, self.server())
+        keep_alive(&self.store().quiet(), &Web::default(), self.server())
     }
 
     /// Like [`Account::keep_alive`], for when openbnet starts: whether the
@@ -654,7 +654,7 @@ impl Account {
             client::forget_login(&store)?;
             return Err(Error::NotSignedIn);
         }
-        keep_alive(&store, &UreqHttp, self.server())
+        keep_alive(&store, &Web::default(), self.server())
     }
 
     /// The stored session's cookies, for showing Battle.net's own pages (the
@@ -676,14 +676,14 @@ impl Account {
         products: &[String],
     ) -> Result<HashMap<String, ShopCard>, Error> {
         let session = self.store().quiet().session()?.ok_or(Error::NotSignedIn)?;
-        shop::cards(&session.cookies, ids, products)
+        shop::cards(&Web::default(), &session.cookies, ids, products)
     }
 
     /// The CD key that the account has for `classic`, if any. Not for
     /// showing, logging or saving: only for the game's own files.
     pub fn cd_key(&self, classic: &Classic) -> Result<Option<CdKey>, Error> {
         let mut session = self.store().quiet().session()?.ok_or(Error::NotSignedIn)?;
-        site::cd_key(&UreqHttp, &mut session.cookies, classic)
+        site::cd_key(&Web::default(), &mut session.cookies, classic)
     }
 
     /// A token that signs the game with program code `program` (`WoW`) in as
@@ -790,10 +790,10 @@ impl Account {
             return Err(Error::OtherAccount);
         }
         let mut cookies = Vec::new();
-        let state = client::open_site(&UreqHttp, &ours, &mut cookies)?;
+        let state = client::open_site(&Web::default(), &ours, &mut cookies)?;
         note("the account site accepted it too".to_owned());
         let dump = dump_dir();
-        let profile = finish_sign_in(&store, &UreqHttp, cookies, state, dump.as_deref())?;
+        let profile = finish_sign_in(&store, &Web::default(), cookies, state, dump.as_deref())?;
         client::save_login(&store, &login)?;
         store.set_brief(!remember)?;
         self.fresh.store(true, Ordering::Relaxed);

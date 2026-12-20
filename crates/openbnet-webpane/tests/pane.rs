@@ -512,16 +512,13 @@ fn permissions_are_denied() {
 }
 
 #[test]
-fn says_what_it_is() {
+fn is_webkit_and_nothing_else() {
     let mut f = Fixture::open("/agent");
     let agent = f.wait("user agent", |event| match event {
-        Event::Title(title) if title.contains("openbnet/") => Some(title.clone()),
+        Event::Title(title) if title.contains("AppleWebKit") => Some(title.clone()),
         _ => None,
     });
-    // The shop looks for the last of these to leave out its top bar.
-    for part in ["AppleWebKit", "client for Battle.net"] {
-        assert!(agent.contains(part), "{agent}");
-    }
+    assert!(!agent.contains("openb") && !agent.contains("Battle.net"), "{agent}");
 }
 
 #[test]

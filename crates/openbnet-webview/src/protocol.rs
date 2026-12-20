@@ -7,13 +7,15 @@ use serde_json::{Value, json};
 
 pub const DEFAULT_TITLE: &str = "Sign in — openbnet";
 
-pub const USAGE: &str = "usage: openbnet-webview --url URL [--title TITLE] [--hidden]";
+pub const USAGE: &str = "usage: openbnet-webview --url URL [--title TITLE] [--hidden]\n       openbnet-webview --requests";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     pub url: String,
     pub title: String,
     pub hidden: bool,
+    /// No window: the launcher says what the view asks for.
+    pub requests: bool,
 }
 
 /// `Ok(None)` means `--help` was asked for.
@@ -21,18 +23,25 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<Args
     let mut url = None;
     let mut title = None;
     let mut hidden = false;
+    let mut requests = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--url" => url = Some(args.next().ok_or("--url needs a value")?),
             "--title" => title = Some(args.next().ok_or("--title needs a value")?),
             "--hidden" => hidden = true,
+            "--requests" => requests = true,
             "--help" | "-h" => return Ok(None),
             other => return Err(format!("unexpected argument {other:?}")),
         }
     }
-    let url = url.ok_or("--url is required")?;
-    Ok(Some(Args { url, title: title.unwrap_or_else(|| DEFAULT_TITLE.to_owned()), hidden }))
+    let url = match url {
+        None if requests => "about:blank".to_owned(),
+        Some(_) if requests => return Err("--requests takes no --url".to_owned()),
+        url => url.ok_or("--url is required")?,
+    };
+    let title = title.unwrap_or_else(|| DEFAULT_TITLE.to_owned());
+    Ok(Some(Args { url, title, hidden, requests }))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -40,12 +49,22 @@ pub enum Cmd {
     Urls,
     Cookies,
     Close,
+    /// These cookies and no others. With `--requests` only, as the next two.
+    Fill(Vec<Cookie>),
+    /// Goes to a page, and answers with it.
+    Visit { url: String, limit: usize },
+    /// Asks for something as a page of the same site does.
+    Fetch { url: String, json: Option<String>, limit: usize },
 }
 
 #[derive(Deserialize)]
 struct Request {
     id: Option<u64>,
     cmd: Option<String>,
+    url: Option<String>,
+    json: Option<String>,
+    limit: Option<usize>,
+    cookies: Option<Vec<Cookie>>,
 }
 
 /// A line the helper cannot act on, and the reply it gets.
@@ -63,6 +82,15 @@ pub fn decode(line: &str) -> Result<(u64, Cmd), Rejected> {
         Some("urls") => Cmd::Urls,
         Some("cookies") => Cmd::Cookies,
         Some("close") => Cmd::Close,
+        Some("fill") => Cmd::Fill(request.cookies.unwrap_or_default()),
+        Some(cmd @ ("visit" | "fetch")) => {
+            let limit = request.limit.unwrap_or(usize::MAX);
+            match request.url {
+                Some(url) if cmd == "visit" => Cmd::Visit { url, limit },
+                Some(url) => Cmd::Fetch { url, json: request.json, limit },
+                None => return Err(Rejected(error(Some(id), "command without a url"))),
+            }
+        }
         Some(_) => return Err(Rejected(error(Some(id), "unknown command"))),
         None => return Err(Rejected(error(Some(id), "command without a cmd"))),
     };
@@ -85,6 +113,22 @@ pub fn closed(id: u64) -> String {
     json!({"id": id, "closed": true}).to_string()
 }
 
+pub fn filled(id: u64) -> String {
+    json!({"id": id, "filled": true}).to_string()
+}
+
+/// What a site answered.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Answer {
+    pub status: u32,
+    pub content_type: Option<String>,
+    pub body: String,
+}
+
+pub fn answer(id: u64, answer: &Answer) -> String {
+    json!({"id": id, "answer": answer}).to_string()
+}
+
 /// The text must never contain a cookie value.
 pub fn error(id: Option<u64>, text: &str) -> String {
     let mut reply = json!({"error": text});
@@ -94,8 +138,15 @@ pub fn error(id: Option<u64>, text: &str) -> String {
     reply.to_string()
 }
 
+/// Keeps the value out of messages.
+impl std::fmt::Debug for Cookie {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Cookie({})", self.name)
+    }
+}
+
 /// A cookie in the shape `openbnet-weblogin`'s `Cookie` reads.
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cookie {
     pub name: String,
     pub value: String,
@@ -117,7 +168,9 @@ mod tests {
     #[test]
     fn arguments() {
         let a = args(&["--url", "https://x/", "--hidden"]).unwrap().unwrap();
-        assert_eq!(a, Args { url: "https://x/".into(), title: DEFAULT_TITLE.into(), hidden: true });
+        assert_eq!(a, Args { url: "https://x/".into(), title: DEFAULT_TITLE.into(), hidden: true, requests: false });
+        assert!(args(&["--requests"]).unwrap().unwrap().requests);
+        assert!(args(&["--requests", "--url", "https://x/"]).is_err());
         let a = args(&["--title", "T", "--url", "u"]).unwrap().unwrap();
         assert_eq!((a.title.as_str(), a.hidden), ("T", false));
         assert_eq!(args(&["--help"]), Ok(None));
@@ -132,6 +185,11 @@ mod tests {
         assert_eq!(decode(r#"{"id":1,"cmd":"urls"}"#), Ok((1, Cmd::Urls)));
         assert_eq!(decode(r#"{"cmd":"cookies","id":7}"#), Ok((7, Cmd::Cookies)));
         assert_eq!(decode(r#"{"id":3,"cmd":"close"}"#), Ok((3, Cmd::Close)));
+        assert_eq!(
+            decode(r#"{"id":4,"cmd":"fetch","url":"https://x/","json":"{}","limit":9}"#),
+            Ok((4, Cmd::Fetch { url: "https://x/".into(), json: Some("{}".into()), limit: 9 }))
+        );
+        assert!(decode(r#"{"id":5,"cmd":"visit"}"#).is_err());
     }
 
     #[test]

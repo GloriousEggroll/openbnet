@@ -192,6 +192,11 @@ page shows one, and only adds its own below the password when the page has
 none. Once you are signed in, it reads the view's cookies. The view keeps
 nothing on disk.
 
+The same program, without a window, then asks the account site and the shop
+what the account has: each time openbnet needs to know, it starts for a moment
+and sends WebKit's own requests. Only where it is not installed does openbnet
+ask by itself, as `openbattlenet/<version>`.
+
 Without "Keep me logged in", openbnet asks you to sign in again the next time
 it starts.
 

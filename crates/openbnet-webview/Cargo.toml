@@ -12,6 +12,7 @@ name = "openbnet-webview"
 path = "src/main.rs"
 
 [dependencies]
+futures-channel = "0.3"
 # Only for the feature: gtk4 0.11.5 puts `Accessible` behind `v4_10`, and
 # webkit6 0.6.1 does not compile without it. The code uses webkit6's
 # re-exports of gtk, glib and gio so there is one copy of each.

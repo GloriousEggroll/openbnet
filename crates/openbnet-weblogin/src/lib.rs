@@ -12,6 +12,7 @@ mod cdp;
 mod detect;
 pub mod embedded;
 mod process;
+mod requests;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::process::BrowserProcess;
+pub use crate::requests::{Answer, Requests};
 
 /// Names the browser to use, overriding detection.
 const BROWSER_VARIABLE: &str = "OPENBNET_BROWSER";
@@ -483,10 +485,9 @@ impl Window {
         match &mut self.connection {
             Connection::Cdp(connection) => connection.call(method, params, timeout),
             Connection::Bidi(connection) => connection.call(method, params, timeout),
-            // The helper's commands take no parameters.
             Connection::Embedded(connection) => {
                 let process = &self.process;
-                connection.call(method, timeout, &|| process.has_exited())
+                connection.call(method, params, timeout, &|| process.has_exited())
             }
         }
     }

@@ -3340,6 +3340,7 @@ dependencies = [
 name = "openbnet-webview"
 version = "0.1.0"
 dependencies = [
+ "futures-channel",
  "gtk4",
  "serde",
  "serde_json",

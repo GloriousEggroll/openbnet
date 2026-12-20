@@ -33,7 +33,7 @@ These are the usual places; your system may use others.
 
 Every service you connect to sees your IP address.
 
-- Blizzard: for sign-in, games, the shop, news and pictures. Blizzard's privacy policy applies: https://www.blizzard.com/privacy
+- Blizzard: for sign-in, games, the shop, news and pictures. Your library, prices and what you own are asked for as your account, through the WebKit browser engine, which gives its own name rather than OpenBattlenet's. Blizzard's privacy policy applies: https://www.blizzard.com/privacy
 - Battle.net's login server, the one Blizzard's own app connects to: only if you turn on Battle.net's social and login services, for friends, chats, groups, notifications, your status and signing in to games. While they are off, OpenBattlenet does not connect to it. With them on, the short texts that say what friends do in a game ("Main Menu") are downloaded from Blizzard's download server. Those files are the same for everyone; asking for one tells which game's texts you want, in which language.
 - Blizzard's version and download servers: for installing and updating games. They get the program's name and version, your region and which game's files you want, but not your account, your sign-in or your BattleTag.
 - Companies that deliver Blizzard's files and pictures for it, such as Akamai.

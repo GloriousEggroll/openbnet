@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Requests the launcher asks for, made by the web view itself: it goes to
+//! a page, or asks for data the way a page of that site does. There is no
+//! window for it.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use futures_channel::oneshot;
+use webkit6::prelude::*;
+use webkit6::{LoadEvent, PolicyDecisionType, ResponsePolicyDecision, WebView, glib, soup};
+
+use crate::policy;
+use crate::protocol::{Answer, Cookie};
+
+thread_local! {
+    /// The status of the page that loads, which WebKit tells before any
+    /// other sign of it.
+    static STATUS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Notes the status of each page `view` loads.
+pub fn watch(view: &WebView) {
+    view.connect_decide_policy(|_, decision, kind| {
+        if kind == PolicyDecisionType::Response
+            && let Some(decision) = decision.downcast_ref::<ResponsePolicyDecision>()
+            && decision.is_main_frame_main_resource()
+            && let Some(response) = decision.response()
+        {
+            STATUS.with(|status| status.set(response.status_code()));
+        }
+        false
+    });
+}
+
+/// Makes `cookies` the only ones the view has.
+pub async fn fill(view: &WebView, cookies: Vec<Cookie>) -> Result<(), String> {
+    let manager = view
+        .network_session()
+        .and_then(|session| session.cookie_manager())
+        .ok_or("the view has no cookie manager")?;
+    let failed = |error: glib::Error| format!("cannot set the cookies: {}", error.message());
+    for old in manager.all_cookies_future().await.map_err(failed)? {
+        manager.delete_cookie_future(&old).await.map_err(failed)?;
+    }
+    let now = glib::DateTime::now_utc().map_or(0, |now| now.to_unix());
+    for cookie in cookies {
+        let age = match cookie.expires {
+            None => -1,
+            Some(expires) if expires <= now => continue,
+            Some(expires) => i32::try_from(expires - now).unwrap_or(i32::MAX),
+        };
+        let path = if cookie.path.is_empty() { "/" } else { &cookie.path };
+        let mut jar = soup::Cookie::new(&cookie.name, &cookie.value, &cookie.domain, path, age);
+        jar.set_secure(cookie.secure);
+        jar.set_http_only(cookie.http_only);
+        manager.add_cookie_future(&jar).await.map_err(failed)?;
+    }
+    Ok(())
+}
+
+/// Starts a load with `start` and waits until the page has begun, or with
+/// `whole` until all of it is there.
+async fn load(view: &WebView, whole: bool, start: impl FnOnce()) -> Result<(), String> {
+    let (sender, done) = oneshot::channel();
+    let sender = Rc::new(RefCell::new(Some(sender)));
+    let tell = move |result: Result<(), String>| {
+        if let Some(sender) = sender.borrow_mut().take() {
+            let _ = sender.send(result);
+        }
+    };
+    let wanted = if whole { LoadEvent::Finished } else { LoadEvent::Committed };
+    let changed = view.connect_load_changed({
+        let tell = tell.clone();
+        move |_, event| {
+            if event == wanted {
+                tell(Ok(()));
+            }
+        }
+    });
+    let failed = view.connect_load_failed(move |_, _, _, error| {
+        tell(Err(error.message().to_owned()));
+        false
+    });
+    start();
+    let result = done.await.unwrap_or_else(|_| Err("the page is gone".to_owned()));
+    view.disconnect(changed);
+    view.disconnect(failed);
+    result
+}
+
+/// An empty page that belongs to the site of `base`, from which nothing is
+/// loaded.
+async fn empty_page(view: &WebView, base: &str) -> Result<(), String> {
+    load(view, true, || view.load_html("<!doctype html>", Some(base))).await
+}
+
+/// Goes to `url`, through whatever redirects, and answers with the page at
+/// the end. Its pictures and scripts are not waited for.
+pub async fn visit(view: &WebView, url: &str, limit: usize) -> Result<Answer, String> {
+    check(url)?;
+    load(view, false, || view.load_uri(url)).await?;
+    let status = STATUS.with(Cell::get);
+    let page = view.main_resource().ok_or("the page is gone")?;
+    let content_type = page.response().and_then(|response| response.mime_type()).map(String::from);
+    let (sender, done) = oneshot::channel();
+    let sender = Rc::new(RefCell::new(Some(sender)));
+    let tell = move || {
+        if let Some(sender) = sender.borrow_mut().take() {
+            let _ = sender.send(());
+        }
+    };
+    if !view.is_loading() {
+        tell();
+    }
+    // The page itself, or all of it, if it was there before this listens.
+    // Either comes after a failure too.
+    let finished = page.connect_finished({
+        let tell = tell.clone();
+        move |_| tell()
+    });
+    let all = view.connect_load_changed(move |_, event| {
+        if event == LoadEvent::Finished {
+            tell();
+        }
+    });
+    let _ = done.await;
+    page.disconnect(finished);
+    view.disconnect(all);
+    let body = page.data_future().await;
+    // The end of this load must not be taken for that of the next.
+    if view.is_loading() {
+        let _ = load(view, true, || view.stop_loading()).await;
+    }
+    // So that the page does no more.
+    let _ = empty_page(view, "about:blank").await;
+    let body = body.map_err(|error| error.message().to_owned())?;
+    if body.len() > limit {
+        return Err("the answer is too long".to_owned());
+    }
+    Ok(Answer { status, content_type, body: String::from_utf8_lossy(&body).into_owned() })
+}
+
+/// Asks for `url` as a page of the same site does with `fetch`; with `json`,
+/// sends that.
+pub async fn fetch(
+    view: &WebView,
+    url: &str,
+    json: Option<&str>,
+    limit: usize,
+) -> Result<Answer, String> {
+    check(url)?;
+    let parsed = glib::Uri::parse(url, glib::UriFlags::NONE).map_err(|_| "not an address")?;
+    let port = match parsed.port() {
+        -1 => String::new(),
+        port => format!(":{port}"),
+    };
+    let site = format!("{}://{}{port}/", parsed.scheme(), parsed.host().unwrap_or_default());
+    let ask = serde_json::json!({ "url": url, "site": site, "json": json, "limit": limit });
+    let script = format!(
+        r#"const ask = {ask};
+        if (location.href !== ask.site) return "";
+        const options = {{ credentials: "include", cache: "no-store",
+            headers: {{ "Accept": "application/json" }} }};
+        if (ask.json !== null) {{
+            options.method = "POST";
+            options.body = ask.json;
+            options.headers["Content-Type"] = "application/json";
+        }}
+        const answer = await fetch(ask.url, options);
+        const body = await answer.text();
+        if (body.length > ask.limit) throw new Error("the answer is too long");
+        return JSON.stringify({{ status: answer.status,
+            content_type: answer.headers.get("content-type"), body }});"#
+    );
+    // Nothing is asked from anywhere but the site's own empty page.
+    for _ in 0..3 {
+        if view.uri().is_none_or(|uri| uri != site) {
+            empty_page(view, &site).await?;
+        }
+        let answer = view
+            .call_async_javascript_function_future(&script, None, Some("openbnet"), None)
+            .await
+            .map_err(|error| error.message().to_owned())?
+            .to_str();
+        if !answer.is_empty() {
+            return serde_json::from_str(&answer).map_err(|_| "no usable answer".to_owned());
+        }
+        empty_page(view, "about:blank").await?;
+    }
+    Err("the empty page did not load".to_owned())
+}
+
+fn check(url: &str) -> Result<(), String> {
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    if web && policy::allowed(url) { Ok(()) } else { Err("refused to go there".to_owned()) }
+}

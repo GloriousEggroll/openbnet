@@ -1,18 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! HTTP access for the account site, behind a trait so the session and
-//! library logic can be tested offline.
+//! HTTP access for the account site and the shop, behind a trait so the
+//! session and library logic can be tested offline.
+//!
+//! What is asked with a session goes through [`Web`]: a WebKit view without
+//! a window, from the program that also shows the sign-in page. Its requests
+//! are WebKit's own in every respect. Only without that program does openbnet
+//! ask by itself, with [`Plain`], and then under its own name: its requests
+//! are not a browser's, so they do not say they are.
 
+use std::cell::RefCell;
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use openbnet_weblogin::Cookie;
+use openbnet_weblogin::{Cookie, Requests};
 use ureq::ResponseExt;
 use ureq::http::Uri;
 
 use crate::Error;
 use crate::cookies;
 
-/// Sent with every request so the site can tell what is calling it.
+/// Sent with every request of [`Plain`], so the site can tell what is calling
+/// it.
 pub const USER_AGENT: &str = concat!("openbattlenet/", env!("CARGO_PKG_VERSION"));
 
 /// One request, including any redirects, may take this long in total.
@@ -22,8 +30,13 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The sign-in redirect chain passes through a handful of hosts.
 const MAX_REDIRECTS: u32 = 10;
 
-/// The JSON API lives here; requests to it ask for JSON.
-const API_PREFIX: &str = "https://account.battle.net/api/";
+/// The sites' JSON APIs, which their pages ask; everything else is a page.
+const APIS: &[&str] =
+    &["https://account.battle.net/api/", "https://us.shop.battle.net/api/user"];
+
+fn is_api(url: &str) -> bool {
+    APIS.iter().any(|api| url.starts_with(api))
+}
 
 /// What came back from a GET.
 pub(crate) struct Reply {
@@ -53,21 +66,113 @@ impl Reply {
     }
 }
 
-/// GETs a URL with a session's cookies.
+/// Asks for a URL with a session's cookies.
 pub(crate) trait Http {
-    /// Fetches `url`, following redirects, sending `cookies` and updating
+    /// Fetches `url`, or posts `json` to it, following redirects, sending `cookies` and updating
     /// them with whatever the server set along the way (also when the
     /// request fails part-way). Any status is a reply, not an error. Fails
     /// when the body exceeds `limit` bytes.
-    fn get(&self, url: &str, cookies: &mut Vec<Cookie>, limit: u64) -> Result<Reply, Error>;
+    fn send(
+        &self,
+        url: &str,
+        json: Option<&str>,
+        cookies: &mut Vec<Cookie>,
+        limit: u64,
+    ) -> Result<Reply, Error>;
+
+    fn get(&self, url: &str, cookies: &mut Vec<Cookie>, limit: u64) -> Result<Reply, Error> {
+        self.send(url, None, cookies, limit)
+    }
 }
 
-/// The real thing, over ureq. A fresh agent per request so its jar holds
-/// exactly the session it was given.
-pub(crate) struct UreqHttp;
+/// The real thing. Starts the web view with the first request and keeps it,
+/// with its cookies, until this is dropped.
+#[derive(Default)]
+pub(crate) struct Web(RefCell<Engine>);
 
-impl Http for UreqHttp {
-    fn get(&self, url: &str, cookies: &mut Vec<Cookie>, limit: u64) -> Result<Reply, Error> {
+#[derive(Default)]
+enum Engine {
+    #[default]
+    NotStarted,
+    View {
+        view: Box<Requests>,
+        /// The cookies as they were returned last: the view has them, and
+        /// those of other sites that only it keeps.
+        held: Vec<Cookie>,
+    },
+    Plain,
+}
+
+impl Engine {
+    fn start() -> Engine {
+        match Requests::start() {
+            Ok(view) => Engine::View { view: Box::new(view), held: Vec::new() },
+            Err(error) => {
+                eprintln!("openbnet: asking the account's sites without WebKit: {error}");
+                Engine::Plain
+            }
+        }
+    }
+}
+
+impl Http for Web {
+    fn send(
+        &self,
+        url: &str,
+        json: Option<&str>,
+        cookies: &mut Vec<Cookie>,
+        limit: u64,
+    ) -> Result<Reply, Error> {
+        let mut engine = self.0.borrow_mut();
+        if let Engine::NotStarted = *engine {
+            *engine = Engine::start();
+        }
+        let (view, held) = match &mut *engine {
+            Engine::View { view, held } => (view, held),
+            Engine::Plain => return Plain.send(url, json, cookies, limit),
+            Engine::NotStarted => unreachable!("just started"),
+        };
+        let failed = |error: openbnet_weblogin::Error| Error::Http {
+            url: url.to_owned(),
+            message: match error {
+                openbnet_weblogin::Error::Protocol(message) => message,
+                error => error.to_string(),
+            },
+        };
+        if cookies != held {
+            view.fill(cookies).map_err(failed)?;
+        }
+        let answer = if is_api(url) {
+            view.fetch(url, json, limit)
+        } else {
+            view.visit(url, limit)
+        };
+        // Also after a failure: the site may have changed them before it.
+        let now = view.cookies().map(|now| cookies::keep(now, unix_now()));
+        if let Ok(now) = now {
+            held.clone_from(&now);
+            *cookies = now;
+        }
+        answer.map_err(failed).map(|answer| Reply {
+            status: answer.status,
+            content_type: answer.content_type,
+            body: answer.body.into_bytes(),
+        })
+    }
+}
+
+/// openbnet's own requests, over ureq.
+pub(crate) struct Plain;
+
+impl Http for Plain {
+    fn send(
+        &self,
+        url: &str,
+        json: Option<&str>,
+        cookies: &mut Vec<Cookie>,
+        limit: u64,
+    ) -> Result<Reply, Error> {
+        // A fresh agent, so its jar holds exactly the session it was given.
         let agent = agent();
         fill_jar(&agent, cookies, unix_now());
 
@@ -75,11 +180,15 @@ impl Http for UreqHttp {
             url: url.to_owned(),
             message,
         };
-        let mut request = agent.get(url);
-        if url.starts_with(API_PREFIX) {
-            request = request.header("Accept", "application/json");
-        }
-        let result = request.call();
+        let accept = if is_api(url) { "application/json" } else { "*/*" };
+        let result = match json {
+            None => agent.get(url).header("Accept", accept).call(),
+            Some(json) => agent
+                .post(url)
+                .header("Accept", accept)
+                .header("Content-Type", "application/json")
+                .send(json),
+        };
 
         let mut visited: Vec<Uri> = url.parse::<Uri>().into_iter().collect();
         let reply = match result {
@@ -115,7 +224,7 @@ impl Http for UreqHttp {
 }
 
 /// With a jar of its own, still empty.
-pub(crate) fn agent() -> ureq::Agent {
+fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_global(Some(TIMEOUT))
@@ -128,7 +237,7 @@ pub(crate) fn agent() -> ureq::Agent {
         .into()
 }
 
-pub(crate) fn fill_jar(agent: &ureq::Agent, cookies: &[Cookie], now: i64) {
+fn fill_jar(agent: &ureq::Agent, cookies: &[Cookie], now: i64) {
     let mut jar = agent.cookie_jar_lock();
     for cookie in cookies {
         let Some((text, origin)) = cookies::to_set_cookie(cookie, now) else {
@@ -248,7 +357,7 @@ mod tests {
         }
     }
 
-    /// Loads cookies into a real ureq jar the way `UreqHttp::get` does and
+    /// Loads cookies into a real ureq jar the way `Plain` does and
     /// reads them back, without any request.
     #[test]
     fn jar_round_trip_preserves_scope_and_filters_foreign_cookies() {
@@ -319,5 +428,23 @@ mod tests {
     #[test]
     fn user_agent_names_the_crate_version() {
         assert_eq!(USER_AGENT, format!("openbattlenet/{}", env!("CARGO_PKG_VERSION")));
+    }
+
+    /// Needs the network and a display, and the `openbnet-webview` program.
+    /// Nobody is signed in.
+    #[test]
+    #[ignore = "needs network"]
+    fn the_sites_answer_the_web_view_as_they_answer_openbnet() {
+        let (web, mut cookies) = (Web::default(), Vec::new());
+        let start = std::time::Instant::now();
+        let api = web.get(APIS[0], &mut cookies, 1 << 20).unwrap();
+        println!("the first answer after {:?}", start.elapsed());
+        assert!(matches!(*web.0.borrow(), Engine::View { .. }), "not by WebKit");
+        let plain = Plain.get(APIS[0], &mut Vec::new(), 1 << 20).unwrap();
+        assert_eq!((api.status, api.is_json()), (plain.status, plain.is_json()));
+        let page = web.get(crate::LOGIN_URL, &mut cookies, 8 << 20).unwrap();
+        println!("the sign-in page: {}, {} cookies", page.status, cookies.len());
+        assert!(page.status == 200 && !cookies.is_empty() && !page.body.is_empty());
+        println!("all of it after {:?}", start.elapsed());
     }
 }

@@ -63,6 +63,10 @@ const CLIENT_STYLE: &str = "\
         min-width: 0 !important;\
     }";
 
+/// The shop's own bar at the top and its footer, which repeat what the
+/// launcher has around the page.
+const SHOP_STYLE: &str = "blz-nav-battlenet, blz-nav-footer { display: none !important; }";
+
 /// The client leaves room around the home page, but not around a video.
 const HOME_STYLE: &str = "body { box-sizing: border-box; padding: 30px 24px 0 !important; }";
 const HOME_PATTERN: &str = "https://content-ui.battle.net/*/phoenix/homepage*";
@@ -145,6 +149,13 @@ pub fn open(writer: Writer, open: Command, main_loop: &glib::MainLoop) -> Result
         UserContentInjectedFrames::TopFrame,
         UserStyleLevel::User,
         &[CLIENT_PAGES_PATTERN],
+        &[],
+    ));
+    content.add_style_sheet(&UserStyleSheet::new(
+        SHOP_STYLE,
+        UserContentInjectedFrames::TopFrame,
+        UserStyleLevel::User,
+        &SHOP_PATTERNS,
         &[],
     ));
     content.add_style_sheet(&UserStyleSheet::new(
@@ -237,11 +248,6 @@ fn settings() -> Settings {
     if let Some(feature) = Settings::all_features().and_then(|features| features.find(held)) {
         settings.set_feature_enabled(&feature, false);
     }
-    // WebKit's own, which is honest, with openbnet's name added. The shop
-    // leaves out its top bar, which repeats the launcher's, when it finds
-    // "Battle.net" in here.
-    let version = concat!(env!("CARGO_PKG_VERSION"), " (client for Battle.net)");
-    settings.set_user_agent_with_application_details(Some("openbnet"), Some(version));
     settings
 }
 

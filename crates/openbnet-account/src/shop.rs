@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use openbnet_weblogin::Cookie;
 use serde::Deserialize;
 
-use crate::{Error, http};
+use crate::Error;
+use crate::http::Http;
 
 /// Passes through the sign-in service and comes back with a session of the
 /// shop, if the cookies sign in there.
@@ -36,34 +37,23 @@ pub struct ShopCard {
 /// names `products`, which are the keys of their answers. The session of the
 /// shop lives no longer than this; `cookies` stay as they are.
 pub(crate) fn cards(
+    http: &dyn Http,
     cookies: &[Cookie],
     ids: &[String],
     products: &[String],
 ) -> Result<HashMap<String, ShopCard>, Error> {
-    let agent = http::agent();
-    http::fill_jar(&agent, cookies, http::unix_now());
-    let failed = |url: &str, error: ureq::Error| Error::Http {
-        url: url.to_owned(),
-        message: error.to_string(),
-    };
-    let read = |url: &str, limit: u64| {
-        let mut response = agent.get(url).call().map_err(|error| failed(url, error))?;
-        let body = response.body_mut().with_config().limit(limit).read_to_vec();
-        body.map_err(|error| failed(url, error))
-    };
-    read(LOGIN_URL, PAGE_LIMIT)?;
-    if !is_user(&read(USER_URL, JSON_LIMIT)?) {
+    let mut cookies = cookies.to_vec();
+    http.get(LOGIN_URL, &mut cookies, PAGE_LIMIT)?;
+    if !is_user(&http.get(USER_URL, &mut cookies, JSON_LIMIT)?.body) {
         return Err(Error::SessionExpired);
     }
+    let lang = openbnet_core::locale::current().dashed;
     let mut found = HashMap::new();
     for name in products.iter().filter(|name| is_name(name)) {
         // One that the shop no longer has must not cost the others.
-        let url = format!("{PRODUCT_URL}?slug={name}&lang={}", openbnet_core::locale::current().dashed);
-        let answer = agent.get(&url).call().map(|mut response| {
-            let body = response.body_mut().with_config().limit(JSON_LIMIT).read_to_vec();
-            (response.status().as_u16(), body.unwrap_or_default())
-        });
-        let (status, body) = answer.unwrap_or_default();
+        let url = format!("{PRODUCT_URL}?slug={name}&lang={lang}");
+        let answer = http.get(&url, &mut cookies, JSON_LIMIT);
+        let (status, body) = answer.map(|reply| (reply.status, reply.body)).unwrap_or_default();
         if let Some(card) = product(&body) {
             found.insert(name.clone(), card);
         } else {
@@ -77,13 +67,9 @@ pub(crate) fn cards(
     if ids.is_empty() {
         return Ok(found);
     }
-    let question = serde_json::json!({ "cardIds": ids, "lang": openbnet_core::locale::current().dashed }).to_string();
-    let mut response = agent
-        .post(CARDS_URL)
-        .header("Content-Type", "application/json")
-        .send(question.as_bytes())
-        .map_err(|error| failed(CARDS_URL, error))?;
-    match response.status().as_u16() {
+    let question = serde_json::json!({ "cardIds": ids, "lang": lang }).to_string();
+    let reply = http.send(CARDS_URL, Some(&question), &mut cookies, JSON_LIMIT)?;
+    match reply.status {
         200 => {}
         // Nothing to say about them.
         204 => return Ok(found),
@@ -94,8 +80,7 @@ pub(crate) fn cards(
             });
         }
     }
-    let body = response.body_mut().with_config().limit(JSON_LIMIT).read_to_vec();
-    found.extend(parse(&body.map_err(|error| failed(CARDS_URL, error))?)?);
+    found.extend(parse(&reply.body)?);
     Ok(found)
 }
 
@@ -247,6 +232,9 @@ mod tests {
     #[ignore]
     fn without_a_session_the_shop_knows_nobody() {
         let ids = ["bltcfa07a20b8dd928b".to_owned()];
-        assert!(matches!(cards(&[], &ids, &[]), Err(Error::SessionExpired)));
+        assert!(matches!(
+            cards(&crate::http::Web::default(), &[], &ids, &[]),
+            Err(Error::SessionExpired)
+        ));
     }
 }

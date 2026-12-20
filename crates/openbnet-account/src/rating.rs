@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::Error;
-use crate::http::{Http, UreqHttp};
+use crate::http::{Http, Web};
 
 const PAGE_LIMIT: u64 = 8 * 1024 * 1024;
 /// More than any rating has; what is beyond is not one.
@@ -27,7 +27,7 @@ pub struct Rating {
 pub fn rating(url: &str) -> Result<Option<Rating>, Error> {
     // The shop sends visitors through its sign-in and back, which takes
     // cookies. These are forgotten afterwards.
-    let reply = UreqHttp.get(url, &mut Vec::new(), PAGE_LIMIT)?;
+    let reply = Web::default().get(url, &mut Vec::new(), PAGE_LIMIT)?;
     if reply.status != 200 {
         return Err(Error::Http {
             url: url.to_owned(),
