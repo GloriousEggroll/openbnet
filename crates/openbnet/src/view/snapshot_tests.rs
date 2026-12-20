@@ -3986,7 +3986,13 @@ fn safety_page() {
     app.settings_open = true;
     app.settings_page = app::SettingsPage::Safety;
     render(&app, "settings-safety");
-    let online = messages(&app, |ui| press(ui, t!("Open in browser")));
+    // Below the short version.
+    let online = messages(&app, |ui| {
+        ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+        let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -320.0 };
+        ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+        press(ui, t!("Open in browser"));
+    });
     assert!(matches!(online[..], [Message::Setup(crate::setup::Event::Safety)]), "{online:?}");
     for (name, down) in [("guide", 320.0), ("starting", 1500.0), ("table", 2000.0), ("end", 90000.0)] {
         write_after(client(&app), &format!("settings-safety-{name}"), NORMAL, |ui| {

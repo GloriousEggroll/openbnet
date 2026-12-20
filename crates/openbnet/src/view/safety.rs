@@ -17,6 +17,14 @@ const GUIDE: &str = include_str!("../../../../docs/ACCOUNT-SAFETY.md");
 const ONLY_ENGLISH: &str = mark!("The guide is only available in English.");
 const SIZE: f32 = 12.0;
 
+/// The short version, above everything else. `docs/ACCOUNT-SAFETY.md` begins
+/// with the same, which the guide below leaves out.
+const TLDR_HEADING: &str = mark!("TLDR (Too Long, Didn't Read) important bits:");
+/// With `**` around what is bold.
+const TLDR: &str = mark!("The way the official client uses Battle.net services is it sends an official client ID and application name with its request to the login server along with the associated account. The login server then grants a game launch token which is used to launch the game. The social services work the same way to grant access to social features. **The risk involved** is that we send our own client ID and application name instead, so the login server can see our application making the request alongside the associated account. Since it can see us, it knows we are a 3rd party application. That being said, currently it has no problem giving game launch tokens to 3rd party applications, given a valid account with a valid game license is being used.");
+/// The heading of that section in the guide.
+const TLDR_IN_GUIDE: &str = "## TLDR";
+
 /// A stretch of the guide.
 #[derive(Debug)]
 pub enum Part {
@@ -29,7 +37,15 @@ pub enum Part {
 /// The guide without its title, which the page has in its place.
 pub fn guide() -> Vec<Part> {
     let body = GUIDE.split_once('\n').map_or(GUIDE, |(_, body)| body);
-    parts(body)
+    parts(&without_tldr(body))
+}
+
+/// `body` without its TLDR section, which the page shows in its language.
+fn without_tldr(body: &str) -> String {
+    let Some(start) = body.find(TLDR_IN_GUIDE) else { return body.to_owned() };
+    let rest = &body[start + TLDR_IN_GUIDE.len()..];
+    let end = rest.find("\n#").map_or(body.len(), |at| start + TLDR_IN_GUIDE.len() + at + 1);
+    format!("{}{}", &body[..start], &body[end..])
 }
 
 fn parts(body: &str) -> Vec<Part> {
@@ -137,6 +153,16 @@ fn table(rows: &[Vec<Vec<Item>>], settings: markdown::Settings) -> Element<'_, M
     table.push(line()).into()
 }
 
+fn tldr<'a>() -> Element<'a, Message> {
+    // Every other stretch is bold.
+    let spans = crate::tr::text(TLDR).split("**").enumerate().map(|(index, words)| {
+        let span = iced::widget::span::<Message, Font>(words);
+        if index % 2 == 1 { span.font(bold()).color(theme::TEXT) } else { span }
+    });
+    let words = rich_text(spans.collect::<Vec<_>>()).size(SIZE).color(theme::TEXT_SOFT);
+    column![section(crate::tr::text(TLDR_HEADING)), words].spacing(10).into()
+}
+
 pub(super) fn page(app: &App) -> Element<'_, Message> {
     let mut style = markdown::Style::from(&theme::theme());
     style.font = Font::DEFAULT;
@@ -165,7 +191,7 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     .spacing(12);
     let guide = container(guide)
         .style(|_| container::Style { text_color: Some(theme::TEXT_SOFT.into()), ..Default::default() });
-    column![how_games_start(), container(heading).padding(Padding::ZERO.top(12)), in_english, guide]
+    column![tldr(), how_games_start(), container(heading).padding(Padding::ZERO.top(12)), in_english, guide]
         .spacing(12)
         .padding(Padding::new(0.0).top(12))
         .into()
@@ -174,6 +200,15 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_guide_leaves_out_its_tldr_which_the_page_has() {
+        assert!(GUIDE.contains(TLDR_IN_GUIDE) && GUIDE.contains("The risk involved"));
+        let body = without_tldr(GUIDE);
+        assert!(!body.contains(TLDR_IN_GUIDE) && !body.contains("The risk involved"));
+        assert!(body.contains("## In short"));
+        assert_eq!(without_tldr("# A\n## B\nb\n"), "# A\n## B\nb\n");
+    }
 
     #[test]
     fn the_guide_has_its_tables_whole() {

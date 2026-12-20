@@ -1,5 +1,18 @@
 # Is my Battle.net account safe with OpenBattlenet?
 
+## TLDR (Too Long, Didn't Read) important bits:
+
+The way the official client uses Battle.net services is it sends an official
+client ID and application name with its request to the login server along with
+the associated account. The login server then grants a game launch token which
+is used to launch the game. The social services work the same way to grant
+access to social features. **The risk involved** is that we send our own client
+ID and application name instead, so the login server can see our application
+making the request alongside the associated account. Since it can see us, it
+knows we are a 3rd party application. That being said, currently it has no
+problem giving game launch tokens to 3rd party applications, given a valid
+account with a valid game license is being used.
+
 Last updated: December 19, 2026.
 
 This explains, in plain terms, what OpenBattlenet does with your Battle.net
