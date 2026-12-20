@@ -9136,7 +9136,7 @@ impl App {
             let loading = self.account.as_ref().is_some_and(|account| {
                 account.library.is_none() && account.refreshing
             });
-            if loading && classic::find(product).is_none() && Handoff::may_be(product) && self.is_present(product) {
+            if loading && !model::takes_no_login(product) && Handoff::may_be(product) && self.is_present(product) {
                 self.launching.insert(product.to_owned(), Launching::Starting);
                 self.play_later = Some(product);
                 return Task::none();
@@ -9162,7 +9162,7 @@ impl App {
     /// openbnet knows both.
     pub fn handoff(&self, product: &str) -> Option<(Handoff, License)> {
         // These have never heard of signing in.
-        if classic::find(product).is_some() || product == model::WARCRAFT_II {
+        if model::takes_no_login(product) {
             return None;
         }
         let (title, variant) = self.shelf.title_for_product(product)?;
@@ -10531,8 +10531,6 @@ mod tests {
     fn the_originals_are_not_played_as_their_remasters() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
-        assert!(app.handoff("war1").is_none());
-        // With the remaster, as the official client has it.
         let remaster = |program, title: &str| {
             let title = Some(title.to_owned());
             openbnet_account::License { title, ..license(program, "", "GLOBAL") }
@@ -10549,9 +10547,10 @@ mod tests {
         };
         library.entries.extend([entry("warcraft1r"), entry("warcraft2r")]);
         assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
-        assert_eq!(app.handoff("war1").unwrap().1.program, "W1");
-        // This one has accounts of its own, which Battle.net knows nothing of.
-        assert!(app.handoff("w2bn").is_none() && !app.signs_in("w2bn"));
+        // Battle.net accounts are younger than these.
+        for old in ["w2bn", "war1", "drtl", "drtl2", "d2"] {
+            assert!(app.handoff(old).is_none() && !app.signs_in(old), "{old}");
+        }
         // Each has versions of its own, and an update is only for one.
         app.installs.insert("w2r".to_owned(), present("1.0.2.3117"));
         app.installs.insert("w2bn".to_owned(), present("2.0.2"));
