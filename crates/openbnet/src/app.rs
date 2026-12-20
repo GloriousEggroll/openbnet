@@ -9136,7 +9136,7 @@ impl App {
             let loading = self.account.as_ref().is_some_and(|account| {
                 account.library.is_none() && account.refreshing
             });
-            if loading && classic::find(product).is_none() && Handoff::may_be(product) && self.is_present(product) {
+            if loading && !model::takes_no_login(product) && Handoff::may_be(product) && self.is_present(product) {
                 self.launching.insert(product.to_owned(), Launching::Starting);
                 self.play_later = Some(product);
                 return Task::none();
@@ -9162,7 +9162,7 @@ impl App {
     /// openbnet knows both.
     pub fn handoff(&self, product: &str) -> Option<(Handoff, License)> {
         // These have never heard of signing in.
-        if classic::find(product).is_some() || product == model::WARCRAFT_II {
+        if model::takes_no_login(product) {
             return None;
         }
         let (title, variant) = self.shelf.title_for_product(product)?;
@@ -9170,7 +9170,10 @@ impl App {
         let license = match self.selected_license(product, &licenses) {
             Some(license) => Some(license),
             // Other games have one license, which there is no menu for.
-            None => self.library().and_then(|library| model::only_license(library, title, variant)),
+            None => self.library().and_then(|library| {
+                let outside = || self.shelf.get(title.id)?.license(library).filter(|_| !variant.test);
+                model::only_license(library, title, variant).or_else(outside)
+            }),
         };
         let mut license = match license {
             Some(license) => license.clone(),
@@ -9451,17 +9454,19 @@ impl App {
             LaunchEvent::Started => self.after_launch(),
             _ => Task::none(),
         };
+        let has_ended = matches!(event, LaunchEvent::Exited(_));
         // However it ended, the button is ready again.
         match event {
             LaunchEvent::Started => self.launching.insert(product.clone(), Launching::Running),
             _ => self.launching.remove(&product),
         };
+        let loads = if has_ended { self.load_after_game() } else { Task::none() };
         let name = self.shelf.product_name(&product);
         let log = title.map(|title| model::log_path(&self.paths.data_dir, title));
         let notice = |tone, text| Notice::about(&product, name.clone(), tone, text);
-        self.notify(match event {
+        let told = self.notify(match event {
             LaunchEvent::Started | LaunchEvent::Refused(_) | LaunchEvent::Exited(Ok(0)) => {
-                return Task::batch([saved, after]);
+                return Task::batch([saved, after, loads]);
             }
             LaunchEvent::Failed(message) => {
                 notice(Tone::Error, t!("Could not start {name}: {message}", name = name, message = message))
@@ -9472,7 +9477,8 @@ impl App {
             LaunchEvent::Exited(Err(error)) => {
                 notice(Tone::Error, t!("Lost track of {name}: {error}", name = name, error = error)).with_log(log)
             }
-        })
+        });
+        Task::batch([told, loads])
     }
 
     /// Saves, and shows "Changes saved" for a while, as the official
@@ -10528,8 +10534,6 @@ mod tests {
     fn the_originals_are_not_played_as_their_remasters() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
-        assert!(app.handoff("war1").is_none());
-        // With the remaster, as the official client has it.
         let remaster = |program, title: &str| {
             let title = Some(title.to_owned());
             openbnet_account::License { title, ..license(program, "", "GLOBAL") }
@@ -10544,11 +10548,12 @@ mod tests {
             status: None,
             region: None,
         };
-        library.entries.extend([entry("warcraft1r"), entry("warcraft2r")]);
+        library.entries.extend([entry("warcraft1r"), entry("warcraft2r"), entry("diablo")]);
         assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
-        assert_eq!(app.handoff("war1").unwrap().1.program, "W1");
-        // This one has accounts of its own, which Battle.net knows nothing of.
-        assert!(app.handoff("w2bn").is_none() && !app.signs_in("w2bn"));
+        assert_eq!(app.handoff("drtl").unwrap().1.program, "D1");
+        for old in ["w2bn", "war1", "drtl2", "d2"] {
+            assert!(app.handoff(old).is_none() && !app.signs_in(old), "{old}");
+        }
         // Each has versions of its own, and an update is only for one.
         app.installs.insert("w2r".to_owned(), present("1.0.2.3117"));
         app.installs.insert("w2bn".to_owned(), present("2.0.2"));
@@ -10571,6 +10576,25 @@ mod tests {
         send(&mut app, Message::SelectTitle("bnet-w2"));
         assert_eq!(app.product(), "w2bn");
         assert!(app.collection(Collection::Mine).iter().any(|it| it.title.id == "bnet-w2"));
+    }
+
+    #[test]
+    fn a_game_of_the_publishers_catalog_is_signed_in_on_its_license() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let game = openbnet_content::Game {
+            id: "LAZR".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["lazr".to_owned(), "lazr-test".to_owned()],
+            ..Default::default()
+        };
+        app.shelf.update(&[game], |_| None);
+        assert!(app.handoff("lazr").is_none());
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.push(license("LAZR", "", "US"));
+        let (handoff, license) = app.handoff("lazr").unwrap();
+        assert_eq!((handoff.program().as_str(), license.region.as_str()), ("LAZR", "US"));
+        assert!(app.could_sign_in("lazr") && !app.could_sign_in("lazr-test"));
     }
 
     /// Presses Play; openbnet has the helper but maybe no token.

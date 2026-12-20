@@ -500,10 +500,31 @@ fn an_index_with_too_little_room_is_written_again() {
     let before = path(dir.path());
     let bytes = fs::read(&before).unwrap();
     fs::write(&before, &bytes[..0x8000]).unwrap();
+    let marker = dir.path().join(REPAIR_MARKER);
+    fs::write(&marker, "0|\n").unwrap();
+    assert!(mend(dir.path()).unwrap());
+    assert!(!marker.exists());
     let store = Store::open(dir.path()).unwrap();
-    store.flush().unwrap();
     assert_eq!(store.read(&key).unwrap(), blte);
     drop(store);
     assert_ne!(path(dir.path()), before);
     assert!(fs::read(path(dir.path())).unwrap() == bytes);
+
+    // What the game finds wrong with a good one is for others to repair.
+    fs::write(&marker, "0|\n").unwrap();
+    let files_before = files(dir.path());
+    assert!(!mend(dir.path()).unwrap());
+    assert!(marker.exists() && files(dir.path()) == files_before);
+}
+
+/// `OPENBNET_MEND` is a copy of a storage.
+#[test]
+#[ignore = "needs a storage"]
+fn a_real_storage_is_mended() {
+    let dir = std::path::PathBuf::from(std::env::var("OPENBNET_MEND").unwrap());
+    let started = std::time::Instant::now();
+    println!("mended: {} in {:?}", mend(&dir).unwrap(), started.elapsed());
+    let started = std::time::Instant::now();
+    assert!(!mend(&dir).unwrap());
+    println!("looked at in {:?}", started.elapsed());
 }

@@ -983,6 +983,50 @@ impl Begun {
     }
 }
 
+/// Where a game notes that its storage needs a repair.
+const REPAIR_MARKER: &str = "RepairMarker.psv";
+
+/// Writes the index files of the storage in `dir` again if openbnet left too
+/// little room in one, which its game takes for damage. Returns whether one
+/// had. Otherwise this only reads the start of each, and changes nothing.
+pub fn mend(dir: &Path) -> Result<bool> {
+    if !has_short_index(dir).map_err(|source| storage(dir, source))? {
+        return Ok(false);
+    }
+    if is_in_use(dir) {
+        return Err(Error::StorageBusy(dir.to_owned()));
+    }
+    Store::open(dir)?.flush()?;
+    let marker = dir.join(REPAIR_MARKER);
+    match fs::remove_file(&marker) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(storage(&marker, error)),
+        _ => Ok(true),
+    }
+}
+
+fn has_short_index(dir: &Path) -> io::Result<bool> {
+    let mut newest = BTreeMap::new();
+    for file in fs::read_dir(dir)? {
+        let file = file?;
+        if let Some((bucket, version)) = index_name(&file.file_name().to_string_lossy()) {
+            let known = newest.entry(bucket).or_insert((version, file.path()));
+            if version > known.0 {
+                *known = (version, file.path());
+            }
+        }
+    }
+    for (_, path) in newest.values() {
+        let file = File::open(path)?;
+        let mut length = [0; 4];
+        file.read_exact_at(&mut length, INDEX_ENTRIES as u64 - 8)?;
+        let end = INDEX_ENTRIES + u32::from_le_bytes(length) as usize;
+        if file.metadata()?.len() < index_size(end) as u64 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Reads the index files of these versions, and finds the free space.
 /// Entries of data that is not there are left out.
 fn load(dir: &Path, versions: [u32; BUCKETS], sizes: &BTreeMap<u16, u64>) -> Result<State> {

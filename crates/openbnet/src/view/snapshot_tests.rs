@@ -2120,6 +2120,12 @@ fn warcraft_ii_says_how_to_play_online() {
     ] {
         let _ = messages(&app, |ui| drop(ui.find(words).expect(words)));
     }
+    // Nothing more to say of those without accounts.
+    let _ = app.update(Message::SelectTitle("bnet-w1"));
+    render(&app, "warcraft-1-note");
+    let _ = messages(&app, |ui| {
+        assert!(ui.find("Battle.net Auto-login not supported.").is_ok());
+    });
 }
 
 /// The regions of Diablo II: Resurrected, in the menu next to Play.

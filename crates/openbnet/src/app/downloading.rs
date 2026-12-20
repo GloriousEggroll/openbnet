@@ -252,6 +252,17 @@ impl App {
         self.loads_in_game = self.is_playing();
     }
 
+    /// After a game: goes on with what waited for it, and with what was left
+    /// when openbnet last ended.
+    pub(super) fn load_after_game(&mut self) -> Task<Message> {
+        let is_open = self.client_window.is_some() || self.hidden;
+        if !is_open || !self.settings.downloading.pause_in_game || self.is_playing() {
+            return Task::none();
+        }
+        let changed = self.downloads.take_up();
+        self.turn_downloads(changed)
+    }
+
     pub(super) fn is_time(&self) -> bool {
         let hours = self.settings.downloading.hours;
         !hours.on || hours.include(clock::minutes(unix_now()))
@@ -552,7 +563,8 @@ mod tests {
     use openbnet_install::State;
 
     use super::*;
-    use crate::downloads::{Stage, tests::Fake};
+    use crate::app::LaunchEvent;
+    use crate::downloads::{Downloads, Stage, tests::Fake};
     use crate::model::{Primary, Press};
     use crate::settings::{Hours, Settings};
 
@@ -694,6 +706,40 @@ mod tests {
         change(&mut app, Change::PauseInGame(true));
         send(&mut app, Message::TurnDownloads);
         assert!(fake(&app).is_told_to_stop());
+    }
+
+    #[test]
+    fn what_the_last_run_left_goes_on_after_a_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut one = app(dir.path());
+        for product in ["w3", "hsb", "pro"] {
+            one.downloads.add(crate::downloads::tests::saved(product, Kind::Install));
+        }
+        send(&mut one, Message::PauseDownload("hsb"));
+        one.downloads.rest();
+        let left = one.downloads.saved();
+        let play = |app: &mut App| {
+            let launch = |event| Message::Launch { product: "fenris".to_owned(), event };
+            send(app, launch(LaunchEvent::Started));
+            send(app, launch(LaunchEvent::Exited(Ok(0))));
+        };
+        let stages = |app: &App| -> Vec<Stage> {
+            app.downloads.entries().iter().map(Entry::stage).collect()
+        };
+
+        one.downloads = Downloads::restore(&left);
+        change(&mut one, Change::PauseInGame(false));
+        play(&mut one);
+        assert_eq!(stages(&one), [Stage::Paused, Stage::Paused, Stage::Paused]);
+        change(&mut one, Change::PauseInGame(true));
+        // Another game still runs.
+        one.launching.insert("wow".to_owned(), Launching::Running);
+        play(&mut one);
+        assert_eq!(stages(&one), [Stage::Paused, Stage::Paused, Stage::Paused]);
+        one.launching.clear();
+        play(&mut one);
+        // Not the one that the user paused.
+        assert_eq!(stages(&one), [Stage::Preparing, Stage::Paused, Stage::Queued]);
     }
 
     #[test]

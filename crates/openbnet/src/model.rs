@@ -196,6 +196,14 @@ const MULTI_ACCOUNT_PROGRAM: &str = "WoW";
 /// accounts, like the games in `openbnet_core::classic`, and takes no login.
 pub const WARCRAFT_II: &str = "w2bn";
 
+/// Whether `product` cannot be signed in with a Battle.net account. Diablo,
+/// as old as these, can.
+pub fn takes_no_login(product: &str) -> bool {
+    // Hellfire and Warcraft: Orcs & Humans are not played on Battle.net.
+    let is_old = matches!(product, WARCRAFT_II | "drtl2" | "war1");
+    is_old || openbnet_core::classic::find(product).is_some()
+}
+
 /// Where `product` can be played, for games that let one choose: as in the
 /// official client, only Diablo II: Resurrected and its test realm.
 pub fn regions(product: &str) -> &'static [Region] {
@@ -489,7 +497,7 @@ pub fn plan_launch(
         .game()
         .ok_or_else(|| PlanError::NoGameBinary(product.to_owned()))?;
     Ok(Launch {
-        exe: install.root.join(config.path_in_install(game)),
+        exe: config.program_in(&install.root, game),
         args: game.launch_arguments.clone(),
         proton: proton.to_owned(),
         game_id: openbnet_runner::game_id(product),
