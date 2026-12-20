@@ -123,7 +123,6 @@ impl Handoff {
 pub fn unbound_license(product: &str, region: &str) -> Option<License> {
     let (program, region) = match product {
         "gryphon" => ("GRY", "GLOBAL"),
-        "drtl" => ("D1", "GLOBAL"),
         "w1r" => ("W1R", "GLOBAL"),
         "w2r" => ("W2R", "GLOBAL"),
         "rtro" => ("RTRO", region),
@@ -268,6 +267,11 @@ pub fn start(
 }
 
 impl Game {
+    /// The folder whose programs are the game's.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// Waits until the game ends and returns its exit status, and whose login
     /// was not accepted, if so.
     pub fn wait(self) -> (Result<i32, String>, Option<Handoff>) {

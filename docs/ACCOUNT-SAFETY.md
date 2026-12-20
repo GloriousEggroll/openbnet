@@ -1,5 +1,18 @@
 # Is my Battle.net account safe with OpenBattlenet?
 
+## TLDR (Too Long, Didn't Read) important bits:
+
+The way the official client uses Battle.net services is it sends an official
+client ID and application name with its request to the login server along with
+the associated account. The login server then grants a game launch token which
+is used to launch the game. The social services work the same way to grant
+access to social features. **The risk involved** is that our requests don't
+include the official client's ID or version, so the login server can tell that
+a different application is making the request for the account. Since it can see
+us, it knows we are a 3rd party application. That being said, currently it has
+no problem giving game launch tokens to 3rd party applications, given a valid
+account with a valid game license is being used.
+
 Last updated: December 19, 2026.
 
 This explains, in plain terms, what OpenBattlenet does with your Battle.net
@@ -81,8 +94,8 @@ With the services on, it also keeps a **login token**. That token is what the
 login server accepts, and it is used to sign you in to the games you start.
 
 Both are stored in your desktop's keyring (GNOME Keyring, KDE Wallet and
-others). If you have no keyring, they are in files only your user can read.
-Signing out deletes them. More detail is in [PRIVACY.md](PRIVACY.md).
+others). A keyring is required: without one, OpenBattlenet does not sign you
+in, and never keeps these in a file. Signing out deletes them. More detail is in [PRIVACY.md](PRIVACY.md).
 
 ## How games are started, and what auto-login adds
 
@@ -383,3 +396,58 @@ safest choice is always Blizzard's official client. OpenBattlenet is openly
 developed: its code, and documents like [SOURCES.md](SOURCES.md) and
 [OFFICIAL-TOKEN-ONLY.md](OFFICIAL-TOKEN-ONLY.md), are there for you — or anyone
 you trust — to read and judge for yourself.
+
+## Tested games
+
+How each game signs in with OpenBattlenet, as tested. A game's page shows the
+same above Play.
+
+**Auto-login: Required** (no offline mode allowed):
+
+- Call of Duty: Modern Warfare 2 Campaign Remastered
+- Call of Duty: Black Ops 4
+- Call of Duty: Black Ops Cold War
+- Crash Bandicoot N. Sane Trilogy
+- Blizzard Arcade Collection
+- Warcraft II: Remastered
+- Warcraft: Remastered
+- Warcraft Rumble
+- Diablo IV
+- Diablo II: Resurrected
+- Diablo Immortal
+- Hearthstone
+
+**Auto-login: Optional** (Battle.net's modern in-game login for multiplayer):
+
+- World of Warcraft
+- WoW: Forever
+- World of Warcraft Classic (all versions)
+- Warcraft III: Reforged
+- StarCraft II
+- StarCraft
+- Overwatch
+- Heroes of the Storm
+- Diablo III
+
+**Auto-login: Not used** (classic Battle.net's in-game login for
+multiplayer):
+
+- Diablo II
+- Diablo II: Lord of Destruction
+- Diablo
+- Warcraft II: Battle.net Edition
+
+**Auto-login: Not used** (single player):
+
+- Warcraft: Orcs & Humans
+- Diablo: Hellfire
+
+**Not compatible: Ricochet Anti-Cheat.** These cannot be installed:
+Ricochet, Activision's anti-cheat, does not run on Linux.
+
+- Call of Duty
+- Call of Duty: Black Ops 6
+- Call of Duty: Vanguard
+- Call of Duty: Modern Warfare
+- Call of Duty: Modern Warfare II
+- Call of Duty: Modern Warfare III

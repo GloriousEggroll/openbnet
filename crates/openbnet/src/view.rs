@@ -163,6 +163,7 @@ fn press_message(press: Press, product: &'static str) -> Message {
         Press::Update => Message::Update(product),
         Press::Install => Message::Install(product),
         Press::Continue => Message::ResumeDownload(product),
+        Press::Stop => Message::Stop(product),
     }
 }
 
@@ -424,7 +425,7 @@ fn add_favorite(app: &App) -> Element<'_, Message> {
         .iter()
         .filter(|entry| !app.is_favorite(entry.title))
         .collect();
-    Sort::Name.apply(&mut others, &app.settings.last_played, |_| false);
+    Sort::Name.apply(&mut others, &app.settings.last_played);
     let height = others.len() as f32 * ENTRY;
     let entry = |mark, name: String, message| {
         button(
@@ -575,6 +576,7 @@ fn hover_card<'a>(card: strip::Card) -> Element<'a, Message> {
     let symbol = match details.button.press {
         Some(Press::Play) => Some(Icon::Play),
         Some(Press::Update | Press::Install | Press::Continue) => Some(Icon::Download),
+        Some(Press::Stop) => Some(Icon::Close),
         None => None,
     };
     let label = row![
@@ -587,7 +589,7 @@ fn hover_card<'a>(card: strip::Card) -> Element<'a, Message> {
         .width(Fill)
         .height(27)
         .padding(0)
-        .style(theme::primary)
+        .style(if details.button.press == Some(Press::Stop) { theme::stop } else { theme::primary })
         .on_press_maybe(details.button.press.map(|press| press_message(press, details.product)));
     container(
         column![
@@ -672,6 +674,15 @@ fn wide_button(label: &str, style: fn(&iced::Theme, button::Status) -> button::S
 }
 
 pub const LOGIN_SIZE: Size = Size::new(400.0, 600.0);
+
+/// What [`openbnet_account::Error::NoKeyring`] says.
+const NO_KEYRING: &str = mark!("OpenBattlenet needs a desktop keyring, such as GNOME Keyring or \
+    KDE Wallet, to keep your sign-in, and none is running.");
+
+/// An error of the sign-in, in the client's language where it has one.
+fn in_language(error: &str) -> &str {
+    if error == NO_KEYRING { crate::tr::text(NO_KEYRING) } else { error }
+}
 
 /// The login window: the check of the saved session at the start, and what
 /// to do when that or signing in did not work.
@@ -817,7 +828,7 @@ fn login_choice(login: &Login) -> Element<'_, Message> {
         .into(),
         Login::Failed { error } => column![
             heading(t!("Could not sign in")),
-            text(t!("Sign-in failed: {error}", error = error))
+            text(t!("Sign-in failed: {error}", error = in_language(error)))
                 .size(14)
                 .color(theme::ERROR),
             body_text(
@@ -872,3 +883,12 @@ fn source_credit<'a>() -> Element<'a, Message> {
 
 #[cfg(test)]
 mod snapshot_tests;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_keyring_error_is_the_account_crates() {
+        assert_eq!(super::NO_KEYRING, openbnet_account::Error::NoKeyring.to_string());
+        assert_eq!(super::in_language("other"), "other");
+    }
+}

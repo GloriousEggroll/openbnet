@@ -6,9 +6,11 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::ptr::{null, null_mut};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
 };
@@ -16,6 +18,11 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY, REG_OPTION_NON_VOLATILE, REG_SZ,
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegSetValueExW,
 };
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JobObjectBasicAccountingInformation, QueryInformationJobObject,
+};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 const LAUNCH_OPTIONS: &str = r"Software\Blizzard Entertainment\Battle.net\Launch Options";
 
@@ -24,6 +31,11 @@ const LAUNCH_OPTIONS: &str = r"Software\Blizzard Entertainment\Battle.net\Launch
 const ENTROPY: [u8; 16] = [
     0xc8, 0x76, 0xf4, 0xae, 0x4c, 0x95, 0x2e, 0xfe, 0xf2, 0xfa, 0x0f, 0x54, 0x19, 0xc0, 0x9c, 0x43,
 ];
+
+/// Where the programs that the game started cannot be followed, the login
+/// stays this long after the first one ends: long enough for a starter such
+/// as Heroes of the Storm's to start the game, and for the game to read it.
+const GRACE: Duration = Duration::from_secs(60);
 
 /// Far more than a request needs.
 const MAX_REQUEST: u64 = 64 * 1024;
@@ -68,13 +80,24 @@ pub fn main() -> ExitCode {
         Err(error) => eprintln!("openbnet-gamelogin: login not stored: {error}"),
     }
 
+    // The game's program may only start the real one, and end at once: what
+    // this starts is followed to the last program of the family.
+    let family = Job::new();
+
     let mut game = Command::new(&request.exe);
     game.args(&request.args).stdin(Stdio::null());
     // Games look for their files relative to their own folder.
     if let Some(dir) = Path::new(&request.exe).parent() {
         game.current_dir(dir);
     }
+    let started = Instant::now();
     let ended = game.status();
+    if ended.is_ok() {
+        match &family {
+            Some(family) => family.wait_for_the_rest(),
+            None => thread::sleep(GRACE.saturating_sub(started.elapsed())),
+        }
+    }
     // The launcher hands the login over anew each time, so none stays here.
     forget(&request);
     match ended {
@@ -144,6 +167,61 @@ fn protect(data: &[u8]) -> io::Result<Vec<u8>> {
         let copy = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         LocalFree(output.pbData.cast());
         Ok(copy)
+    }
+}
+
+/// The programs that this one starts, and those that they start.
+struct Job(HANDLE);
+
+impl Job {
+    /// Puts this program in a new job, which what it starts joins. `None`
+    /// where that cannot be.
+    fn new() -> Option<Job> {
+        // SAFETY: no name and default security are allowed.
+        let job = unsafe { CreateJobObjectW(null(), null()) };
+        if job.is_null() {
+            return None;
+        }
+        let job = Job(job);
+        // SAFETY: both handles are valid; the current process's is a pseudo
+        // handle that needs no closing.
+        let joined = unsafe { AssignProcessToJobObject(job.0, GetCurrentProcess()) };
+        if joined == 0 {
+            eprintln!("openbnet-gamelogin: cannot follow the game's programs");
+            return None;
+        }
+        Some(job)
+    }
+
+    /// How many programs are in it, this one included.
+    fn running(&self) -> Option<u32> {
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of_val(&info) as u32;
+        // SAFETY: the handle is open and `info` is a place of `size` bytes.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.0,
+                JobObjectBasicAccountingInformation,
+                (&raw mut info).cast(),
+                size,
+                null_mut(),
+            )
+        };
+        (ok != 0).then_some(info.ActiveProcesses)
+    }
+
+    /// Returns once only this program is left.
+    fn wait_for_the_rest(&self) {
+        while self.running().is_some_and(|running| running > 1) {
+            thread::sleep(Duration::from_secs(1));
+        }
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from CreateJobObjectW and is closed once.
+        unsafe { CloseHandle(self.0) };
     }
 }
 

@@ -172,8 +172,7 @@ analysed.
 - The user types the password into Blizzard's own page. openbnet neither
   reads nor stores it.
 - What proves the sign-in (the session and the tokens for games) is kept in
-  the desktop's keyring. Without a keyring it is in files only the user can
-  read.
+  the desktop's keyring, which is required: it is never kept in a file.
 - Games that need a purchase still need it: openbnet does not change or skip
   any check of Blizzard's servers or games.
 

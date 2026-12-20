@@ -54,6 +54,8 @@ pub enum Launching {
     /// The game's own installer is open.
     Installing,
     Running,
+    /// The user asked it to end.
+    Stopping,
     /// Its files are being deleted.
     Removing,
 }
@@ -67,6 +69,8 @@ pub enum Press {
     Install,
     /// Goes on with an install that was paused.
     Continue,
+    /// Ends the game that runs.
+    Stop,
 }
 
 /// The big button on the game page, also on the card under a tab.
@@ -83,7 +87,8 @@ pub fn primary(
     launching: Launching,
 ) -> Primary {
     let (label, press) = match (launching, installed) {
-        (Launching::Running, _) => (t!("Playing"), None),
+        (Launching::Running, _) => (t!("Stop"), Some(Press::Stop)),
+        (Launching::Stopping, _) => (t!("Stopping…"), None),
         (Launching::SigningIn(handoff), _) => (handoff.prompt(), None),
         (Launching::Installing, _) => (t!("Installing"), None),
         (Launching::Removing, _) => (t!("Deleting"), None),
@@ -199,9 +204,39 @@ pub const WARCRAFT_II: &str = "w2bn";
 /// Whether `product` cannot be signed in with a Battle.net account. Diablo,
 /// as old as these, can.
 pub fn takes_no_login(product: &str) -> bool {
-    // Hellfire and Warcraft: Orcs & Humans are not played on Battle.net.
-    let is_old = matches!(product, WARCRAFT_II | "drtl2" | "war1");
-    is_old || openbnet_core::classic::find(product).is_some()
+    matches!(auto_login(product), Some(AutoLogin::Classic | AutoLogin::SinglePlayer))
+}
+
+/// How a game is signed in, as tested with each: what the tag above Play
+/// says. `None` for those not tested yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoLogin {
+    /// It has no offline mode, and signs in only through the launch.
+    Required,
+    /// It also has a Battle.net login of its own.
+    Optional,
+    /// It is played on classic Battle.net, with an account of its own.
+    Classic,
+    /// It has no online play.
+    SinglePlayer,
+    /// Its anti-cheat, Ricochet, does not run on Linux: not to be installed.
+    Ricochet,
+}
+
+pub fn auto_login(product: &str) -> Option<AutoLogin> {
+    if openbnet_core::classic::find(product).is_some() {
+        return Some(AutoLogin::Classic);
+    }
+    Some(match product {
+        "lazr" | "viper" | "zeus" | "wlby" | "rtro" | "w2r" | "w1r" | "gryphon" | "fenris"
+        | "osi" | "osit" | "anbs" | "anbs-ptr" | "hsb" => AutoLogin::Required,
+        "w3" | "s1" | "s2" | "pro" | "prott" | "hero" | "d3" | "wowf" => AutoLogin::Optional,
+        _ if product.starts_with("wow") => AutoLogin::Optional,
+        WARCRAFT_II | "drtl" => AutoLogin::Classic,
+        "war1" | "drtl2" => AutoLogin::SinglePlayer,
+        "auks" | "btlr" | "pinta" | "nina" | "fore" | "odin" => AutoLogin::Ricochet,
+        _ => return None,
+    })
 }
 
 /// Where `product` can be played, for games that let one choose: as in the
@@ -505,6 +540,15 @@ pub fn plan_launch(
         log: Some(log_path(data_dir, title)),
         options: Options::default(),
     })
+}
+
+/// The game's own arguments when it is handed a login: those that the
+/// configuration names for that come first, as the official client has them.
+pub fn signed_in_arguments(config: &ProductConfig, own: Vec<String>) -> Vec<String> {
+    let sso = config.sso_arguments.iter().filter(|argument| !own.contains(argument));
+    let mut all: Vec<String> = sso.cloned().collect();
+    all.extend(own);
+    all
 }
 
 /// What is left of `product`'s own launch arguments where it is started as
@@ -853,6 +897,10 @@ impl Flow {
     }
 }
 
+/// A session that worked a moment ago has ended once the site has refused it
+/// this often in a row, a minute or so apart. Once can be a mishap of theirs.
+pub const REFUSALS: u8 = 3;
+
 /// The signed-in account and its library, as the client window shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountState {
@@ -867,6 +915,8 @@ pub struct AccountState {
     /// The site no longer accepts the session. What is known about the
     /// account stays, but nothing asks the site until the user signs in.
     pub needs_sign_in: bool,
+    /// How often in a row the site has refused the session, see [`REFUSALS`].
+    pub refused: u8,
 }
 
 impl AccountState {
@@ -878,6 +928,7 @@ impl AccountState {
             renewing: false,
             in_game_sign_in: false,
             needs_sign_in: false,
+            refused: 0,
         }
     }
 
@@ -926,6 +977,9 @@ impl AccountState {
     pub fn game_sign_in_finished(&mut self, succeeded: bool) {
         self.in_game_sign_in = false;
         self.needs_sign_in &= !succeeded;
+        if succeeded {
+            self.refused = 0;
+        }
     }
 
     /// Whether signing in again would get in nothing's way.
@@ -937,8 +991,10 @@ impl AccountState {
     /// attempt may work.
     pub fn renewal_finished(&mut self, result: &Result<(), AccountError>) {
         let was_renewing = std::mem::take(&mut self.renewing);
-        if was_renewing && *result == Err(AccountError::SignedOut) {
-            self.expired();
+        match result {
+            Err(AccountError::SignedOut) if was_renewing => self.expired(),
+            Ok(()) => self.refused = 0,
+            Err(_) => {}
         }
     }
 
@@ -952,6 +1008,7 @@ impl AccountState {
                     eprintln!("openbnet: could not read all of the library: {part}");
                 }
                 self.library = Some(library);
+                self.refused = 0;
             }
             Err(AccountError::SignedOut) => self.expired(),
             // Renewing the session needed a sign-in that did not happen.
@@ -965,7 +1022,13 @@ impl AccountState {
     }
 
     fn expired(&mut self) {
-        self.needs_sign_in = true;
+        self.refused = self.refused.saturating_add(1);
+        self.needs_sign_in = self.refused >= REFUSALS;
+    }
+
+    /// Whether the site refused the session, but maybe not for good.
+    pub fn in_doubt(&self) -> bool {
+        self.refused > 0 && !self.needs_sign_in
     }
 }
 
@@ -1012,11 +1075,12 @@ mod tests {
             button(Some(&installed), Some(&newer), idle),
             ("Update", Some(Press::Update))
         );
-        // A game that runs says so, whatever else there is to say.
+        // A game that runs can be ended, whatever else there is to say.
         assert_eq!(
             button(Some(&installed), Some(&newer), Launching::Running),
-            ("Playing", None)
+            ("Stop", Some(Press::Stop))
         );
+        assert_eq!(button(Some(&installed), None, Launching::Stopping), ("Stopping…", None));
         assert_eq!(button(Some(&installed), None, Launching::Starting), ("Launching…", None));
         assert_eq!(button(None, Some(&newer), idle), ("Install", Some(Press::Install)));
         assert_eq!(button(Some(&gone), None, idle), ("Install", Some(Press::Install)));
@@ -1356,7 +1420,19 @@ eu|1|1.0|zzz
             registry: Vec::new(),
             required_space: None,
             binaries,
+            sso_arguments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_login_brings_the_argument_that_the_game_wants_for_it() {
+        let mut heroes = config(None, true);
+        heroes.sso_arguments = vec!["-sso=1".to_owned()];
+        let own = vec!["-launch".to_owned()];
+        assert_eq!(signed_in_arguments(&heroes, own.clone()), ["-sso=1", "-launch"]);
+        let twice = vec!["-sso=1".to_owned()];
+        assert_eq!(signed_in_arguments(&heroes, twice), ["-sso=1"]);
+        assert_eq!(signed_in_arguments(&config(None, true), own), ["-launch"]);
     }
 
     #[test]
@@ -1473,6 +1549,15 @@ eu|1|1.0|zzz
         let mut account = signed_in();
         account.begin_refresh();
         account.refresh_finished(Err(AccountError::SignedOut));
+        assert!(account.in_doubt() && account.library.is_some());
+        // It was a mishap: counted from the start the next time.
+        account.begin_renewal();
+        account.renewal_finished(&Ok(()));
+        assert!(!account.in_doubt());
+        for _ in 0..REFUSALS {
+            assert!(!account.needs_sign_in && account.begin_renewal());
+            account.renewal_finished(&Err(AccountError::SignedOut));
+        }
         assert!(account.needs_sign_in && account.library.is_some());
         // Nothing asks the site again, but logging out works.
         assert!(!account.begin_refresh() && !account.begin_renewal());
@@ -1525,7 +1610,7 @@ eu|1|1.0|zzz
         assert!(!account.needs_sign_in);
         account.begin_renewal();
         account.renewal_finished(&gone);
-        assert!(account.needs_sign_in);
+        assert!(account.in_doubt());
     }
 
     fn flow(phase: Phase) -> Flow {
@@ -1855,5 +1940,20 @@ eu|1|1.0|zzz
             battle_tag: None,
         };
         assert_eq!(display_name(&unknown), "Signed in");
+    }
+
+    #[test]
+    fn the_tested_games_are_tagged() {
+        use super::AutoLogin::*;
+        let tags = [
+            ("zeus", Some(Required)), ("hsb", Some(Required)), ("osit", Some(Required)),
+            ("wow_anniversary", Some(Optional)), ("s1", Some(Optional)),
+            ("d2lod", Some(Classic)), ("drtl", Some(Classic)), ("drtl2", Some(SinglePlayer)),
+            ("auks", Some(Ricochet)), ("pinta", Some(Ricochet)), ("lyra", None),
+        ];
+        for (product, tag) in tags {
+            assert_eq!(super::auto_login(product), tag, "{product}");
+        }
+        assert!(super::takes_no_login("war1") && !super::takes_no_login("zeus"));
     }
 }

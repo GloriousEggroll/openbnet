@@ -493,6 +493,7 @@ fn library(extra: &[(&str, Value)], region: Region) -> Vec<Game> {
             {"id": "SGC", "base": {
                 "name": "saga#OLD", "tab_order": 1, "default_product_type": "classic",
                 "handheld_status": ["handheld_optimized"], "misc_flags": ["try_for_free"],
+                "badges": [{"id": "game_pass", "hidden": true}, {"id": "other"}],
                 "shop_url": "nydus://client/shop/family/saga-classic",
             }},
         ],
@@ -517,6 +518,7 @@ fn games_in_the_library() {
     assert!(classic.shop_url.as_ref().unwrap().contains("/shop/family/saga-classic?"));
     assert!(classic.free_to_start && classic.handheld && classic.macos && !classic.mobile);
     assert!(games[1].is_new && !classic.is_new);
+    assert!(classic.game_pass && !games[1].game_pass);
 
     let saga = &games[1];
     assert_eq!(saga.products[0], "sg");

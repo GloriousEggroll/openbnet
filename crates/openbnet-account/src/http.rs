@@ -85,6 +85,51 @@ pub(crate) trait Http {
     }
 }
 
+/// Notes which addresses were asked for and how that ended, for finding out
+/// why a session was refused: no parameters, nothing of what was said, and of
+/// the cookies only how many there were.
+pub(crate) struct Noted<'a> {
+    http: &'a dyn Http,
+    notes: RefCell<Vec<String>>,
+}
+
+impl<'a> Noted<'a> {
+    pub fn new(http: &'a dyn Http) -> Noted<'a> {
+        Noted { http, notes: RefCell::default() }
+    }
+
+    pub fn notes(&self) -> String {
+        self.notes.borrow().join("; ")
+    }
+}
+
+impl Http for Noted<'_> {
+    fn send(
+        &self,
+        url: &str,
+        json: Option<&str>,
+        cookies: &mut Vec<Cookie>,
+        limit: u64,
+    ) -> Result<Reply, Error> {
+        let lasting = |cookies: &[Cookie]| cookies.iter().filter(|c| c.expires.is_some()).count();
+        let before = (cookies.len(), lasting(cookies));
+        let result = self.http.send(url, json, cookies, limit);
+        let answer = match &result {
+            Ok(reply) => format!("HTTP {}", reply.status),
+            Err(_) => "no answer".to_owned(),
+        };
+        let page = url.split(['?', '#']).next().unwrap_or_default();
+        self.notes.borrow_mut().push(format!(
+            "{page}: {answer}, cookies {} ({} lasting) -> {} ({})",
+            before.0,
+            before.1,
+            cookies.len(),
+            lasting(cookies),
+        ));
+        result
+    }
+}
+
 /// The real thing. Starts the web view with the first request and keeps it,
 /// with its cookies, until this is dropped.
 #[derive(Default)]

@@ -22,6 +22,26 @@ const LIST_WIDTH: f32 = 290.0;
 pub(super) const SERVICES: &str = mark!("Turns on friends, chat, groups, notifications, your status and automatic \
     sign-in to games. While this is off, OpenBattlenet never connects to Battle.net's login server, \
     and you sign in to games in-game.");
+/// Below that: where it is explained.
+const SEE_SAFETY: &str = mark!("See {safety} for details.");
+
+/// "See Safety for details", with Safety a link to that page.
+fn see_safety<'a>() -> Element<'a, Message> {
+    let words = crate::tr::text(SEE_SAFETY);
+    let (before, after) = words.split_once("{safety}").unwrap_or((words, ""));
+    let to = Message::ShowSettingsPage(crate::app::SettingsPage::Safety);
+    let span = iced::widget::span::<Message, iced::Font>;
+    iced::widget::rich_text(vec![
+        span(before),
+        span(t!("Safety")).color(theme::ACCENT_HOVER).link(to),
+        span(after),
+    ])
+    .size(12)
+    .color(theme::TEXT_SOFT)
+    .on_link_click(|message| message)
+    .into()
+}
+
 /// And what that may cost.
 pub(super) const SERVICES_RISK: &str = mark!("Blizzard's license agreement does not permit usage of these \
     features outside of the official client, and as such third-party programs are not officially \
@@ -168,6 +188,7 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     let means = column![
         text(crate::tr::text(SERVICES)).size(12).color(theme::TEXT_SOFT),
         text(crate::tr::text(SERVICES_RISK)).size(12).color(theme::WARNING),
+        see_safety(),
     ]
     .spacing(6);
     let services = column![

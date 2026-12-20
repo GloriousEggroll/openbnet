@@ -208,9 +208,11 @@ for the account site, and the tokens described under
 keyring through the Secret Service, which GNOME Keyring, KDE's wallet,
 Tessel's keyring and others provide. If the keyring is locked, openbnet asks
 to unlock it when you do something that needs it, never in the background,
-and never falls back to a file. On a system without any keyring the
-credentials are in `session.json` and `game-tokens.json` under `~/.local/share/openbnet/account/`, readable only
-by you. That directory also holds your BattleTag and account id, and
+and never falls back to a file. A keyring is required: on a system without
+one, signing in fails with a message saying so, and credentials that an older
+openbnet kept in `session.json` or `game-tokens.json` are deleted, not used.
+`~/.local/share/openbnet/account/`, readable only by you, holds your
+BattleTag and account id, and
 `library.json`, the games found on the account at the last refresh.
 
 Logging out deletes all of them; an expired session does not. Logging out does not
@@ -290,8 +292,7 @@ signed in and a new session of the account site get theirs the same way. The sam
 the site has ended it.
 
 The client's token is as good as a password. openbnet keeps it in the
-desktop's keyring or, without one, in a file only you can read:
-`~/.local/share/openbnet/account/game-tokens.json`. Logging out deletes it.
+desktop's keyring, never in a file. Logging out deletes it.
 A game's token is passed to `openbnet-gamelogin.exe` in a file only you can
 read, which that program deletes. It puts the token, encrypted, into the
 Windows registry of the game's prefix, where the game looks for it, starts the game,
@@ -301,7 +302,8 @@ Where the login server (`us.actual.battle.net`, port 1119) cannot be reached,
 openbnet signs in to the account site alone, and Play asks for a sign-in
 later. With Battle.net's services off it is not asked at all, and the game
 shows its own login screen. `~/.local/share/openbnet/logs/sign-in.log` has the steps of the last
-sign-in, without anything secret.
+sign-in, without anything secret. `session.log` next to it has a line for each time
+the site refused the session: what was asked and the HTTP status.
 
 "Play without signing in", in the menu beside Play, leaves it to the game's
 own login screen. What exactly signing in adds to a game's start, with the

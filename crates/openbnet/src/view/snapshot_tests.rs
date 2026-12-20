@@ -2114,13 +2114,14 @@ fn warcraft_ii_says_how_to_play_online() {
     app.installs.insert("w2bn".to_owned(), present("2.0.2"));
     let _ = app.update(Message::SelectTitle("bnet-w2"));
     render(&app, "warcraft-2-note");
-    let words = "Battle.net Auto-login not supported.";
+    let words = "Auto-login: Not used";
     let _ = messages(&app, |ui| drop(ui.find(words).expect(words)));
     // Nothing more to say of those without accounts.
     let _ = app.update(Message::SelectTitle("bnet-w1"));
     render(&app, "warcraft-1-note");
     let _ = messages(&app, |ui| {
-        assert!(ui.find("Battle.net Auto-login not supported.").is_ok());
+        assert!(ui.find("Auto-login: Not used").is_ok());
+        assert!(ui.find("A single-player game: there is nothing to sign in to.").is_ok());
     });
 }
 
@@ -3193,7 +3194,7 @@ fn services_snapshots() {
     assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
     render(&app, "services-off");
     let says = |app: &App, words| drop(messages(app, |ui| drop(ui.find(words).expect(words))));
-    says(&app, "Battle.net Auto-login requires Battle.net services to be enabled.");
+    says(&app, "Auto-login: Optional");
     let open = messages(&app, |ui| press(ui, t!("Open Settings")));
     assert!(matches!(&open[..], [Message::OpenAppSettings]), "{open:?}");
     let chats = messages(&app, |ui| press(ui, t!("Chats and Groups")));
@@ -3218,7 +3219,7 @@ fn services_snapshots() {
     // On, but the login server has no login of the account yet.
     let _ = app.update(Message::CloseSettings);
     render(&app, "auto-login");
-    says(&app, "Battle.net Auto-login supported.");
+    says(&app, "OpenBattlenet signs you in when you press Play. You can also log in in-game.");
     let _ = app.update(Message::Social(crate::link::Update::SignedOut));
     render(&app, "services-sign-in-again");
     let again = messages(&app, |ui| press(ui, "Sign in again"));
@@ -3986,7 +3987,13 @@ fn safety_page() {
     app.settings_open = true;
     app.settings_page = app::SettingsPage::Safety;
     render(&app, "settings-safety");
-    let online = messages(&app, |ui| press(ui, t!("Open in browser")));
+    // Below the short version.
+    let online = messages(&app, |ui| {
+        ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+        let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -320.0 };
+        ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+        press(ui, t!("Open in browser"));
+    });
     assert!(matches!(online[..], [Message::Setup(crate::setup::Event::Safety)]), "{online:?}");
     for (name, down) in [("guide", 320.0), ("starting", 1500.0), ("table", 2000.0), ("end", 90000.0)] {
         write_after(client(&app), &format!("settings-safety-{name}"), NORMAL, |ui| {

@@ -11,7 +11,7 @@ use openbnet_core::classic::{CdKey, Classic};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use openbnet_weblogin::{Browser, OpenOptions};
@@ -339,8 +339,11 @@ pub enum Error {
     #[error("the desktop's keyring failed: {0}")]
     Keyring(String),
 
-    /// Never returned: credentials are in files on such systems.
-    #[error("this system has no keyring")]
+    /// Credentials are kept nowhere else, so nobody can sign in.
+    #[error(
+        "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep \
+         your sign-in, and none is running."
+    )]
     NoKeyring,
 
     #[error(transparent)]
@@ -595,13 +598,10 @@ impl Account {
     /// are added when they can be and listed in [`Library::skipped`] when
     /// not. See [`DUMP_ENV`] for the diagnostic dump.
     pub fn refresh_library(&self) -> Result<Library, Error> {
-        refresh_library(
-            &self.store(),
-            &Web::default(),
-            self.server(),
-            dump_dir().as_deref(),
-            unix_seconds(),
-        )
+        self.noting("library", |http| {
+            let dump = dump_dir();
+            refresh_library(&self.store(), http, self.server(), dump.as_deref(), unix_seconds())
+        })
     }
 
     /// An address that opens `page`, a page of Battle.net, in the user's
@@ -647,7 +647,7 @@ impl Account {
     /// other error says nothing about the session. Never asks to unlock the
     /// keyring: [`Error::KeyringLocked`] is the answer then.
     pub fn keep_alive(&self) -> Result<(), Error> {
-        keep_alive(&self.store().quiet(), &Web::default(), self.server())
+        self.noting("renewal", |http| keep_alive(&self.store().quiet(), http, self.server()))
     }
 
     /// Like [`Account::keep_alive`], for when openbnet starts: whether the
@@ -664,7 +664,7 @@ impl Account {
             client::forget_login(&store)?;
             return Err(Error::NotSignedIn);
         }
-        keep_alive(&store, &Web::default(), self.server())
+        self.noting("start", |http| keep_alive(&store, http, self.server()))
     }
 
     /// The stored session's cookies, for showing Battle.net's own pages (the
@@ -678,15 +678,14 @@ impl Account {
 
     /// How the shop shows the products with these card IDs, and those with
     /// these names in the addresses of their pages, to this account; ones it
-    /// has nothing to say about are missing. Changes nothing that is
-    /// stored, and never asks to unlock the keyring.
+    /// has nothing to say about are missing. Saves cookies of the session
+    /// that the sites renewed. Never asks to unlock the keyring.
     pub fn shop_cards(
         &self,
         ids: &[String],
         products: &[String],
     ) -> Result<HashMap<String, ShopCard>, Error> {
-        let session = self.store().quiet().session()?.ok_or(Error::NotSignedIn)?;
-        shop::cards(&Web::default(), &session.cookies, ids, products)
+        shop_cards(&self.store().quiet(), &Web::default(), ids, products)
     }
 
     /// The CD key that the account has for `classic`, if any. Not for
@@ -819,6 +818,26 @@ impl Account {
         self.store().clear()
     }
 
+    /// Runs `work`, and adds a line to `logs/session.log` if the session was
+    /// refused: what was asked and how that ended, without anything secret.
+    fn noting<T>(
+        &self,
+        what: &str,
+        work: impl FnOnce(&dyn Http) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let web = Web::default();
+        let http = http::Noted::new(&web);
+        let result = work(&http);
+        if let Err(error @ (Error::SessionExpired | Error::NotSignedIn)) = &result {
+            let line = format!("{} {what}: {error} [{}]", unix_seconds(), http.notes());
+            eprintln!("openbnet: {line}");
+            if let Some(data_dir) = self.dir.parent() {
+                add_line(&data_dir.join("logs"), &line);
+            }
+        }
+        result
+    }
+
     fn store(&self) -> Store {
         if self.keyring {
             Store::with_vault(self.dir.clone(), keyring::Keyring::new(&self.dir))
@@ -826,6 +845,18 @@ impl Account {
             Store::files(self.dir.clone())
         }
     }
+}
+
+/// Adds `line` to the notes about refused sessions, of which the last ones
+/// are kept.
+fn add_line(logs: &Path, line: &str) {
+    const KEPT: usize = 200;
+    const NAME: &str = "session.log";
+    let old = std::fs::read_to_string(logs.join(NAME)).unwrap_or_default();
+    let mut lines: Vec<&str> = old.lines().chain([line]).collect();
+    lines.drain(..lines.len().saturating_sub(KEPT));
+    let _ = std::fs::create_dir_all(logs);
+    let _ = store::write_private(logs, NAME, (lines.join("\n") + "\n").as_bytes());
 }
 
 /// Environment variable naming a directory to write every raw response
@@ -938,7 +969,16 @@ fn with_session<T>(
     let mut session = before.clone();
     let mut cookies = session.cookies.clone();
     let result = work(&mut cookies);
+    if matches!(result, Err(Error::SessionExpired)) {
+        // The next try starts from what worked before, not from what a site
+        // that refused it left of it.
+        return result.map(|(_, value)| value);
+    }
 
+    let _turn = saving();
+    // The shop may have had cookies renewed meanwhile.
+    let renewed = store.session()?.map(|session| session.cookies).unwrap_or_default();
+    take_renewed(&mut cookies, &before.cookies, &renewed);
     site::update_cookies(&mut session, cookies, http::unix_now());
     if let Ok((state, _)) = &result
         && session.profile.account_id.is_none()
@@ -949,6 +989,59 @@ fn with_session<T>(
         store.save_session(&session)?;
     }
     result.map(|(_, value)| value)
+}
+
+/// One at a time changes the stored cookies.
+fn saving() -> MutexGuard<'static, ()> {
+    static SAVING: Mutex<()> = Mutex::new(());
+    SAVING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Puts the new values of cookies that differ between `before` and `after`
+/// into `cookies`, where those still are as `before`. None come or go.
+fn take_renewed(
+    cookies: &mut [openbnet_weblogin::Cookie],
+    before: &[openbnet_weblogin::Cookie],
+    after: &[openbnet_weblogin::Cookie],
+) {
+    for cookie in cookies.iter_mut().filter(|cookie| before.contains(cookie)) {
+        let same = |other: &&openbnet_weblogin::Cookie| {
+            other.name == cookie.name
+                && other.path == cookie.path
+                && other.domain.eq_ignore_ascii_case(&cookie.domain)
+        };
+        if let Some(new) = after.iter().find(same) {
+            cookie.clone_from(new);
+        }
+    }
+}
+
+/// [`shop::cards`] with the stored session. Signing in to the shop can renew
+/// the long-lived sign-in cookie, and the old one may be worth nothing then.
+fn shop_cards(
+    store: &Store,
+    http: &dyn Http,
+    ids: &[String],
+    products: &[String],
+) -> Result<HashMap<String, ShopCard>, Error> {
+    let before = store.session()?.ok_or(Error::NotSignedIn)?.cookies;
+    let mut after = before.clone();
+    let result = shop::cards(http, &mut after, ids, products);
+    if matches!(result, Err(Error::SessionExpired)) {
+        return result;
+    }
+    let _turn = saving();
+    // Signed out meanwhile: there is nothing to add to.
+    if let Ok(Some(mut session)) = store.session() {
+        let stored = session.cookies.clone();
+        take_renewed(&mut session.cookies, &before, &after);
+        if session.cookies != stored
+            && let Err(error) = store.save_session(&session)
+        {
+            eprintln!("openbnet: could not save the renewed session: {error}");
+        }
+    }
+    result
 }
 
 fn keep_alive(store: &Store, http: &dyn Http, server: &dyn LoginServer) -> Result<(), Error> {
@@ -996,7 +1089,16 @@ fn refresh_library(
 ) -> Result<Library, Error> {
     let (found, tag) = with_session(store, |cookies| {
         let state = client::ensure_session(store, http, server, cookies)?;
-        let found = site::library_entries(http, cookies, dump)?;
+        let found = match site::library_entries(http, cookies, dump) {
+            // One list that is refused is not yet a session that is.
+            Err(Error::SessionExpired) if site::check(http, cookies)?.authenticated => {
+                return Err(Error::Http {
+                    url: site::API_URL.to_owned(),
+                    message: "the list of games was refused".to_owned(),
+                });
+            }
+            found => found?,
+        };
         // The BattleTag can have been changed on the account's site.
         Ok((state, (found, site::battle_tag(http, cookies, None))))
     })?;
@@ -1232,6 +1334,54 @@ mod tests {
         offline.fail(site::API_URL);
         assert!(matches!(keep_alive(&store, &offline, &FakeServer::default()), Err(Error::Http { .. })));
         assert!(account.saved_profile().is_some());
+    }
+
+    #[test]
+    fn a_refused_session_stays_as_it_was_and_is_noted() {
+        let (temp, account) = account();
+        let store = account.store();
+        store.save_session(&signed_in_session()).unwrap();
+        let http = FakeHttp { set_cookie: Some(cookie("VISITOR")), ..FakeHttp::default() };
+        http.signed_out();
+        http.reply(LOGIN_URL, 200, "text/html", "<html></html>");
+        let noted = http::Noted::new(&http);
+        let refused = keep_alive(&store, &noted, &FakeServer::default());
+        assert!(matches!(refused, Err(Error::SessionExpired)));
+        assert_eq!(store.session().unwrap(), Some(signed_in_session()));
+        let notes = noted.notes();
+        assert!(notes.contains("/account-settings: HTTP 200, cookies 2 (0 lasting)"), "{notes}");
+        assert!(!notes.contains("secret") && !notes.contains("VISITOR"), "{notes}");
+
+        let empty = account.noting("renewal", |_| Err::<(), _>(Error::NotSignedIn));
+        assert!(empty.is_err());
+        let log = std::fs::read_to_string(temp.path().join("logs/session.log")).unwrap();
+        assert!(log.lines().count() == 1 && log.contains(" renewal: "), "{log}");
+    }
+
+    #[test]
+    fn one_refused_list_does_not_end_the_session() {
+        let (_temp, account) = account();
+        let store = account.store();
+        store.save_session(&signed_in_session()).unwrap();
+        let http = FakeHttp::default();
+        http.signed_in();
+        http.reply(GAMES, 403, "text/html", "<html></html>");
+        let result = refresh_library(&store, &http, &FakeServer::default(), None, 1);
+        assert!(matches!(result, Err(Error::Http { .. })));
+    }
+
+    #[test]
+    fn cookies_renewed_by_two_at_once_are_all_kept() {
+        let with = |name: &str, value: &str| openbnet_weblogin::Cookie {
+            value: value.to_owned(),
+            ..cookie(name)
+        };
+        let before = [with("a", "1"), with("b", "1"), with("c", "1")];
+        // `c` is gone here, and the shop has one of its own.
+        let after = [with("a", "2"), with("b", "2"), with("shop", "1")];
+        let mut ours = vec![with("a", "1"), with("b", "3"), with("c", "1"), with("d", "1")];
+        take_renewed(&mut ours, &before, &after);
+        assert_eq!(ours, [with("a", "2"), with("b", "3"), with("c", "1"), with("d", "1")]);
     }
 
     #[test]

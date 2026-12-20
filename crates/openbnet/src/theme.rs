@@ -702,6 +702,14 @@ pub fn cover_star(tagged: bool) -> impl Fn(&Theme, button::Status) -> button::St
     }
 }
 
+/// Behind a mark on a cover that is not a button, as the star's.
+pub fn cover_mark(_: &Theme) -> container::Style {
+    container::Style {
+        border: border::rounded(3),
+        ..fill(Shade::rgb(0x11, 0x12, 0x18).get())
+    }
+}
+
 /// Official: `.game-search-input`, `--blz-white-opacity-06`.
 pub fn search_box(_: &Theme) -> container::Style {
     container::Style {
@@ -1016,6 +1024,37 @@ pub fn primary(theme: &Theme, status: button::Status) -> button::Style {
     primary_part(Radius::new(2.0))(theme, status)
 }
 
+/// The Play button while its game runs, when it ends the game: red, as
+/// Steam's turns another colour.
+pub const STOP: Shade = Shade::rgb(0xc8, 0x2a, 0x2a);
+const STOP_HOVER: Shade = Shade::rgb(0xde, 0x3b, 0x3b);
+const STOP_PRESSED: Shade = Shade::rgb(0x8a, 0x1c, 0x1c);
+
+/// The Play button of a game card while its game runs.
+pub fn stop(theme: &Theme, status: button::Status) -> button::Style {
+    stop_part(Radius::new(2.0))(theme, status)
+}
+
+/// A piece of the Play button while it ends the game.
+pub fn stop_part(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let background = match status {
+            button::Status::Active | button::Status::Disabled => STOP.get(),
+            button::Status::Hovered => STOP_HOVER.get(),
+            button::Status::Pressed => STOP_PRESSED.get(),
+        };
+        flat(Some(background), Color::WHITE, radius)
+    }
+}
+
+/// A piece of the big button: blue, or red while it stops the game.
+pub fn big_button(
+    radius: Radius,
+    stops: bool,
+) -> Box<dyn Fn(&Theme, button::Status) -> button::Style> {
+    if stops { Box::new(stop_part(radius)) } else { Box::new(primary_part(radius)) }
+}
+
 /// A piece of the Play button, with its own corners.
 pub fn primary_part(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
@@ -1057,8 +1096,12 @@ pub fn secondary(_: &Theme, status: button::Status) -> button::Style {
 pub fn options_part(
     radius: Radius,
     enabled: bool,
+    stops: bool,
 ) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
+        if stops {
+            return stop_part(radius)(theme, status);
+        }
         if enabled || status != button::Status::Active {
             return primary_part(radius)(theme, status);
         }
@@ -1067,8 +1110,8 @@ pub fn options_part(
 }
 
 /// Between the parts of the Play button.
-pub fn part_line(_: &Theme) -> container::Style {
-    fill(mix(ACCENT, Color::WHITE, 0.4))
+pub fn part_line(stops: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_| fill(mix(if stops { STOP } else { ACCENT }, Color::WHITE, 0.4))
 }
 
 /// Text-only button (Retry, Dismiss). Official: `.u-link-blue-basic`,

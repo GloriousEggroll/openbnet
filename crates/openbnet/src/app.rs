@@ -601,6 +601,8 @@ struct GameSignIn {
 
 #[derive(Debug, Clone)]
 pub enum LaunchEvent {
+    /// The folder whose programs are the game's, for stopping it.
+    Folder(PathBuf),
     Started,
     /// Nothing was started, so there is no log to point at.
     Failed(String),
@@ -736,6 +738,10 @@ pub enum Message {
     ShowCollection(Collection),
     Search(String),
     SelectSort(Sort),
+    /// Lists only the games not owned, or all again.
+    OnlyNotOwned(bool),
+    /// Lists only the games included with Xbox Game Pass, or all again.
+    OnlyGamePass(bool),
     /// Makes a title a favorite, or no longer one.
     ToggleFavorite(&'static str),
     /// Puts a favorite before another, or at the end.
@@ -880,6 +886,8 @@ pub enum Message {
     Play(&'static str),
     /// Leaves signing in to the game's own login screen.
     PlayWithoutLogin(&'static str),
+    /// Ends the game that runs.
+    Stop(&'static str),
     /// Whether games can be signed in at all.
     HelperChecked(bool),
     /// What there is for signing a game in that is about to start.
@@ -1304,6 +1312,8 @@ pub struct App {
     pub live: HashMap<(String, Region), Live>,
     pub installs: HashMap<String, Installed>,
     pub launching: HashMap<String, Launching>,
+    /// Where the programs of each game that runs are.
+    game_folders: HashMap<String, PathBuf>,
     /// Oldest first.
     pub toasts: Vec<Toast>,
     /// What is wrong with the games, by address.
@@ -1596,6 +1606,7 @@ impl App {
             live: HashMap::new(),
             installs,
             launching: HashMap::new(),
+            game_folders: HashMap::new(),
             toasts: Vec::new(),
             alerts: HashMap::new(),
             ratings: HashMap::new(),
@@ -2029,9 +2040,20 @@ impl App {
             let found = |entry: &&shelf::Entry| shelf::matches(entry.name(), search);
             self.shelf.entries().iter().filter(found).collect()
         };
-        let is_owned = |entry: &shelf::Entry| self.is_in(Collection::Mine, entry);
-        self.sort().apply(&mut entries, &self.settings.last_played, is_owned);
+        self.sort().apply(&mut entries, &self.settings.last_played);
+        if self.settings.only_not_owned && self.offers_not_owned() {
+            entries.retain(|entry| !self.is_in(Collection::Mine, entry));
+        }
+        if self.settings.only_game_pass {
+            entries.retain(|entry| entry.in_game_pass());
+        }
         entries
+    }
+
+    /// Whether the library can list only the games the player does not
+    /// have: not among their own.
+    pub fn offers_not_owned(&self) -> bool {
+        !self.shows_own_games()
     }
 
     /// Whether the library shows what is the player's, rather than what there
@@ -2322,6 +2344,11 @@ impl App {
             }
             _ => false,
         };
+        // Its anti-cheat does not run on Linux.
+        let new = matches!(button.press, Some(Press::Install | Press::Continue));
+        if new && model::auto_login(product) == Some(model::AutoLogin::Ricochet) {
+            return Primary { label: t!("Not Compatible"), press: None };
+        }
         Primary { press: button.press.filter(|_| !is_blocked), ..button }
     }
 
@@ -3003,6 +3030,14 @@ impl App {
             Message::Search(search) => {
                 self.search = search;
                 self.load_pictures()
+            }
+            Message::OnlyNotOwned(on) => {
+                self.settings.only_not_owned = on;
+                self.save()
+            }
+            Message::OnlyGamePass(on) => {
+                self.settings.only_game_pass = on;
+                self.save()
             }
             Message::SelectSort(sort) => {
                 self.menu = None;
@@ -4362,6 +4397,7 @@ impl App {
                 Task::none()
             }
             Message::PlayWithoutLogin(product) => self.start(product, None),
+            Message::Stop(product) => self.stop_game(product),
             Message::HelperChecked(has_helper) => {
                 self.has_helper = Some(has_helper);
                 Task::none()
@@ -6543,6 +6579,7 @@ impl App {
                 if let Some(account) = &mut self.account {
                     account.refresh_finished(result);
                 }
+                self.renew_if_in_doubt();
                 let play = match self.play_later.take() {
                     Some(product) if self.launching.remove(product).is_some() => {
                         self.play(product)
@@ -6569,6 +6606,7 @@ impl App {
                 if let Some(account) = &mut self.account {
                     account.renewal_finished(&result);
                 }
+                self.renew_if_in_doubt();
                 Task::batch([self.open_game_sign_in(), self.catch_up_library()])
             }
             Message::SignOut => {
@@ -6797,6 +6835,13 @@ impl App {
         };
         self.toasts.push(toast);
         timer
+    }
+
+    /// The next tick asks again whether a session just refused has ended.
+    fn renew_if_in_doubt(&mut self) {
+        if self.account.as_ref().is_some_and(AccountState::in_doubt) {
+            self.last_renewal = None;
+        }
     }
 
     /// Uses the session so it does not lapse, unless something else is using
@@ -9177,20 +9222,31 @@ impl App {
         }
         let (title, variant) = self.shelf.title_for_product(product)?;
         let licenses = model::licenses(self.library(), title, variant);
+        let client = self.settings.region.code().to_ascii_uppercase();
         let license = match self.selected_license(product, &licenses) {
-            Some(license) => Some(license),
+            Some(license) => Some(license.clone()),
             // Other games have one license, which there is no menu for.
             None => self.library().and_then(|library| {
-                let outside = || self.shelf.get(title.id)?.license(library).filter(|_| !variant.test);
-                model::only_license(library, title, variant).or_else(outside)
+                let outside = || {
+                    let shelved = self.shelf.get(title.id)?;
+                    let mut license = shelved.license(library).filter(|_| !variant.test)?.clone();
+                    // The publisher's catalog gives Call of Duty's no region; the
+                    // official client signs them in as its own (`ZEUS:retail
+                    // region=US` in its log), not as a global game.
+                    if license.region.is_empty() {
+                        license.region = client.clone();
+                    }
+                    Some(license)
+                };
+                model::only_license(library, title, variant).cloned().or_else(outside)
             }),
         };
         let mut license = match license {
-            Some(license) => license.clone(),
+            Some(license) => license,
             // Games whose game account is made when first played, such as
             // Warcraft Rumble: the code the official client uses for them.
             None if title.free_to_play || self.library().is_some_and(|l| title.is_owned(|id| l.owns(id))) => {
-                handoff::unbound_license(product, &self.settings.region.code().to_ascii_uppercase())?
+                handoff::unbound_license(product, &client)?
             }
             None => return None,
         };
@@ -9419,7 +9475,7 @@ impl App {
                 let launch = move || backend::launch(&transport, request);
                 let started = tokio::task::spawn_blocking(launch).await;
                 // `send` waits for room: a dropped `Exited` would leave the
-                // button reading "Playing" for good.
+                // button reading "Stop" for good.
                 let game = match started {
                     Ok(Ok(game)) => game,
                     Ok(Err(error)) => {
@@ -9432,6 +9488,7 @@ impl App {
                         return;
                     }
                 };
+                let _ = events.send(LaunchEvent::Folder(game.folder().to_owned())).await;
                 let _ = events.send(LaunchEvent::Started).await;
                 let (exit, refused) = tokio::task::spawn_blocking(move || game.wait())
                     .await
@@ -9449,7 +9506,25 @@ impl App {
         })
     }
 
+    /// Ends the game, by the programs from its folder. The button says so
+    /// until the game is seen to have ended.
+    fn stop_game(&mut self, product: &'static str) -> Task<Message> {
+        let running = self.launching.get(product) == Some(&Launching::Running);
+        let Some(folder) = self.game_folders.get(product).filter(|_| running).cloned() else {
+            return Task::none();
+        };
+        self.launching.insert(product.to_owned(), Launching::Stopping);
+        Task::perform(
+            backend::detached(move || Ok(openbnet_runner::running::stop(&folder))),
+            |_| Message::Spin,
+        )
+    }
+
     fn launch_event(&mut self, product: String, event: LaunchEvent) -> Task<Message> {
+        if let LaunchEvent::Folder(folder) = event {
+            self.game_folders.insert(product, folder);
+            return Task::none();
+        }
         let title = self.shelf.title_for_product(&product).map(|(title, _)| title);
         if let LaunchEvent::Refused(handoff) = event {
             let text = t!("{name} did not accept its login", name = handoff.name());
@@ -9469,14 +9544,20 @@ impl App {
         // However it ended, the button is ready again.
         match event {
             LaunchEvent::Started => self.launching.insert(product.clone(), Launching::Running),
-            _ => self.launching.remove(&product),
+            _ => {
+                self.game_folders.remove(&product);
+                self.launching.remove(&product)
+            }
         };
         let loads = if has_ended { self.load_after_game() } else { Task::none() };
         let name = self.shelf.product_name(&product);
         let log = title.map(|title| model::log_path(&self.paths.data_dir, title));
         let notice = |tone, text| Notice::about(&product, name.clone(), tone, text);
         let told = self.notify(match event {
-            LaunchEvent::Started | LaunchEvent::Refused(_) | LaunchEvent::Exited(Ok(0)) => {
+            LaunchEvent::Folder(_)
+            | LaunchEvent::Started
+            | LaunchEvent::Refused(_)
+            | LaunchEvent::Exited(Ok(0)) => {
                 return Task::batch([saved, after, loads]);
             }
             LaunchEvent::Failed(message) => {
@@ -10247,12 +10328,19 @@ mod tests {
         send(&mut app, Message::SelectSort(Sort::Name));
         assert_eq!(ids(&app)[0], "bnet-soon");
         app.installs.insert("fenris".to_owned(), present("1.0"));
-        send(&mut app, Message::SelectSort(Sort::NotOwned));
-        assert_eq!(*ids(&app).last().unwrap(), "diablo4");
-        assert!(app.sorts().contains(&Sort::NotOwned));
+        let named = ids(&app);
+        send(&mut app, Message::OnlyNotOwned(true));
+        assert!(!ids(&app).contains(&"diablo4"), "it is owned");
+        assert!(!ids(&app).is_empty() && app.offers_not_owned());
+        // The filter keeps the order.
+        let left: Vec<_> = named.iter().filter(|id| ids(&app).contains(id)).collect();
+        assert_eq!(left, ids(&app).iter().collect::<Vec<_>>());
+        send(&mut app, Message::OnlyGamePass(true));
+        assert!(ids(&app).is_empty(), "the test catalog has none in Game Pass");
+        send(&mut app, Message::OnlyGamePass(false));
         app.installs.clear();
         send(&mut app, Message::ShowCollection(Collection::Installed));
-        assert!(!app.sorts().contains(&Sort::NotOwned), "it has only those of the player");
+        assert!(!app.offers_not_owned(), "it has only those of the player");
         assert!(app.covers().is_empty());
         // The player's own games keep an order of their own.
         assert_eq!(app.sort(), Sort::LastPlayed);
@@ -10446,7 +10534,7 @@ mod tests {
                 event,
             };
             send(&mut app, launch(LaunchEvent::Started));
-            assert_eq!(app.primary("fenris").label, "Playing");
+            assert_eq!(app.primary("fenris").label, "Stop");
             send(&mut app, launch(end));
             assert_eq!(app.primary("fenris").label, "Play");
         }
@@ -10571,8 +10659,8 @@ mod tests {
         };
         library.entries.extend([entry("warcraft1r"), entry("warcraft2r"), entry("diablo")]);
         assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
-        assert_eq!(app.handoff("drtl").unwrap().1.program, "D1");
-        for old in ["w2bn", "war1", "drtl2", "d2"] {
+        // Diablo is played on classic Battle.net.
+        for old in ["w2bn", "war1", "drtl", "drtl2", "d2"] {
             assert!(app.handoff(old).is_none() && !app.signs_in(old), "{old}");
         }
         // Each has versions of its own, and an update is only for one.
@@ -10600,6 +10688,23 @@ mod tests {
     }
 
     #[test]
+    fn a_game_with_ricochet_cannot_be_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let game = openbnet_content::Game {
+            id: "NINA".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["nina".to_owned()],
+            ..Default::default()
+        };
+        app.shelf.update(&[game], |_| None);
+        let primary = app.primary("nina");
+        assert_eq!((primary.label, primary.press), ("Not Compatible", None));
+        let _ = app.update(Message::Install("nina"));
+        assert!(app.install.is_none());
+    }
+
+    #[test]
     fn a_game_of_the_publishers_catalog_is_signed_in_on_its_license() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
@@ -10616,6 +10721,13 @@ mod tests {
         let (handoff, license) = app.handoff("lazr").unwrap();
         assert_eq!((handoff.program().as_str(), license.region.as_str()), ("LAZR", "US"));
         assert!(app.could_sign_in("lazr") && !app.could_sign_in("lazr-test"));
+
+        // One of no region, as Call of Duty's are, is played in the client's.
+        app.settings.region = Region::Eu;
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.last_mut().unwrap().region.clear();
+        let (_, license) = app.handoff("lazr").unwrap();
+        assert_eq!(license.region, "EU");
     }
 
     /// Presses Play; openbnet has the helper but maybe no token.
@@ -10661,7 +10773,7 @@ mod tests {
         assert_eq!(app.primary("wow").label, "Sign in to World of Warcraft");
         // The refresh uses the session, so the window waits for it.
         assert!(!app.game_sign_in.as_ref().unwrap().open);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.game_sign_in.as_ref().unwrap().open);
         // And nothing else uses the session from now on.
         send(&mut app, Message::SignInAgain);
@@ -10757,7 +10869,7 @@ mod tests {
         press_play(&mut app, no_token());
         assert!(!app.game_sign_in.as_ref().unwrap().open);
         send(&mut app, Message::CancelGameSignIn);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.game_sign_in.is_none());
     }
 
@@ -11017,6 +11129,12 @@ mod tests {
         }
     }
 
+    /// The site refuses the session once more than it may.
+    fn refuse_library(app: &mut App) {
+        app.account.as_mut().unwrap().refused = model::REFUSALS - 1;
+        send(app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+    }
+
     /// As at a start with a saved account, whose library is refreshing.
     fn open_client(app: &mut App) {
         let library = Library {
@@ -11061,10 +11179,14 @@ mod tests {
         assert!(!renewing(&app));
         assert!(app.toasts.is_empty());
 
-        // Again at the next tick, and this time the site refuses it.
-        send(&mut app, Message::Tick);
-        assert!(renewing(&app));
-        send(&mut app, Message::Renewed(Err(AccountError::SignedOut)));
+        // Again at the next ticks, and now the site refuses it. The client
+        // stays until that is certain.
+        for _ in 0..model::REFUSALS {
+            assert!(app.client_window.is_some());
+            send(&mut app, Message::Tick);
+            assert!(renewing(&app));
+            send(&mut app, Message::Renewed(Err(AccountError::SignedOut)));
+        }
         assert!(app.account.as_ref().unwrap().needs_sign_in);
         assert!(app.client_window.is_none());
         assert_eq!(app.flow.phase, model::Phase::SigningIn);
@@ -11083,7 +11205,7 @@ mod tests {
         };
         open_client(&mut app);
         app.page = Page::Web(WebPage::Shop);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.client_window.is_none() && app.login_window.is_none());
         assert_eq!(app.flow.phase, model::Phase::SigningIn);
 
@@ -11094,14 +11216,14 @@ mod tests {
         assert!(app.client_window.is_some() && app.page == Page::Web(WebPage::Shop));
 
         // Another one starts without.
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         send(&mut app, finished(Ok(someone("Other#2"))));
         let account = app.account.as_ref().unwrap();
         assert_eq!(account.profile, someone("Other#2"));
         assert!(account.refreshing && account.library.is_none());
 
         // Not signing in ends openbnet.
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         send(&mut app, finished(Err(AccountError::BrowserClosed)));
         assert!(app.client_window.is_none());
         assert_eq!(app.flow.phase, model::Phase::Exiting);
@@ -11129,12 +11251,33 @@ mod tests {
     }
 
     #[test]
+    fn a_running_game_is_stopped_from_its_button() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let product = || "fenris".to_owned();
+        // Not before it is known where its programs are.
+        app.launching.insert(product(), Launching::Running);
+        send(&mut app, Message::Stop("fenris"));
+        assert_eq!(app.launching.get("fenris"), Some(&Launching::Running));
+        let folder = LaunchEvent::Folder(dir.path().join("nothing-runs-here"));
+        send(&mut app, Message::Launch { product: product(), event: folder });
+        send(&mut app, Message::Stop("fenris"));
+        assert_eq!(app.launching.get("fenris"), Some(&Launching::Stopping));
+        assert_eq!(app.primary("fenris").press, None);
+        // Pressing again does nothing more; the end of the game frees it.
+        send(&mut app, Message::Stop("fenris"));
+        let ended = LaunchEvent::Exited(Ok(0));
+        send(&mut app, Message::Launch { product: product(), event: ended });
+        assert!(app.launching.get("fenris").is_none() && app.game_folders.is_empty());
+    }
+
+    #[test]
     fn a_running_game_keeps_the_client_until_it_ends() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
         open_client(&mut app);
         app.launching.insert("fenris".to_owned(), Launching::Running);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.client_window.is_some());
         let product = "fenris".to_owned();
         let event = LaunchEvent::Exited(Ok(0));

@@ -178,6 +178,8 @@ pub struct Game {
     pub handheld: bool,
     pub mobile: bool,
     pub macos: bool,
+    /// Included with Xbox Game Pass: the catalog gives it that badge.
+    pub game_pass: bool,
     /// Marked as new in the list of games.
     pub is_new: bool,
     /// What those without the game get to see.
