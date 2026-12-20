@@ -416,7 +416,7 @@ pub enum Sort {
     /// The order of the publisher's catalog.
     Featured,
     Name,
-    /// Those that the player does not have first.
+    /// Only those that the player does not have, in the catalog's order.
     NotOwned,
 }
 
@@ -436,10 +436,10 @@ impl Sort {
     }
 
     /// Orders games that come in the order of the catalog, which those never
-    /// played keep.
+    /// played keep; Not Owned leaves out those that `is_owned`.
     pub fn apply(
         self,
-        entries: &mut [&Entry],
+        entries: &mut Vec<&Entry>,
         last_played: &BTreeMap<String, u64>,
         is_owned: impl Fn(&Entry) -> bool,
     ) {
@@ -449,7 +449,7 @@ impl Sort {
             }),
             Sort::Featured => {}
             Sort::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
-            Sort::NotOwned => entries.sort_by_key(|entry| is_owned(entry)),
+            Sort::NotOwned => entries.retain(|entry| !is_owned(entry)),
         }
     }
 }
@@ -672,7 +672,6 @@ mod tests {
         );
         let mut catalog = order(Sort::Featured, &[]);
         catalog.retain(|id| *id != "diablo4");
-        catalog.push("diablo4");
         assert_eq!(order(Sort::NotOwned, &[("diablo4", 5)]), catalog);
     }
 

@@ -10306,8 +10306,8 @@ mod tests {
         assert_eq!(ids(&app)[0], "bnet-soon");
         app.installs.insert("fenris".to_owned(), present("1.0"));
         send(&mut app, Message::SelectSort(Sort::NotOwned));
-        assert_eq!(*ids(&app).last().unwrap(), "diablo4");
-        assert!(app.sorts().contains(&Sort::NotOwned));
+        assert!(!ids(&app).contains(&"diablo4"), "it is owned");
+        assert!(!ids(&app).is_empty() && app.sorts().contains(&Sort::NotOwned));
         app.installs.clear();
         send(&mut app, Message::ShowCollection(Collection::Installed));
         assert!(!app.sorts().contains(&Sort::NotOwned), "it has only those of the player");
