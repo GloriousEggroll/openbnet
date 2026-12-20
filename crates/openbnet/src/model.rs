@@ -277,9 +277,11 @@ pub fn selected_license<'a>(
 }
 
 /// A license as the account menu of `title` lists it. Only the title of the
-/// current game tells expansions apart.
+/// current game tells expansions apart; a free trial is one in all of them.
 pub fn license_label(title: &Title, license: &License) -> String {
-    let label = if title.id == MULTI_ACCOUNT_TITLE {
+    let label = if license.is_trial() {
+        format!("{} - {}", license.label(), t!("Starter Edition"))
+    } else if title.id == MULTI_ACCOUNT_TITLE {
         license.label_with_edition()
     } else {
         license.label()
@@ -1293,6 +1295,10 @@ eu|1|1.0|zzz
         assert_eq!(license_label(title("wow"), &full), "ONE (US) - Night");
         assert_eq!(license_label(title("wow-classic"), &full), "ONE (US)");
         assert_eq!(license_label(title("wow-forever"), &full), "ONE (US)");
+        let trial = License { status: Some("Trial".to_owned()), ..full.clone() };
+        for id in ["wow", "wow-classic", "wow-forever"] {
+            assert_eq!(license_label(title(id), &trial), "ONE (US) - Starter Edition");
+        }
         let unnamed = license("", "", "Good");
         assert_eq!(license_label(title("wow-classic"), &unnamed), "Unnamed account");
 
