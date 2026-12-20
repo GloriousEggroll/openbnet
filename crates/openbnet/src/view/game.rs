@@ -12,12 +12,14 @@ use openbnet_content::{
     Card, CardAction, Code, HomeCard, ImageRef, Link, Page, Starter, StarterAction, Target,
 };
 use openbnet_core::catalog::Title;
+use openbnet_core::ribbit::Region;
 
 use super::home::{game_line, sideways};
 use super::downloads::below_button;
 use super::icons::{Icon, icon};
 use super::{
-    bold, caption, menu, picture, press_message, retry, rounded_picture, semibold, tip,
+    bold, caption, menu, menu_item, menu_of, picture, press_message, retry, rounded_picture,
+    semibold, tip,
 };
 use openbnet_core::classic;
 use crate::app::{self, App, Menu, Message, Page as ShownPage, WebPage};
@@ -40,6 +42,7 @@ const RATING_MARGIN: f32 = 10.0;
 const LOGO: (f32, f32) = (LEFT_WIDTH + 2.0 * MARGIN, 260.0);
 const CONTROL_HEIGHT: f32 = 27.0;
 const PLAY_HEIGHT: f32 = 47.0;
+const REGIONS_WIDTH: f32 = 120.0;
 
 pub fn page(app: &App) -> Element<'_, Message> {
     if look::is_own() {
@@ -504,10 +507,16 @@ fn play(app: &App) -> Element<'_, Message> {
     if !has_options {
         return start;
     }
-    let entries = actions
-        .into_iter()
-        .map(|(label, value)| MenuEntry::Item { label: label.to_owned(), selected: false, value })
-        .collect();
+    let region = app.told_region();
+    let entries = actions.into_iter().map(|(label, value)| {
+        let entry = menu_item(label.to_owned(), false, Some(value));
+        match region {
+            // Over a plain entry, the list of regions closes.
+            Some(_) => mouse_area(entry).on_enter(Message::RegionSubmenu(false)).into(),
+            None => entry,
+        }
+    });
+    let entries = column(entries).push(region.map(|region| regions(app, region)));
     let color = if primary.press.is_some() { theme::ON_ACCENT } else { theme::TEXT };
     let options = button(center(icon(Icon::Gear, 17, color)))
         .width(32)
@@ -517,11 +526,41 @@ fn play(app: &App) -> Element<'_, Message> {
         .on_press(Message::ToggleMenu(Menu::Options));
     let options = tip(options, Some(t!("Options").to_owned()), tooltip::Position::Top);
     let open = app.menu == Some(Menu::Options);
-    let menu = open.then(|| menu(entries));
+    let menu = open.then(|| menu_of(entries));
     let options = popup(options, menu, Width::EndAligned(LEFT_WIDTH), Message::CloseMenu);
     let line = container(Space::new().width(1).height(PLAY_HEIGHT)).style(theme::part_line);
 
     row![start, line, options].into()
+}
+
+/// The entry of the menu next to Play with the regions to choose from, for
+/// the games that have them.
+fn regions(app: &App, chosen: Region) -> Element<'_, Message> {
+    let label = t!("Region: {region}", region = model::region_name(chosen));
+    let entry = button(
+        row![
+            text(label).size(12).wrapping(text::Wrapping::None).width(Fill),
+            icon(Icon::ChevronRight, 9, theme::TEXT_SOFT),
+        ]
+        .height(Fill)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .height(24)
+    // As far in as the other entries, which have room for a mark.
+    .padding(Padding::ZERO.left(8).right(8))
+    .style(theme::menu_item(false))
+    .on_press(Message::RegionSubmenu(true));
+    let entry = mouse_area(entry).on_enter(Message::RegionSubmenu(true));
+    let list = app.region_menu.then(|| {
+        let entries = model::regions(app.product()).iter().map(|region| MenuEntry::Item {
+            label: model::region_name(*region).to_owned(),
+            selected: *region == chosen,
+            value: Message::SelectRegion(*region),
+        });
+        menu(entries.collect())
+    });
+    popup(entry, list, Width::Right(REGIONS_WIDTH), Message::RegionSubmenu(false))
 }
 
 /// Not while a folder dialog is open or the game runs from its folder.
@@ -556,10 +595,23 @@ fn status(app: &App) -> Element<'_, Message> {
         return below_button(app, entry, app.product(), LEFT_WIDTH);
     }
     match app.current_install() {
-        Some(Installed::Present { version, .. }) => text(t!("Version: {version}", version = version))
-            .size(11)
-            .color(theme::TEXT_SOFT)
-            .into(),
+        Some(Installed::Present { version, .. }) => {
+            let words = |words: String| {
+                text(words).size(11).color(theme::TEXT_SOFT).wrapping(text::Wrapping::None)
+            };
+            let version = words(t!("Version: {version}", version = version));
+            match app.told_region().map(model::region_name) {
+                Some(region) => row![
+                    words(t!("Region: {region}", region = region)),
+                    container(Space::new().width(1).height(11)).style(theme::hairline),
+                    version,
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .into(),
+                None => version.into(),
+            }
+        }
         // Empty, but as high as the line about to come.
         Some(Installed::Checking) => text(" ").size(11).into(),
         // Like the official client, which asks only those who have the game.

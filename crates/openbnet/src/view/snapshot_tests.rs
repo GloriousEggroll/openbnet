@@ -2106,6 +2106,43 @@ fn classic_snapshots() {
     assert!(matches!(&view[..], [Message::OpenLog(shown)] if *shown == log), "{view:?}");
 }
 
+/// The regions of Diablo II: Resurrected, in the menu next to Play.
+#[test]
+fn the_region_is_chosen_next_to_play() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    app.account = signed_in();
+    app.settings.client.online_services = true;
+    app.settings.region = Region::Us;
+    let mut license = crate::handoff::tests::license("OSI", "", "GLOBAL");
+    license.title = Some("diablo2r".to_owned());
+    let library = openbnet_account::Library {
+        fetched_at: 1,
+        entries: Vec::new(),
+        skipped: Vec::new(),
+        licenses: vec![license],
+    };
+    app.account.as_mut().unwrap().library = Some(library);
+    app.installs.insert("osi".to_owned(), present("3.4.95032"));
+    let _ = app.update(Message::SelectTitle("diablo2r"));
+    let _ = app.update(Message::ToggleMenu(Menu::Options));
+    if !crate::look::is_own() {
+        // Also in the line below Play, which a look for the words finds first.
+        let entry = Point::new(100.0, 694.0);
+        let entered = messages(&app, |ui| click_at(ui, entry));
+        let opens = |message: &Message| matches!(message, Message::RegionSubmenu(true));
+        assert!(entered.iter().any(opens), "{entered:?}");
+    }
+    let _ = app.update(Message::RegionSubmenu(true));
+    render(&app, "menu-regions");
+    let chosen = messages(&app, |ui| press(ui, "Europe"));
+    let is_chosen = |message: &Message| matches!(message, Message::SelectRegion(Region::Eu));
+    assert!(chosen.iter().any(is_chosen), "{chosen:?}");
+    let _ = app.update(Message::SelectRegion(Region::Eu));
+    assert!(app.menu.is_none());
+    render(&app, "region-chosen");
+}
+
 fn press(ui: &mut Simulator<'_, Message>, label: &str) {
     ui.click(label).expect("a control with this label");
 }

@@ -747,6 +747,10 @@ pub enum Message {
     ToggleBar,
     /// Shows a version of a game on the tab it belongs to.
     SelectVersion(&'static str),
+    /// Where to play the game showing.
+    SelectRegion(Region),
+    /// Opens the list of regions in the menu next to Play, or closes it.
+    RegionSubmenu(bool),
     /// By `License::key`.
     SelectLicense(String),
     /// Opens a dropdown, or closes it when it is open.
@@ -1368,6 +1372,8 @@ pub struct App {
     /// Whether the client window is.
     pub maximized: bool,
     pub menu: Option<Menu>,
+    /// The list of regions in the menu next to Play is open.
+    pub region_menu: bool,
     pub settings_open: bool,
     /// The sections open under Settings › Game Settings, by product.
     pub games_open: std::collections::BTreeSet<&'static str>,
@@ -1631,6 +1637,7 @@ impl App {
             loaded_early: None,
             maximized: false,
             menu: None,
+            region_menu: false,
             settings_open: false,
             games_open: Default::default(),
             game_languages: BTreeMap::new(),
@@ -3016,6 +3023,19 @@ impl App {
                 Task::none()
             }
             Message::SelectVersion(product) => self.show_product(product),
+            Message::RegionSubmenu(open) => {
+                self.region_menu = open;
+                Task::none()
+            }
+            Message::SelectRegion(region) => {
+                self.menu = None;
+                let product = self.product();
+                if !model::regions(product).contains(&region) {
+                    return Task::none();
+                }
+                self.settings.game_regions.insert(product.to_owned(), region);
+                self.save()
+            }
             Message::SelectLicense(key) => {
                 self.menu = None;
                 self.settings.licenses.insert(self.product().to_owned(), key);
@@ -3023,6 +3043,7 @@ impl App {
             }
             Message::ToggleMenu(menu) => {
                 self.menu = (self.menu != Some(menu)).then_some(menu);
+                self.region_menu = false;
                 match self.menu {
                     Some(Menu::WhatsNew) => {
                         Task::batch([self.see_whats_new(), self.load_whats_new()])
@@ -9151,7 +9172,7 @@ impl App {
             // Other games have one license, which there is no menu for.
             None => self.library().and_then(|library| model::only_license(library, title, variant)),
         };
-        let license = match license {
+        let mut license = match license {
             Some(license) => license.clone(),
             // Games whose game account is made when first played, such as
             // Warcraft Rumble: the code the official client uses for them.
@@ -9160,7 +9181,28 @@ impl App {
             }
             None => return None,
         };
+        if let Some(region) = self.game_region(product) {
+            license.region = region.code().to_ascii_uppercase();
+        }
         Some((Handoff::of(&license, title.name)?, license))
+    }
+
+    /// Where `product` is played, if that can be chosen.
+    pub fn game_region(&self, product: &str) -> Option<Region> {
+        let regions = model::regions(product);
+        let chosen = self.settings.game_regions.get(product).copied();
+        chosen
+            .into_iter()
+            .chain([self.settings.region])
+            .find(|region| regions.contains(region))
+            // Taiwan's players are with Asia's.
+            .or_else(|| regions.last().copied())
+    }
+
+    /// The same, if openbnet tells the game: as it signs it in.
+    pub fn told_region(&self) -> Option<Region> {
+        let product = self.product();
+        self.game_region(product).filter(|_| self.is_present(product) && self.signs_in(product))
     }
 
     /// Whether Play will sign `product` in.
@@ -10446,6 +10488,40 @@ mod tests {
         assert_eq!(app.handoff("fenris").unwrap().0, Handoff::DiabloIv);
         assert!(!app.signs_in("fenristest"), "test realms have accounts of their own");
         assert_eq!(app.handoff("wow").unwrap().0, Handoff::WorldOfWarcraft);
+    }
+
+    #[test]
+    fn diablo2_is_played_in_the_region_chosen_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let mut diablo = license("OSI", "", "GLOBAL");
+        diablo.title = Some("diablo2r".to_owned());
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.push(diablo);
+        send(&mut app, Message::SelectTitle("diablo2r"));
+        assert_eq!(app.told_region(), None, "not installed");
+        app.installs.insert("osi".to_owned(), present("1.0"));
+
+        // The account's, until another is chosen.
+        app.settings.region = Region::Tw;
+        assert_eq!(app.told_region(), Some(Region::Kr));
+        app.settings.region = Region::Us;
+        assert_eq!(app.handoff("osi").unwrap().1.region, "US");
+        send(&mut app, Message::SelectRegion(Region::Eu));
+        assert_eq!(app.told_region(), Some(Region::Eu));
+        assert_eq!(app.handoff("osi").unwrap().1.region, "EU");
+        assert_eq!(Settings::load(&app.paths.settings).game_regions["osi"], Region::Eu);
+        // It is nobody else's, not even the test realm's.
+        assert_eq!(app.settings.region, Region::Us);
+        assert_eq!(app.game_region("osit"), Some(Region::Us));
+        assert_eq!((app.game_region("d2"), app.game_region("wow")), (None, None));
+        // Without Battle.net's services, nothing tells the game.
+        app.settings.client.online_services = false;
+        assert_eq!(app.told_region(), None);
+        app.settings.client.online_services = true;
+        send(&mut app, Message::SelectVersion("d2"));
+        send(&mut app, Message::SelectRegion(Region::Kr));
+        assert!(!app.settings.game_regions.contains_key("d2"));
     }
 
     /// Presses Play; openbnet has the helper but maybe no token.

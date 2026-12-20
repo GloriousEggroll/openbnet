@@ -35,7 +35,8 @@ Early. What works today:
   one at a time, with a queue that can be paused and survives a restart. This
   is new and has had little testing.
 - Choosing the Proton version in the settings, under openbnet's icon. The
-  region is the one of the account.
+  region is the one of the account, except that Diablo II: Resurrected and its
+  test realm can be played in another, from the menu next to Play.
 - Signing in with a Battle.net account, in openbnet's own sign-in window.
 - The library of owned games, read from the account: which catalog titles
   the account has, and which are free to play.

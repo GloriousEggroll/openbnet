@@ -33,6 +33,9 @@ pub struct Settings {
     /// code. An entry stays when the library does not have the license (any
     /// more), in case it comes back.
     pub licenses: BTreeMap<String, String>,
+    /// Where to play the games that let one choose (`model::regions`), by
+    /// product code. The others, and those not in here, go by `region`.
+    pub game_regions: BTreeMap<String, Region>,
     /// Installation root by product code.
     pub installs: BTreeMap<String, PathBuf>,
     /// Name of the Proton to run games with (`openbnet_runner::proton`);

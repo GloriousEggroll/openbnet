@@ -118,7 +118,7 @@ impl Handoff {
 /// A license for a game whose game account is made when it is first
 /// played, so that the account has none yet: the code and region the
 /// official client signs it in with, from its own log. `region` is the
-/// client's (`US`), for the one game that goes by it.
+/// client's (`US`), for the games that go by it.
 pub fn unbound_license(product: &str, region: &str) -> Option<License> {
     let (program, region) = match product {
         "gryphon" => ("GRY", "GLOBAL"),
@@ -128,6 +128,8 @@ pub fn unbound_license(product: &str, region: &str) -> Option<License> {
         "w1r" => ("W1R", "GLOBAL"),
         "w2r" => ("W2R", "GLOBAL"),
         "rtro" => ("RTRO", region),
+        // The test realm of Diablo II: Resurrected, for those who have it.
+        "osit" => ("OSI", region),
         _ => return None,
     };
     Some(License {

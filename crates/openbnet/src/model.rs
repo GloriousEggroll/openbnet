@@ -192,6 +192,24 @@ pub fn remembered_variant(title: &Title, remembered: Option<&str>) -> &'static V
 const MULTI_ACCOUNT_TITLE: &str = "wow";
 const MULTI_ACCOUNT_PROGRAM: &str = "WoW";
 
+/// Where `product` can be played, for games that let one choose: as in the
+/// official client, only Diablo II: Resurrected and its test realm.
+pub fn regions(product: &str) -> &'static [Region] {
+    match product {
+        "osi" | "osit" => &[Region::Us, Region::Eu, Region::Kr],
+        _ => &[],
+    }
+}
+
+/// What the menu calls one of [`regions`].
+pub fn region_name(region: Region) -> &'static str {
+    match region {
+        Region::Us => t!("Americas"),
+        Region::Eu => t!("Europe"),
+        Region::Kr | Region::Tw => t!("Asia"),
+    }
+}
+
 /// Catalog region of licenses for test realms.
 const TEST_REGION: &str = "XX";
 

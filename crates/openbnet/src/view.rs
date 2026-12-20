@@ -255,9 +255,13 @@ fn menu<'a>(entries: Vec<MenuEntry<Message>>) -> Element<'a, Message> {
             selected,
             value,
         } => menu_item(label, selected, Some(value)),
-    }))
-    .spacing(2);
-    let list = scrollable(container(entries).padding(7))
+    }));
+    menu_of(entries)
+}
+
+/// A menu with these entries.
+fn menu_of<'a>(entries: iced::widget::Column<'a, Message>) -> Element<'a, Message> {
+    let list = scrollable(container(entries.spacing(2)).padding(7))
         .style(theme::scroll_bar)
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new().width(4).scroller_width(4),
