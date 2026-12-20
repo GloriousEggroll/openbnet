@@ -507,6 +507,15 @@ pub fn plan_launch(
     })
 }
 
+/// The game's own arguments when it is handed a login: those that the
+/// configuration names for that come first, as the official client has them.
+pub fn signed_in_arguments(config: &ProductConfig, own: Vec<String>) -> Vec<String> {
+    let sso = config.sso_arguments.iter().filter(|argument| !own.contains(argument));
+    let mut all: Vec<String> = sso.cloned().collect();
+    all.extend(own);
+    all
+}
+
 /// What is left of `product`'s own launch arguments where it is started as
 /// if by hand. That is nothing, unless its program is a starter for any game,
 /// such as DOSBox: then they name the one to start.
@@ -1375,7 +1384,19 @@ eu|1|1.0|zzz
             registry: Vec::new(),
             required_space: None,
             binaries,
+            sso_arguments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_login_brings_the_argument_that_the_game_wants_for_it() {
+        let mut heroes = config(None, true);
+        heroes.sso_arguments = vec!["-sso=1".to_owned()];
+        let own = vec!["-launch".to_owned()];
+        assert_eq!(signed_in_arguments(&heroes, own.clone()), ["-sso=1", "-launch"]);
+        let twice = vec!["-sso=1".to_owned()];
+        assert_eq!(signed_in_arguments(&heroes, twice), ["-sso=1"]);
+        assert_eq!(signed_in_arguments(&config(None, true), own), ["-launch"]);
     }
 
     #[test]

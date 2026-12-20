@@ -35,6 +35,9 @@ pub struct ProductConfig {
     pub required_space: Option<u64>,
     /// Windows binaries by role (`game`, `editor`, ...).
     pub binaries: BTreeMap<String, Binary>,
+    /// What the game is started with in addition when it is handed a login,
+    /// such as `-sso=1` for Heroes of the Storm.
+    pub sso_arguments: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +170,13 @@ impl ProductConfig {
         let space = &win["form"]["game_dir"]["required_space"];
         let required_space = space.as_u64().or_else(|| space.as_f64().map(|size| size as u64));
 
+        // Some have a setting of the game's own here, not an argument.
+        let sso = all["opaque_product_specific"]["sso_launch_argument"].as_str();
+        let is_argument = |text: &&str| {
+            text.starts_with('-') && text.len() > 1 && !text.contains(char::is_whitespace)
+        };
+        let sso_arguments = sso.filter(is_argument).map(str::to_owned).into_iter().collect();
+
         let mut binaries = BTreeMap::new();
         if let Some(entries) = win["binaries"].as_object() {
             for (role, entry) in entries {
@@ -197,6 +207,7 @@ impl ProductConfig {
             registry,
             required_space,
             binaries,
+            sso_arguments,
         })
     }
 
@@ -529,6 +540,18 @@ mod tests {
         }
         let bytes = config(r#"{ "game": { "relative_path": "../../bin/sh" } }"#, "");
         assert!(matches!(ProductConfig::parse(&bytes), Err(Error::UnsafePath(_))));
+    }
+
+    #[test]
+    fn reads_what_a_login_adds_to_the_arguments() {
+        let sso = |value: &str| {
+            let extra = format!(r#", "opaque_product_specific": {{ "sso_launch_argument": "{value}" }}"#);
+            ProductConfig::parse(&config("{}", &extra)).unwrap().sso_arguments
+        };
+        assert_eq!(sso("-sso=1"), ["-sso=1"]);
+        assert!(sso("OnlineService.SSO=true").is_empty());
+        assert!(sso("-a b").is_empty() && sso("-").is_empty());
+        assert!(ProductConfig::parse(&config("{}", "")).unwrap().sso_arguments.is_empty());
     }
 
     #[test]
