@@ -125,7 +125,12 @@ export RUSTFLAGS="%{?build_rustflags}"
 export CARGO_PROFILE_RELEASE_STRIP=none
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
-cargo test --release --frozen --exclude openbnet-tact
+cargo test --release --frozen --workspace \
+    --exclude openbnet-tact \
+    --exclude openbnet-webview \
+    --exclude openbnet-webpane \
+    --exclude openbnet-gamelogin \
+    --exclude xkbcommon-sys
 cargo test --release --frozen -p openbnet-tact -- --test-threads=1
 xvfb-run -a cargo test --release --frozen -p openbnet-webview
 %if %{with webpane}

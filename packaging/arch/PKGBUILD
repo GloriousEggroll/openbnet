@@ -53,7 +53,12 @@ check() {
   cd "$_srcname"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
-  cargo test --frozen --release --exclude openbnet-tact
+  cargo test --frozen --release --workspace \
+    --exclude openbnet-tact \
+    --exclude openbnet-webview \
+    --exclude openbnet-webpane \
+    --exclude openbnet-gamelogin \
+    --exclude xkbcommon-sys
   cargo test --frozen --release -p openbnet-tact -- --test-threads=1
   if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     cargo test --frozen --release -p openbnet-webview

@@ -45,7 +45,12 @@ lint: clippy doc
 # Unit tests for the default workspace members
 # (`openbnet-tact` spawns child processes while holding flock locks, so run its tests single-threaded)
 test:
-    cargo test --locked --exclude openbnet-tact
+    cargo test --locked --workspace \
+        --exclude openbnet-tact \
+        --exclude openbnet-webview \
+        --exclude openbnet-webpane \
+        --exclude openbnet-gamelogin \
+        --exclude xkbcommon-sys
     cargo test --locked -p openbnet-tact -- --test-threads=1
 
 # Unit tests for the GTK 4 / WebKitGTK 6.0 sign-in window
