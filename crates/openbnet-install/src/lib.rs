@@ -28,7 +28,7 @@ mod record;
 pub mod remove;
 
 pub use disk::free_space;
-pub use job::{pack_sizes, tidy};
+pub use job::{mend, pack_sizes, tidy};
 pub use progress::{Progress, State};
 pub use record::{complete, identifier};
 

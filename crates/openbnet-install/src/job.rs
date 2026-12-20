@@ -266,6 +266,16 @@ fn open_store(dir: &Path, counters: &Counters) -> Result<Store, Error> {
     }
 }
 
+/// Puts right the index files in which openbnet once left too little room, for
+/// the game in `root` before it starts. Returns whether there were any.
+pub fn mend(root: &Path, config: &ProductConfig) -> Result<bool, Error> {
+    let objects = root.join(&config.data_dir).join("data");
+    if config.containerless || !objects.is_dir() {
+        return Ok(false);
+    }
+    Ok(store::mend(&objects)?)
+}
+
 /// Removes what an unfinished job left in the folder of a game that the
 /// official client has finished since.
 pub fn tidy(root: &Path) {

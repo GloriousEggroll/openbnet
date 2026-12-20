@@ -481,6 +481,12 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
     let version = ribbit.version(&request.product)?;
     let cdn = ribbit.cdn(&request.product)?;
     let config = fetch_product_config(transport, &cdn, &version.product_config)?;
+    match openbnet_install::mend(&request.root, &config) {
+        Ok(true) => eprintln!("openbnet: wrote the index files of {} again", request.product),
+        Ok(false) => {}
+        // The game says itself whether it can use them.
+        Err(error) => eprintln!("openbnet: could not look at the index files: {error}"),
+    }
 
     let mut launch = model::plan_launch(
         request.title,
