@@ -504,7 +504,7 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
     )?;
     launch.options = options;
     if request.by_hand {
-        launch.args = model::arguments_by_hand(launch.args);
+        launch.args = model::arguments_by_hand(&request.product, launch.args);
     }
     let umu = Umu::resolve(&request.data_dir)?;
     // In a new prefix, or where the game once ran without them.

@@ -507,10 +507,13 @@ pub fn plan_launch(
     })
 }
 
-/// What is left of a game's own launch arguments where it is started as if
-/// by hand. That is nothing, unless its program is a starter for any game,
+/// What is left of `product`'s own launch arguments where it is started as
+/// if by hand. That is nothing, unless its program is a starter for any game,
 /// such as DOSBox: then they name the one to start.
-pub fn arguments_by_hand(own: Vec<String>) -> Vec<String> {
+pub fn arguments_by_hand(product: &str, own: Vec<String>) -> Vec<String> {
+    if product == "d3" {
+        return vec!["-launch".to_owned()];
+    }
     let names_a_file = own.iter().any(|argument| !argument.starts_with('-'));
     if names_a_file { own } else { Vec::new() }
 }
@@ -1387,12 +1390,15 @@ eu|1|1.0|zzz
 
     #[test]
     fn started_by_hand_only_starters_get_arguments() {
-        let left = |own: &[&str]| arguments_by_hand(own.iter().map(|one| one.to_string()).collect());
+        let left = |own: &[&str]| {
+            arguments_by_hand("w3", own.iter().map(|one| one.to_string()).collect())
+        };
         assert!(left(&["-nostreamline", "-sso", "-launch"]).is_empty());
         assert!(left(&["--dx11", "--start=Python"]).is_empty());
         for own in [&["-noconsole", "-conf", "dosbox.conf"][..], &["Example.exe"]] {
             assert_eq!(left(own), own);
         }
+        assert_eq!(arguments_by_hand("d3", Vec::new()), ["-launch"]);
     }
 
     fn entry(title: Option<&str>, name: &str) -> Owned {

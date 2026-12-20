@@ -114,7 +114,8 @@ down](#your-cd-key-for-the-classic-diablo-ii-games).
 - **With Battle.net's services off, the game gets only your own**, as if you
   had started its program yourself. The exceptions are games whose program is a
   starter for any game: Warcraft: Orcs & Humans, which runs in DOSBox, and some
-  Call of Duty games. Theirs say which game to start, so they stay.
+  Call of Duty games. Theirs say which game to start, so they stay. Diablo III
+  keeps its `-launch`.
 - **With the services on, it also gets Blizzard's.** The same configuration
   lists them, and OpenBattlenet passes them on as they are, also where a game
   is not signed in automatically. Your own come after them.
