@@ -2114,12 +2114,8 @@ fn warcraft_ii_says_how_to_play_online() {
     app.installs.insert("w2bn".to_owned(), present("2.0.2"));
     let _ = app.update(Message::SelectTitle("bnet-w2"));
     render(&app, "warcraft-2-note");
-    for words in [
-        "Battle.net Auto-login not supported.",
-        "To play online, UDP port 6112 must be open in your firewall.",
-    ] {
-        let _ = messages(&app, |ui| drop(ui.find(words).expect(words)));
-    }
+    let words = "Battle.net Auto-login not supported.";
+    let _ = messages(&app, |ui| drop(ui.find(words).expect(words)));
     // Nothing more to say of those without accounts.
     let _ = app.update(Message::SelectTitle("bnet-w1"));
     render(&app, "warcraft-1-note");

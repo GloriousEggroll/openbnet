@@ -260,13 +260,10 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
 fn sign_in_note<'a>(app: &App) -> Option<Element<'a, Message>> {
     let product = app.product();
     let soft = |words| text(words).size(12).color(theme::TEXT_SOFT);
-    let is_warcraft = product == model::WARCRAFT_II;
     let unsupported = || auto_login(false, t!("Battle.net Auto-login not supported."));
-    if is_warcraft || classic::find(product).is_some() {
+    if product == model::WARCRAFT_II || classic::find(product).is_some() {
         let login = t!("Auto-login does not work with classic Battle.net games. Login in-game with a classic Battle.net account, which is separate from your Battle.net account. You can create a new account in-game.");
-        let port = is_warcraft
-            .then(|| soft(t!("To play online, UDP port 6112 must be open in your firewall.")));
-        return Some(column![unsupported(), soft(login), port].spacing(6).into());
+        return Some(column![unsupported(), soft(login)].spacing(6).into());
     }
     if model::takes_no_login(product) {
         return Some(unsupported());
