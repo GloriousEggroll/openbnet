@@ -18,7 +18,8 @@ Early. What works today:
   the official client (or any compatible installer) and it reads the
   installed product and version from `.build.info`.
 - Launching through umu with the executable and arguments the build's own
-  product config specifies. Each version of a game has its own umu id, such as
+  product config specifies. With Battle.net's services off, a game gets only the
+  arguments you entered yourself. Each version of a game has its own umu id, such as
   `umu-fenris`. All are started with `STORE=battlenet`, for which umu keeps
   one Wine prefix, `~/Games/battlenet`. `WINEPREFIX=/some/folder %command%` in
   a game's launch options gives it another one. Diablo II and Lord of

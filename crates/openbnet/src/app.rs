@@ -9381,6 +9381,7 @@ impl App {
             own_proton: self.settings.proton_overrides.get(id).cloned(),
             proton: self.settings.proton.clone(),
             launch_options: self.launch_options(id).to_owned(),
+            by_hand: !self.settings.client.online_services,
             login,
         }
     }
@@ -10522,8 +10523,12 @@ mod tests {
         assert_eq!(app.game_region("osit"), Some(Region::Us));
         assert_eq!((app.game_region("d2"), app.game_region("wow")), (None, None));
         // Without Battle.net's services, nothing tells the game.
+        let (title, _) = app.shelf.title_for_product("osi").unwrap();
+        let by_hand = |app: &App| app.launch_request(title, "osi", PathBuf::new(), None).by_hand;
+        assert!(!by_hand(&app));
         app.settings.client.online_services = false;
         assert_eq!(app.told_region(), None);
+        assert!(by_hand(&app), "nor does it get arguments");
         app.settings.client.online_services = true;
         send(&mut app, Message::SelectVersion("d2"));
         send(&mut app, Message::SelectRegion(Region::Kr));

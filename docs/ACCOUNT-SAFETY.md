@@ -106,18 +106,26 @@ down](#your-cd-key-for-the-classic-diablo-ii-games).
   starts that file from the game's folder. It does not patch, wrap or replace
   it. (For StarCraft II and Heroes of the Storm, Blizzard names its own small
   starter program, which then starts the game.)
-- **The same configuration lists the game's launch arguments.** OpenBattlenet
-  passes them on as they are.
-- **Your own launch options** are added after those, if you entered any in the
-  game's settings.
+- **Your own launch options** are passed on, if you entered any in the game's
+  settings.
+
+### Launch arguments
+
+- **With Battle.net's services off, the game gets only your own**, as if you
+  had started its program yourself. The exceptions are games whose program is a
+  starter for any game: Warcraft: Orcs & Humans, which runs in DOSBox, and some
+  Call of Duty games. Theirs say which game to start, so they stay.
+- **With the services on, it also gets Blizzard's.** The same configuration
+  lists them, and OpenBattlenet passes them on as they are, also where a game
+  is not signed in automatically. Your own come after them.
 
 ### What auto-login adds
 
-| | Without auto-login | With auto-login |
+| | Services off | With auto-login |
 | --- | --- | --- |
 | Started through umu and Proton | Yes | Yes |
 | Program that runs as the game | The game's own | The same one |
-| Blizzard's arguments for the game | Yes | Yes, the same |
+| Blizzard's arguments for the game | No | Yes |
 | Added for World of Warcraft | Nothing | `-launcherlogin -uid <version>` |
 | Added for other games | Nothing | `-uid <version>` |
 | Program that umu starts first | The game | `openbnet-gamelogin.exe`, which starts the game |
@@ -130,11 +138,11 @@ official app adds these arguments too.
 
 Some examples, with Blizzard's configuration as it was on December 19, 2026:
 
-| Game | Without auto-login | With auto-login |
+| Game | Services off | With auto-login |
 | --- | --- | --- |
 | World of Warcraft | `WoW.exe` | `WoW.exe -launcherlogin -uid wow` |
-| Diablo IV | `Diablo IV.exe -nostreamline -sso -launch` | `Diablo IV.exe -nostreamline -sso -launch -uid fenris` |
-| Hearthstone | `Hearthstone.exe -launch` | `Hearthstone.exe -launch -uid hs_beta` |
+| Diablo IV | `Diablo IV.exe` | `Diablo IV.exe -nostreamline -sso -launch -uid fenris` |
+| Hearthstone | `Hearthstone.exe` | `Hearthstone.exe -launch -uid hs_beta` |
 | Overwatch | `Overwatch.exe` | `Overwatch.exe -uid prometheus` |
 
 The token is **never** in the launch arguments, where other programs could see
