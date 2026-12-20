@@ -2329,6 +2329,11 @@ impl App {
             }
             _ => false,
         };
+        // Its anti-cheat does not run on Linux.
+        let new = matches!(button.press, Some(Press::Install | Press::Continue));
+        if new && model::auto_login(product) == Some(model::AutoLogin::Ricochet) {
+            return Primary { label: t!("Not Compatible"), press: None };
+        }
         Primary { press: button.press.filter(|_| !is_blocked), ..button }
     }
 
@@ -10624,8 +10629,8 @@ mod tests {
         };
         library.entries.extend([entry("warcraft1r"), entry("warcraft2r"), entry("diablo")]);
         assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
-        assert_eq!(app.handoff("drtl").unwrap().1.program, "D1");
-        for old in ["w2bn", "war1", "drtl2", "d2"] {
+        // Diablo is played on classic Battle.net.
+        for old in ["w2bn", "war1", "drtl", "drtl2", "d2"] {
             assert!(app.handoff(old).is_none() && !app.signs_in(old), "{old}");
         }
         // Each has versions of its own, and an update is only for one.
@@ -10650,6 +10655,23 @@ mod tests {
         send(&mut app, Message::SelectTitle("bnet-w2"));
         assert_eq!(app.product(), "w2bn");
         assert!(app.collection(Collection::Mine).iter().any(|it| it.title.id == "bnet-w2"));
+    }
+
+    #[test]
+    fn a_game_with_ricochet_cannot_be_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let game = openbnet_content::Game {
+            id: "NINA".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["nina".to_owned()],
+            ..Default::default()
+        };
+        app.shelf.update(&[game], |_| None);
+        let primary = app.primary("nina");
+        assert_eq!((primary.label, primary.press), ("Not Compatible", None));
+        let _ = app.update(Message::Install("nina"));
+        assert!(app.install.is_none());
     }
 
     #[test]

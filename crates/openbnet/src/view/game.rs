@@ -255,43 +255,76 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     panel.into()
 }
 
-/// Whether Play signs the game in, and what to do where it does not. `None`
-/// while openbnet cannot tell.
+/// The game's auto-login tag, and what it means now. `None` for a game
+/// that was not tested, while openbnet cannot tell whether Play signs it in.
 fn sign_in_note<'a>(app: &App) -> Option<Element<'a, Message>> {
+    use model::AutoLogin;
     let product = app.product();
-    let soft = |words| text(words).size(12).color(theme::TEXT_SOFT);
-    let unsupported = || auto_login(false, t!("Battle.net Auto-login not supported."));
-    if product == model::WARCRAFT_II || classic::find(product).is_some() {
-        let login = t!("Auto-login does not work with classic Battle.net games. Login in-game with a classic Battle.net account, which is separate from your Battle.net account. You can create a new account in-game.");
-        return Some(column![unsupported(), soft(login)].spacing(6).into());
-    }
-    if model::takes_no_login(product) {
-        return Some(unsupported());
-    }
-    if !app.could_sign_in(product) {
-        return None;
-    }
-    Some(if !app.settings.client.online_services {
-        auto_login(false, t!("Battle.net Auto-login requires Battle.net services to be enabled."))
+    let kind = model::auto_login(product)
+        .or_else(|| app.could_sign_in(product).then_some(AutoLogin::Optional))?;
+    let tag = match kind {
+        AutoLogin::Required => t!("Auto-login: Required"),
+        AutoLogin::Optional => t!("Auto-login: Optional"),
+        AutoLogin::Classic | AutoLogin::SinglePlayer => t!("Auto-login: Not used"),
+        AutoLogin::Ricochet => t!("Not compatible: Ricochet Anti-Cheat"),
+    };
+    let signs_in = matches!(kind, AutoLogin::Required | AutoLogin::Optional);
+    let (mark, words) = if !signs_in {
+        let words = match kind {
+            AutoLogin::Classic => t!("Auto-login does not work with classic Battle.net games. Login in-game with a classic Battle.net account, which is separate from your Battle.net account. You can create a new account in-game."),
+            AutoLogin::SinglePlayer => t!("A single-player game: there is nothing to sign in to."),
+            _ => t!("This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed."),
+        };
+        (if kind == AutoLogin::Ricochet { Mark::No } else { Mark::NotUsed }, Some(words))
+    } else if !app.could_sign_in(product) {
+        (Mark::No, None)
+    } else if !app.settings.client.online_services {
+        let words = match kind {
+            AutoLogin::Required => t!("This game has no offline mode. Turn on Battle.net services in Settings, so that OpenBattlenet can sign you in."),
+            _ => t!("Log in in-game with your Battle.net account, or turn on Battle.net services in Settings to be signed in when you press Play."),
+        };
+        (Mark::No, Some(words))
     } else if app.signed_in_elsewhere {
-        auto_login(false, t!("OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account."))
+        (Mark::No, Some(t!("OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.")))
     } else {
-        auto_login(true, t!("Battle.net Auto-login supported."))
-    })
+        let words = match kind {
+            AutoLogin::Required => t!("OpenBattlenet signs you in when you press Play. This game has no offline mode."),
+            _ => t!("OpenBattlenet signs you in when you press Play. You can also log in in-game."),
+        };
+        (Mark::Yes, Some(words))
+    };
+    let soft = |words| text(words).size(12).color(theme::TEXT_SOFT);
+    let mut note = column![auto_login(mark, tag)].spacing(6);
+    if let Some(words) = words {
+        note = note.push(soft(words));
+    }
+    Some(note.into())
 }
 
-/// A small box, ticked or crossed out, and what it says. Not to be pressed.
-fn auto_login<'a>(works: bool, words: &'static str) -> Element<'a, Message> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    Yes,
+    No,
+    NotUsed,
+}
+
+/// A small box, ticked, crossed out or struck through, and the tag. Not to
+/// be pressed.
+fn auto_login<'a>(mark: Mark, words: &'static str) -> Element<'a, Message> {
     const SIZE: f32 = 15.0;
-    let (mark, color) = match works {
-        true => (Icon::Check, theme::ONLINE),
-        false => (Icon::Close, theme::TEXT_SOFT),
+    let (inside, color): (Element<'a, Message>, _) = match mark {
+        Mark::Yes => (icon(Icon::Check, 11, theme::ONLINE), theme::ONLINE),
+        Mark::No => (icon(Icon::Close, 11, theme::ERROR), theme::ERROR),
+        Mark::NotUsed => {
+            (text("/").size(12).font(semibold()).color(theme::TEXT).into(), theme::TEXT)
+        }
     };
-    let mark = center(icon(mark, 11, color)).width(SIZE).height(SIZE).style(move |_| {
+    let mark = center(inside).width(SIZE).height(SIZE).style(move |_| {
         let border = iced::Border { color: color.into(), width: 1.0, radius: Radius::new(3) };
         container::Style { border, ..Default::default() }
     });
-    row![mark, text(words).size(12).color(theme::TEXT_SOFT).width(Fill)].spacing(7).into()
+    let words = text(words).size(12).font(semibold()).color(theme::TEXT).width(Fill);
+    row![mark, words].spacing(7).align_y(iced::Alignment::Center).into()
 }
 
 /// The account's games to choose from, where it has the game more than once.

@@ -396,3 +396,58 @@ safest choice is always Blizzard's official client. OpenBattlenet is openly
 developed: its code, and documents like [SOURCES.md](SOURCES.md) and
 [OFFICIAL-TOKEN-ONLY.md](OFFICIAL-TOKEN-ONLY.md), are there for you — or anyone
 you trust — to read and judge for yourself.
+
+## Tested games
+
+How each game signs in with OpenBattlenet, as tested. A game's page shows the
+same above Play.
+
+**Auto-login: Required** (no offline mode allowed):
+
+- Call of Duty: Modern Warfare 2 Campaign Remastered
+- Call of Duty: Black Ops 4
+- Call of Duty: Black Ops Cold War
+- Crash Bandicoot N. Sane Trilogy
+- Blizzard Arcade Collection
+- Warcraft II: Remastered
+- Warcraft: Remastered
+- Warcraft Rumble
+- Diablo IV
+- Diablo II: Resurrected
+- Diablo Immortal
+- Hearthstone
+
+**Auto-login: Optional** (Battle.net's modern in-game login for multiplayer):
+
+- World of Warcraft
+- WoW: Forever
+- World of Warcraft Classic (all versions)
+- Warcraft III: Reforged
+- StarCraft II
+- StarCraft
+- Overwatch
+- Heroes of the Storm
+- Diablo III
+
+**Auto-login: Not used** (classic Battle.net's in-game login for
+multiplayer):
+
+- Diablo II
+- Diablo II: Lord of Destruction
+- Diablo
+- Warcraft II: Battle.net Edition
+
+**Auto-login: Not used** (single player):
+
+- Warcraft: Orcs & Humans
+- Diablo: Hellfire
+
+**Not compatible: Ricochet Anti-Cheat.** These cannot be installed:
+Ricochet, Activision's anti-cheat, does not run on Linux.
+
+- Call of Duty
+- Call of Duty: Black Ops 6
+- Call of Duty: Vanguard
+- Call of Duty: Modern Warfare
+- Call of Duty: Modern Warfare II
+- Call of Duty: Modern Warfare III

@@ -204,9 +204,39 @@ pub const WARCRAFT_II: &str = "w2bn";
 /// Whether `product` cannot be signed in with a Battle.net account. Diablo,
 /// as old as these, can.
 pub fn takes_no_login(product: &str) -> bool {
-    // Hellfire and Warcraft: Orcs & Humans are not played on Battle.net.
-    let is_old = matches!(product, WARCRAFT_II | "drtl2" | "war1");
-    is_old || openbnet_core::classic::find(product).is_some()
+    matches!(auto_login(product), Some(AutoLogin::Classic | AutoLogin::SinglePlayer))
+}
+
+/// How a game is signed in, as tested with each: what the tag above Play
+/// says. `None` for those not tested yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoLogin {
+    /// It has no offline mode, and signs in only through the launch.
+    Required,
+    /// It also has a Battle.net login of its own.
+    Optional,
+    /// It is played on classic Battle.net, with an account of its own.
+    Classic,
+    /// It has no online play.
+    SinglePlayer,
+    /// Its anti-cheat, Ricochet, does not run on Linux: not to be installed.
+    Ricochet,
+}
+
+pub fn auto_login(product: &str) -> Option<AutoLogin> {
+    if openbnet_core::classic::find(product).is_some() {
+        return Some(AutoLogin::Classic);
+    }
+    Some(match product {
+        "lazr" | "viper" | "zeus" | "wlby" | "rtro" | "w2r" | "w1r" | "gryphon" | "fenris"
+        | "osi" | "osit" | "anbs" | "anbs-ptr" | "hsb" => AutoLogin::Required,
+        "w3" | "s1" | "s2" | "pro" | "prott" | "hero" | "d3" | "wowf" => AutoLogin::Optional,
+        _ if product.starts_with("wow") => AutoLogin::Optional,
+        WARCRAFT_II | "drtl" => AutoLogin::Classic,
+        "war1" | "drtl2" => AutoLogin::SinglePlayer,
+        "auks" | "btlr" | "pinta" | "nina" | "fore" | "odin" => AutoLogin::Ricochet,
+        _ => return None,
+    })
 }
 
 /// Where `product` can be played, for games that let one choose: as in the
@@ -1910,5 +1940,20 @@ eu|1|1.0|zzz
             battle_tag: None,
         };
         assert_eq!(display_name(&unknown), "Signed in");
+    }
+
+    #[test]
+    fn the_tested_games_are_tagged() {
+        use super::AutoLogin::*;
+        let tags = [
+            ("zeus", Some(Required)), ("hsb", Some(Required)), ("osit", Some(Required)),
+            ("wow_anniversary", Some(Optional)), ("s1", Some(Optional)),
+            ("d2lod", Some(Classic)), ("drtl", Some(Classic)), ("drtl2", Some(SinglePlayer)),
+            ("auks", Some(Ricochet)), ("pinta", Some(Ricochet)), ("lyra", None),
+        ];
+        for (product, tag) in tags {
+            assert_eq!(super::auto_login(product), tag, "{product}");
+        }
+        assert!(super::takes_no_login("war1") && !super::takes_no_login("zeus"));
     }
 }
