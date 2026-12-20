@@ -413,50 +413,43 @@ impl Player<'_> {
 pub enum Sort {
     #[default]
     LastPlayed,
-    /// The order of the publisher's catalog.
-    Featured,
     Name,
-    /// Only those that the player does not have, in the catalog's order.
-    NotOwned,
-    /// Only those included with Xbox Game Pass, in the catalog's order.
-    GamePass,
+    /// The order of the publisher's catalog; also for one saved that is no
+    /// more, such as `not_owned`, now a filter.
+    #[serde(other)]
+    Featured,
 }
 
 impl Sort {
     /// For the player's own games, and for all others.
-    pub const OWN: &[Sort] = &[Sort::Featured, Sort::LastPlayed, Sort::Name, Sort::GamePass];
-    pub const GENERAL: &[Sort] =
-        &[Sort::Featured, Sort::LastPlayed, Sort::Name, Sort::NotOwned, Sort::GamePass];
+    pub const OWN: &[Sort] = &[Sort::Featured, Sort::LastPlayed, Sort::Name];
+    pub const GENERAL: &[Sort] = Sort::OWN;
 
     pub fn name(self) -> &'static str {
         match self {
             Sort::LastPlayed => t!("Last Played"),
             Sort::Featured => t!("Featured"),
             Sort::Name => t!("Name"),
-            Sort::NotOwned => t!("Not Owned"),
-            Sort::GamePass => t!("Xbox Game Pass"),
         }
     }
 
     /// Orders games that come in the order of the catalog, which those never
-    /// played keep; Not Owned leaves out those that `is_owned`.
-    pub fn apply(
-        self,
-        entries: &mut Vec<&Entry>,
-        last_played: &BTreeMap<String, u64>,
-        is_owned: impl Fn(&Entry) -> bool,
-    ) {
+    /// played keep.
+    pub fn apply(self, entries: &mut [&Entry], last_played: &BTreeMap<String, u64>) {
         match self {
             Sort::LastPlayed => entries.sort_by_key(|entry| {
                 std::cmp::Reverse(last_played.get(entry.title.id).copied())
             }),
             Sort::Featured => {}
             Sort::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
-            Sort::NotOwned => entries.retain(|entry| !is_owned(entry)),
-            Sort::GamePass => {
-                entries.retain(|entry| entry.game.as_ref().is_some_and(|game| game.game_pass))
-            }
         }
+    }
+}
+
+impl Entry {
+    /// Included with Xbox Game Pass, as the publisher's catalog says.
+    pub fn in_game_pass(&self) -> bool {
+        self.game.as_ref().is_some_and(|game| game.game_pass)
     }
 }
 
@@ -665,7 +658,7 @@ mod tests {
         let order = |sort: Sort, played: &[(&str, u64)]| {
             let played = played.iter().map(|(id, at)| ((*id).to_owned(), *at)).collect();
             let mut entries: Vec<&Entry> = shelf.entries().iter().take(5).collect();
-            sort.apply(&mut entries, &played, |entry| entry.title.id == "diablo4");
+            sort.apply(&mut entries, &played);
             entries.iter().map(|entry| entry.title.id).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -676,20 +669,15 @@ mod tests {
             order(Sort::Name, &[("warcraft3", 5)]),
             ["bnet-old", "bnet-soon", "diablo4", "bnet-exa", "warcraft3"]
         );
-        let mut catalog = order(Sort::Featured, &[]);
-        catalog.retain(|id| *id != "diablo4");
-        assert_eq!(order(Sort::NotOwned, &[("diablo4", 5)]), catalog);
-
-        // Of those listed, only the games that Game Pass includes.
-        let mut entries: Vec<&Entry> = shelf.entries().iter().take(5).collect();
+        // One saved by an older openbnet, which had filters among them.
+        for old in ["\"not_owned\"", "\"game_pass\""] {
+            assert_eq!(serde_json::from_str::<Sort>(old).unwrap(), Sort::Featured);
+        }
         let included = Entry {
-            title: entries[1].title,
+            title: shelf.entries()[1].title,
             game: Some(Game { game_pass: true, ..Default::default() }),
         };
-        entries[1] = &included;
-        Sort::GamePass.apply(&mut entries, &BTreeMap::new(), |_| false);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].title.id, included.title.id);
+        assert!(included.in_game_pass() && !shelf.entries()[1].in_game_pass());
     }
 
     #[test]

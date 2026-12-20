@@ -103,7 +103,10 @@ fn under_chips(app: &App) -> Element<'_, Message> {
     };
     let all = Collection::OWN.iter().chain(&Collection::GENERAL);
     let chips = row(all.map(|collection| chip(*collection))).spacing(8).wrap().vertical_spacing(8);
-    let top = row![container(search(app)).width(260), space::horizontal(), sort(app)]
+    // The search box gives way in a narrow window.
+    let search = container(search(app)).width(Fill).max_width(260);
+    let top = row![search, space::horizontal(), filters(app), sort(app)]
+        .spacing(16)
         .align_y(Alignment::Center);
     let searching = !app.search.trim().is_empty();
     let body: Element<'_, Message> = if app.covers().is_empty() {
@@ -205,8 +208,10 @@ fn games(app: &App) -> Element<'_, Message> {
     let top = row![
         text(heading).size(17).font(bold()),
         space::horizontal(),
+        filters(app),
         sort(app),
     ]
+    .spacing(16)
     .align_y(Alignment::Center);
 
     let entries = app.covers();
@@ -223,6 +228,26 @@ fn games(app: &App) -> Element<'_, Message> {
         .width(Fill)
         .height(Fill)
         .into()
+}
+
+/// What to leave out of the list: games owned, from All Games on and in
+/// search results, and those not in Xbox Game Pass, everywhere.
+fn filters(app: &App) -> Element<'_, Message> {
+    let tick = |label, on, change: fn(bool) -> Message| {
+        iced::widget::checkbox(on)
+            .label(label)
+            .text_size(11)
+            .size(13)
+            .spacing(6)
+            .on_toggle(change)
+    };
+    let mut filters = row![].spacing(14).align_y(Alignment::Center);
+    if app.offers_not_owned() {
+        let on = app.settings.only_not_owned;
+        filters = filters.push(tick(t!("Not Owned"), on, Message::OnlyNotOwned));
+    }
+    let on = app.settings.only_game_pass;
+    filters.push(tick(t!("Xbox Game Pass"), on, Message::OnlyGamePass)).into()
 }
 
 fn sort(app: &App) -> Element<'_, Message> {
@@ -254,7 +279,8 @@ fn sort(app: &App) -> Element<'_, Message> {
         )
     });
     let control = popup(control, menu, Width::EndAligned(120.0), Message::CloseMenu);
-    row![text(t!("Sort by:")).size(11), control].spacing(6).align_y(Alignment::Center).into()
+    let label = text(t!("Sort by:")).size(11).wrapping(iced::widget::text::Wrapping::None);
+    row![label, control].spacing(6).align_y(Alignment::Center).into()
 }
 
 /// Why there are no games.

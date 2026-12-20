@@ -738,6 +738,10 @@ pub enum Message {
     ShowCollection(Collection),
     Search(String),
     SelectSort(Sort),
+    /// Lists only the games not owned, or all again.
+    OnlyNotOwned(bool),
+    /// Lists only the games included with Xbox Game Pass, or all again.
+    OnlyGamePass(bool),
     /// Makes a title a favorite, or no longer one.
     ToggleFavorite(&'static str),
     /// Puts a favorite before another, or at the end.
@@ -2036,9 +2040,20 @@ impl App {
             let found = |entry: &&shelf::Entry| shelf::matches(entry.name(), search);
             self.shelf.entries().iter().filter(found).collect()
         };
-        let is_owned = |entry: &shelf::Entry| self.is_in(Collection::Mine, entry);
-        self.sort().apply(&mut entries, &self.settings.last_played, is_owned);
+        self.sort().apply(&mut entries, &self.settings.last_played);
+        if self.settings.only_not_owned && self.offers_not_owned() {
+            entries.retain(|entry| !self.is_in(Collection::Mine, entry));
+        }
+        if self.settings.only_game_pass {
+            entries.retain(|entry| entry.in_game_pass());
+        }
         entries
+    }
+
+    /// Whether the library can list only the games the player does not
+    /// have: not among their own.
+    pub fn offers_not_owned(&self) -> bool {
+        !self.shows_own_games()
     }
 
     /// Whether the library shows what is the player's, rather than what there
@@ -3015,6 +3030,14 @@ impl App {
             Message::Search(search) => {
                 self.search = search;
                 self.load_pictures()
+            }
+            Message::OnlyNotOwned(on) => {
+                self.settings.only_not_owned = on;
+                self.save()
+            }
+            Message::OnlyGamePass(on) => {
+                self.settings.only_game_pass = on;
+                self.save()
             }
             Message::SelectSort(sort) => {
                 self.menu = None;
@@ -10305,12 +10328,19 @@ mod tests {
         send(&mut app, Message::SelectSort(Sort::Name));
         assert_eq!(ids(&app)[0], "bnet-soon");
         app.installs.insert("fenris".to_owned(), present("1.0"));
-        send(&mut app, Message::SelectSort(Sort::NotOwned));
+        let named = ids(&app);
+        send(&mut app, Message::OnlyNotOwned(true));
         assert!(!ids(&app).contains(&"diablo4"), "it is owned");
-        assert!(!ids(&app).is_empty() && app.sorts().contains(&Sort::NotOwned));
+        assert!(!ids(&app).is_empty() && app.offers_not_owned());
+        // The filter keeps the order.
+        let left: Vec<_> = named.iter().filter(|id| ids(&app).contains(id)).collect();
+        assert_eq!(left, ids(&app).iter().collect::<Vec<_>>());
+        send(&mut app, Message::OnlyGamePass(true));
+        assert!(ids(&app).is_empty(), "the test catalog has none in Game Pass");
+        send(&mut app, Message::OnlyGamePass(false));
         app.installs.clear();
         send(&mut app, Message::ShowCollection(Collection::Installed));
-        assert!(!app.sorts().contains(&Sort::NotOwned), "it has only those of the player");
+        assert!(!app.offers_not_owned(), "it has only those of the player");
         assert!(app.covers().is_empty());
         // The player's own games keep an order of their own.
         assert_eq!(app.sort(), Sort::LastPlayed);

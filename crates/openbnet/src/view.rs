@@ -425,7 +425,7 @@ fn add_favorite(app: &App) -> Element<'_, Message> {
         .iter()
         .filter(|entry| !app.is_favorite(entry.title))
         .collect();
-    Sort::Name.apply(&mut others, &app.settings.last_played, |_| false);
+    Sort::Name.apply(&mut others, &app.settings.last_played);
     let height = others.len() as f32 * ENTRY;
     let entry = |mark, name: String, message| {
         button(

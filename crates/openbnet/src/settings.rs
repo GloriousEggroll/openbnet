@@ -56,6 +56,11 @@ pub struct Settings {
     pub sort: Sort,
     /// That of all others; `None` is the publisher's.
     pub general_sort: Option<Sort>,
+    /// Whether the library lists, of all games and the search results, only
+    /// those the player does not have.
+    pub only_not_owned: bool,
+    /// Whether the library lists only games included with Xbox Game Pass.
+    pub only_game_pass: bool,
     /// Whether the links above a game's page are icons without words.
     pub icon_links: bool,
     /// What the account shows its friends.
