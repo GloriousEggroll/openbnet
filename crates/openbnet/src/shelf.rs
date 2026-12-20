@@ -38,7 +38,7 @@ impl Entry {
     }
 
     /// Whether only the publisher's catalog knows the game.
-    fn is_outside(&self) -> bool {
+    pub fn is_outside(&self) -> bool {
         catalog::title(self.title.id).is_none()
     }
 

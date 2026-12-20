@@ -449,6 +449,7 @@
   "Notification Categories": "Categorias de notificações",
   "Notification Settings": "Configurações de notificações",
   "Not Owned": "Não adquiridos",
+  "Included with Xbox Game Pass. Playing it needs an active membership on the account.": "Incluído no Xbox Game Pass. Para jogar, a conta precisa de uma assinatura ativa.",
   "Contains Ricochet anti-cheat, which is not compatible with Linux": "Contém o antitrapaça Ricochet, que não é compatível com Linux",
   "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep your sign-in, and none is running.": "O OpenBattlenet precisa de um chaveiro da área de trabalho, como o GNOME Keyring ou o KDE Wallet, para guardar seu login, e nenhum está em execução.",
   "Xbox Game Pass": "Xbox Game Pass",

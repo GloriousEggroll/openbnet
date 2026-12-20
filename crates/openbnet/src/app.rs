@@ -2399,7 +2399,25 @@ impl App {
         let Some((title, _)) = self.shelf.title_for_product(product) else {
             return true;
         };
-        title.free_to_play || self.library().is_none() || self.has_game(title) == Some(true)
+        title.free_to_play
+            || self.library().is_none()
+            || self.has_game(title) == Some(true)
+            || self.in_game_pass(title)
+    }
+
+    /// Whether the catalog says Xbox Game Pass includes `title`. The account
+    /// site does not list such games, so whether the account may play one is
+    /// up to the login server, when the game is signed in.
+    fn in_game_pass(&self, title: &Title) -> bool {
+        self.shelf.get(title.id).is_some_and(shelf::Entry::in_game_pass)
+    }
+
+    /// Whether the account has `product` only through Xbox Game Pass, as far
+    /// as openbnet can tell.
+    fn only_through_game_pass(&self, product: &str) -> bool {
+        self.shelf.title_for_product(product).is_some_and(|(title, _)| {
+            self.in_game_pass(title) && !title.free_to_play && self.has_game(title) != Some(true)
+        })
     }
 
     /// Whether a CD key for `product` is registered in the account.
@@ -2441,6 +2459,10 @@ impl App {
                 let name = self.shelf.product_name(needed);
                 Some(t!("Install {name} first. This adds to it.", name = name))
             }
+            None if self.only_through_game_pass(product) => Some(
+                t!("Included with Xbox Game Pass. Playing it needs an active membership on the account.")
+                    .to_owned(),
+            ),
             Some(Installed::Missing { root }) => {
                 Some(t!("The game is no longer at {folder}.", folder = root.display()))
             }
@@ -9248,6 +9270,22 @@ impl App {
             None if title.free_to_play || self.library().is_some_and(|l| title.is_owned(|id| l.owns(id))) => {
                 handoff::unbound_license(product, &client)?
             }
+            // A game of the publisher's catalog in Game Pass, which the account
+            // site does not list: under the code the catalog files it under.
+            // The login server says whether the account may play it.
+            None if self.only_through_game_pass(product) && !variant.test => {
+                let entry = self.shelf.get(title.id)?;
+                let program = entry.game.as_ref().filter(|_| entry.is_outside())?.id.clone();
+                License {
+                    key: format!("{program}-{client}"),
+                    program,
+                    title: None,
+                    name: String::new(),
+                    region: client.clone(),
+                    game: String::new(),
+                    status: None,
+                }
+            }
             None => return None,
         };
         if let Some(region) = self.game_region(product) {
@@ -10702,6 +10740,40 @@ mod tests {
         assert_eq!((primary.label, primary.press), ("Not Compatible", None));
         let _ = app.update(Message::Install("nina"));
         assert!(app.install.is_none());
+        // Not even when Game Pass includes it.
+        let game = openbnet_content::Game {
+            id: "NINA".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["nina".to_owned()],
+            game_pass: true,
+            ..Default::default()
+        };
+        app.shelf.update(&[game], |_| None);
+        assert_eq!(app.primary("nina").press, None);
+        let _ = app.update(Message::Install("nina"));
+        assert!(app.install.is_none());
+    }
+
+    #[test]
+    fn a_game_in_game_pass_is_installed_and_signed_in_without_a_license() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let game = |game_pass| openbnet_content::Game {
+            id: "ARK".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["ark".to_owned()],
+            game_pass,
+            ..Default::default()
+        };
+        app.shelf.update(&[game(false)], |_| None);
+        assert_eq!(app.primary("ark").press, None, "the account does not have it");
+        assert!(app.handoff("ark").is_none());
+
+        app.shelf.update(&[game(true)], |_| None);
+        assert_eq!(app.primary("ark").press, Some(Press::Install));
+        assert!(app.button_hint("ark").unwrap().contains("Game Pass"));
+        let (handoff, license) = app.handoff("ark").unwrap();
+        assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "US"));
     }
 
     #[test]
