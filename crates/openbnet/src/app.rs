@@ -9176,7 +9176,7 @@ impl App {
             Some(license) => license.clone(),
             // Games whose game account is made when first played, such as
             // Warcraft Rumble: the code the official client uses for them.
-            None if title.free_to_play || self.library().is_some_and(|l| l.owns(title.library_id)) => {
+            None if title.free_to_play || self.library().is_some_and(|l| title.is_owned(|id| l.owns(id))) => {
                 handoff::unbound_license(product, &self.settings.region.code().to_ascii_uppercase())?
             }
             None => return None,
@@ -10522,6 +10522,49 @@ mod tests {
         send(&mut app, Message::SelectVersion("d2"));
         send(&mut app, Message::SelectRegion(Region::Kr));
         assert!(!app.settings.game_regions.contains_key("d2"));
+    }
+
+    #[test]
+    fn the_original_warcraft_has_a_login_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        assert!(app.handoff("w2bn").is_none());
+        // With the remaster, as the official client has it.
+        let mut remaster = license("W2R", "", "GLOBAL");
+        remaster.title = Some("warcraft2r".to_owned());
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.push(remaster);
+        library.entries.push(openbnet_account::Owned {
+            title: Some("warcraft2r".to_owned()),
+            name: "Example".to_owned(),
+            evidence: openbnet_account::Evidence::GameAccount,
+            status: None,
+            region: None,
+        });
+        assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
+        assert_eq!(app.handoff("w2bn").unwrap().1.program, "W2");
+        // Each has versions of its own, and an update is only for one.
+        app.installs.insert("w2r".to_owned(), present("1.0.2.3117"));
+        app.installs.insert("w2bn".to_owned(), present("2.0.2"));
+        let live = |app: &mut App, product: &str, version: &str| {
+            let lookup = (product.to_owned(), app.settings.region);
+            app.live.insert(lookup, Live::Ready(version.to_owned()));
+        };
+        live(&mut app, "w2r", "1.0.2.3117");
+        live(&mut app, "w2bn", "2.0.2");
+        assert!(app.updates().is_empty());
+        live(&mut app, "w2bn", "2.0.3");
+        assert_eq!(app.updates(), ["w2bn"]);
+        live(&mut app, "w2bn", "2.0.2");
+        live(&mut app, "w2r", "1.0.3.1");
+        assert_eq!(app.updates(), ["w2r"]);
+        // It was a version of the remaster once, and may have been shown last.
+        app.settings.variants.insert("warcraft2r".to_owned(), "w2bn".to_owned());
+        send(&mut app, Message::SelectTitle("warcraft2r"));
+        assert_eq!(app.product(), "w2r");
+        send(&mut app, Message::SelectTitle("bnet-w2"));
+        assert_eq!(app.product(), "w2bn");
+        assert!(app.collection(Collection::Mine).iter().any(|it| it.title.id == "bnet-w2"));
     }
 
     /// Presses Play; openbnet has the helper but maybe no token.

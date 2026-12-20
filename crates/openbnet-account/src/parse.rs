@@ -311,7 +311,8 @@ mod tests {
         assert_eq!(id("WTCG"), Some("hearthstone"));
         assert_eq!(id("GRY"), Some("warcraft-rumble"));
         assert_eq!(id("D1"), Some("diablo"));
-        assert_eq!(id("W2"), Some("warcraft2r"));
+        assert_eq!(id("W1"), Some("bnet-w1"));
+        assert_eq!(id("W2"), Some("bnet-w2"));
     }
 
     #[test]
