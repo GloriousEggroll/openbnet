@@ -418,13 +418,15 @@ pub enum Sort {
     Name,
     /// Only those that the player does not have, in the catalog's order.
     NotOwned,
+    /// Only those included with Xbox Game Pass, in the catalog's order.
+    GamePass,
 }
 
 impl Sort {
     /// For the player's own games, and for all others.
-    pub const OWN: &[Sort] = &[Sort::Featured, Sort::LastPlayed, Sort::Name];
+    pub const OWN: &[Sort] = &[Sort::Featured, Sort::LastPlayed, Sort::Name, Sort::GamePass];
     pub const GENERAL: &[Sort] =
-        &[Sort::Featured, Sort::LastPlayed, Sort::Name, Sort::NotOwned];
+        &[Sort::Featured, Sort::LastPlayed, Sort::Name, Sort::NotOwned, Sort::GamePass];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -432,6 +434,7 @@ impl Sort {
             Sort::Featured => t!("Featured"),
             Sort::Name => t!("Name"),
             Sort::NotOwned => t!("Not Owned"),
+            Sort::GamePass => t!("Xbox Game Pass"),
         }
     }
 
@@ -450,6 +453,9 @@ impl Sort {
             Sort::Featured => {}
             Sort::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
             Sort::NotOwned => entries.retain(|entry| !is_owned(entry)),
+            Sort::GamePass => {
+                entries.retain(|entry| entry.game.as_ref().is_some_and(|game| game.game_pass))
+            }
         }
     }
 }
@@ -673,6 +679,17 @@ mod tests {
         let mut catalog = order(Sort::Featured, &[]);
         catalog.retain(|id| *id != "diablo4");
         assert_eq!(order(Sort::NotOwned, &[("diablo4", 5)]), catalog);
+
+        // Of those listed, only the games that Game Pass includes.
+        let mut entries: Vec<&Entry> = shelf.entries().iter().take(5).collect();
+        let included = Entry {
+            title: entries[1].title,
+            game: Some(Game { game_pass: true, ..Default::default() }),
+        };
+        entries[1] = &included;
+        Sort::GamePass.apply(&mut entries, &BTreeMap::new(), |_| false);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title.id, included.title.id);
     }
 
     #[test]

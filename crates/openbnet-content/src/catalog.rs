@@ -639,6 +639,15 @@ fn game(
         mobile: has("supported_platforms", &["mobile"]),
         // Saying nothing means both desktop systems.
         macos: base.get("supported_platforms").is_none() || has("supported_platforms", &["mac"]),
+        game_pass: has_badge(&[base, overrides.unwrap_or(&none)], "game_pass"),
+    })
+}
+
+/// Whether one of `layers` gives the badge `id`, shown or not: the official
+/// client shows Game Pass's only to those who have it.
+fn has_badge(layers: &[&Value], id: &str) -> bool {
+    layers.iter().filter_map(|layer| layer.get("badges")?.as_array()).flatten().any(|badge| {
+        string(badge, "id") == Some(id)
     })
 }
 

@@ -129,6 +129,7 @@ mod tests {
             handheld: false,
             mobile: false,
             macos: false,
+            game_pass: false,
             is_new: false,
         };
         let games = [game("Quest", Some("https://shop.battle.net/quest")), game("Saga", None)];
