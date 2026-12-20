@@ -396,6 +396,10 @@ They have no updates here and no sign-in: `Diablo II.exe` starts as it is.
 Before the first start, the game's folder is written to the Windows registry of its
 Wine prefix, as Blizzard's installer does. A copy that you already have can be added with "Locate the game".
 
+The Battle.net releases of Diablo and Warcraft II find their login server in the
+Windows registry. openbnet writes there what Blizzard's product configuration says,
+before the first start and whenever it is missing.
+
 ## Finding your way
 
 - **Home** shows the publisher's current offers and news. The copy from last

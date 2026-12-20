@@ -20,7 +20,7 @@ use openbnet_core::catalog::{TITLES, Title};
 use openbnet_core::classic::{self, CdKey, Classic};
 use openbnet_core::cdn::fetch_product_config;
 use openbnet_core::install::{Install, Languages, has_pack, unfinished};
-use openbnet_core::product_config::Pack;
+use openbnet_core::product_config::{Pack, RegistryKey, RegistryValue};
 use openbnet_core::ribbit::{Region, Ribbit};
 use openbnet_core::transport::HttpTransport;
 use openbnet_runner::login::windows_path;
@@ -495,6 +495,15 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
     )?;
     launch.options = options;
     let umu = Umu::resolve(&request.data_dir)?;
+    // In a new prefix, or where the game once ran without them.
+    let is_there = |prefix: PathBuf| has_keys(&prefix, &config.registry);
+    if !config.registry.is_empty() && !launch.prefix().is_some_and(is_there) {
+        let file = request.data_dir.join(format!("launch/{}.reg", launch.game_id));
+        let written = umu.import_registry(&launch, &keys_text(&config.registry), &file);
+        // There may be a CD key in it.
+        let _ = std::fs::remove_file(&file);
+        written?;
+    }
     let languages = install.build(&request.product).and_then(|build| build.languages());
     let languages = languages.as_ref();
     let LaunchRequest { product, root, data_dir, login, .. } = &request;
@@ -542,6 +551,51 @@ fn is_registered(prefix: &Path, root: &Path) -> bool {
         .any(|place| root.as_ref().is_ok_and(|root| place == *root))
 }
 
+/// Whether the prefix's registry has the texts that `keys` say. Numbers are
+/// left out: the games count on with theirs.
+fn has_keys(prefix: &Path, keys: &[RegistryKey]) -> bool {
+    keys.iter().all(|key| {
+        key.values.iter().all(|(name, value)| {
+            let wanted = match value {
+                RegistryValue::Text(text) => text.clone(),
+                RegistryValue::Texts(texts) => texts.join("\0"),
+                RegistryValue::Number(_) => return true,
+            };
+            let found = registry_texts(prefix, &key.path, name);
+            found.iter().any(|text| text.trim_end_matches('\0') == wanted)
+        })
+    })
+}
+
+/// `keys` as Windows' registry editor writes them.
+fn keys_text(keys: &[RegistryKey]) -> String {
+    let escaped = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut written = "Windows Registry Editor Version 5.00\r\n".to_owned();
+    for key in keys {
+        // All these games are 32-bit programs.
+        let hive = match key.is_machine {
+            true => "HKEY_LOCAL_MACHINE\\Software\\Wow6432Node",
+            false => "HKEY_CURRENT_USER\\Software",
+        };
+        written += &format!("\r\n[{hive}\\{}]\r\n", key.path);
+        for (name, value) in &key.values {
+            let value = match value {
+                RegistryValue::Text(text) => format!("\"{}\"", escaped(text)),
+                RegistryValue::Number(number) => format!("dword:{number:08x}"),
+                RegistryValue::Texts(texts) => {
+                    // Each ends with a zero, and so does the list.
+                    let all = texts.iter().flat_map(|text| text.encode_utf16().chain([0]));
+                    let bytes = all.chain([0]).flat_map(u16::to_le_bytes);
+                    let bytes: Vec<_> = bytes.map(|byte| format!("{byte:02x}")).collect();
+                    format!("hex(7):{}", bytes.join(","))
+                }
+            };
+            written += &format!("\"{}\"={value}\r\n", escaped(name));
+        }
+    }
+    written
+}
+
 /// What the game's installer writes to the registry: where the game is, and
 /// to show it with Direct3D, which else a test of the graphics decides.
 fn registration(root: &Path) -> String {
@@ -567,6 +621,76 @@ fn registration(root: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes what the first games need to the registry of a new prefix.
+    #[test]
+    #[ignore = "needs the network and Wine"]
+    fn wine_reads_the_registry_keys_of_the_first_games() {
+        let transport = HttpTransport::default();
+        let ribbit = Ribbit::new(transport.clone(), Region::Us);
+        let dir = tempfile::tempdir().unwrap();
+        let wine = |arguments: &[&str]| {
+            let mut command = std::process::Command::new(arguments[0]);
+            command.args(&arguments[1..]).env("WINEPREFIX", dir.path());
+            command.env("WINEDLLOVERRIDES", "mscoree,mshtml=").env("WINEDEBUG", "-all");
+            command.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+            assert!(command.status().unwrap().success(), "{arguments:?}");
+        };
+        for product in ["w2bn", "drtl"] {
+            let version = ribbit.version(product).unwrap();
+            let cdn = ribbit.cdn(product).unwrap();
+            let config = fetch_product_config(&transport, &cdn, &version.product_config).unwrap();
+            assert!(!config.registry.is_empty());
+            assert!(!has_keys(dir.path(), &config.registry));
+            let file = dir.path().join("keys.reg");
+            let text: Vec<u8> = std::iter::once(0xfeff)
+                .chain(keys_text(&config.registry).encode_utf16())
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            std::fs::write(&file, text).unwrap();
+            wine(&["wine", "regedit.exe", "/S", &windows_path(&file)]);
+            wine(&["wineserver", "-w"]);
+            assert!(has_keys(dir.path(), &config.registry), "{product}");
+        }
+    }
+
+    #[test]
+    fn registry_keys_are_written_as_windows_has_them() {
+        let key = |path: &str, name: &str, value| RegistryKey {
+            is_machine: path == "Machine",
+            path: path.to_owned(),
+            values: vec![(name.to_owned(), value)],
+        };
+        let keys = [
+            key("Demo\\A", "Servers", RegistryValue::Texts(vec!["1".to_owned(), "b".to_owned()])),
+            key("Demo", "Say \"it\"", RegistryValue::Text("C:\\x".to_owned())),
+            key("Machine", "Count", RegistryValue::Number(10)),
+        ];
+        assert_eq!(
+            keys_text(&keys),
+            "Windows Registry Editor Version 5.00\r\n\
+             \r\n[HKEY_CURRENT_USER\\Software\\Demo\\A]\r\n\
+             \"Servers\"=hex(7):31,00,00,00,62,00,00,00,00,00\r\n\
+             \r\n[HKEY_CURRENT_USER\\Software\\Demo]\r\n\"Say \\\"it\\\"\"=\"C:\\\\x\"\r\n\
+             \r\n[HKEY_LOCAL_MACHINE\\Software\\Wow6432Node\\Machine]\r\n\
+             \"Count\"=dword:0000000a\r\n"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!has_keys(dir.path(), &keys) && has_keys(dir.path(), &[]));
+        let saved = |servers: &str| {
+            let text = format!(
+                "[Software\\\\Demo\\\\A] 1\n\"Servers\"=str(7):\"{servers}\"\n\n\
+                 [Software\\\\Demo] 1\n\"Say \\\"it\\\"\"=\"C:\\\\x\"\n"
+            );
+            std::fs::write(dir.path().join("user.reg"), text).unwrap();
+        };
+        // The game's own servers, which it puts there if it finds none.
+        saved("1\\0old\\0");
+        assert!(!has_keys(dir.path(), &keys));
+        saved("1\\0b\\0");
+        assert!(has_keys(dir.path(), &keys), "numbers are the game's");
+    }
 
     /// Starts the game in `OPENBNET_CLASSIC_DIR` the way Play does, and waits
     /// for the end of it. `WINEPREFIX` says where, so that it can be a new one.

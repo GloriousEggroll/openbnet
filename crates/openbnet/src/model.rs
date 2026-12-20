@@ -1330,6 +1330,7 @@ eu|1|1.0|zzz
             tags: Vec::new(),
             packs: Vec::new(),
             deletions: Vec::new(),
+            registry: Vec::new(),
             required_space: None,
             binaries,
         }
