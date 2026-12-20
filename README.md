@@ -200,6 +200,13 @@ The launcher itself is pure Rust and needs none of them. A plain
 `cargo build --release` builds only the launcher; without the other two it
 offers to sign in through your web browser and opens the shop there.
 
+With Nix, `nix build` builds everything but the shop's pages, with
+`openbnet-gamelogin.exe` and the desktop file, and `nix run` starts it.
+Games are started with umu-launcher from nixpkgs. nixpkgs has no WPE WebKit,
+so `nix build .#openbnet-full`, which also has the shop's pages, builds it
+first, which takes hours. `nix develop` gives a shell with everything needed
+to build by hand.
+
 Useful while developing:
 
 ```sh

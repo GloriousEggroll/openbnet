@@ -1,5 +1,6 @@
 /target
 GIPHY.key
+/result*
 # What makepkg leaves next to the PKGBUILD.
 /packaging/arch/*.tar.gz
 /packaging/arch/*.exe
