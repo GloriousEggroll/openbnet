@@ -10545,10 +10545,10 @@ mod tests {
             status: None,
             region: None,
         };
-        library.entries.extend([entry("warcraft1r"), entry("warcraft2r")]);
+        library.entries.extend([entry("warcraft1r"), entry("warcraft2r"), entry("diablo")]);
         assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
-        // Battle.net accounts are younger than these.
-        for old in ["w2bn", "war1", "drtl", "drtl2", "d2"] {
+        assert_eq!(app.handoff("drtl").unwrap().1.program, "D1");
+        for old in ["w2bn", "war1", "drtl2", "d2"] {
             assert!(app.handoff(old).is_none() && !app.signs_in(old), "{old}");
         }
         // Each has versions of its own, and an update is only for one.

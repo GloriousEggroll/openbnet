@@ -196,10 +196,11 @@ const MULTI_ACCOUNT_PROGRAM: &str = "WoW";
 /// accounts, like the games in `openbnet_core::classic`, and takes no login.
 pub const WARCRAFT_II: &str = "w2bn";
 
-/// Whether `product` is too old to be signed in with a Battle.net account.
+/// Whether `product` cannot be signed in with a Battle.net account. Diablo,
+/// as old as these, can.
 pub fn takes_no_login(product: &str) -> bool {
-    // Diablo, Hellfire, and Warcraft: Orcs & Humans.
-    let is_old = matches!(product, WARCRAFT_II | "drtl" | "drtl2" | "war1");
+    // Hellfire and Warcraft: Orcs & Humans are not played on Battle.net.
+    let is_old = matches!(product, WARCRAFT_II | "drtl2" | "war1");
     is_old || openbnet_core::classic::find(product).is_some()
 }
 

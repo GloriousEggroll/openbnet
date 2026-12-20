@@ -123,6 +123,7 @@ impl Handoff {
 pub fn unbound_license(product: &str, region: &str) -> Option<License> {
     let (program, region) = match product {
         "gryphon" => ("GRY", "GLOBAL"),
+        "drtl" => ("D1", "GLOBAL"),
         "w1r" => ("W1R", "GLOBAL"),
         "w2r" => ("W2R", "GLOBAL"),
         "rtro" => ("RTRO", region),
