@@ -76,8 +76,8 @@ const HOW_GAMES_START: [&str; 5] = [
     mark!("With auto-login, it gets the same arguments and -uid with the code of the game's version. \
            World of Warcraft also gets -launcherlogin. The official app adds these too."),
     mark!("Before that, a small helper program puts a sign-in token for this one start into the \
-           registry of the game's Proton prefix, encrypted, where the game looks for it. The token \
-           is deleted when the game ends."),
+           Windows registry of the game's Proton prefix, encrypted, where the game looks for it. \
+           The token is deleted when the game ends."),
     mark!("Nothing is injected into the game, and neither its program nor its files are changed to \
            sign you in."),
 ];

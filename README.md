@@ -125,7 +125,7 @@ sign-in window, `openbnet-webpane`, which renders the shop's pages for the
 launcher, and `openbnet-voice`, which runs the voice library. Keep them in the same directory.
 
 A fifth, `openbnet-gamelogin.exe`, signs games in. It is a small Windows
-program, because only one can write to the registry of a game's prefix, and
+program, because only one can write to the Windows registry of a game's prefix, and
 has to be built separately:
 
 ```sh
@@ -292,7 +292,7 @@ desktop's keyring or, without one, in a file only you can read:
 `~/.local/share/openbnet/account/game-tokens.json`. Logging out deletes it.
 A game's token is passed to `openbnet-gamelogin.exe` in a file only you can
 read, which that program deletes. It puts the token, encrypted, into the
-registry of the game's prefix, where the game looks for it, starts the game,
+Windows registry of the game's prefix, where the game looks for it, starts the game,
 and removes the token again when the game ends.
 
 Where the login server (`us.actual.battle.net`, port 1119) cannot be reached,
@@ -392,7 +392,7 @@ and starts out with the same language. The download is deleted once the game
 is installed.
 
 They have no updates here and no sign-in: `Diablo II.exe` starts as it is.
-Before the first start, the game's folder is written to the registry of its
+Before the first start, the game's folder is written to the Windows registry of its
 Wine prefix, as Blizzard's installer does. A copy that you already have can be added with "Locate the game".
 
 ## Finding your way

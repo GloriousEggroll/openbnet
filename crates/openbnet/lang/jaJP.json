@@ -950,7 +950,7 @@
   "Every game starts through umu and Proton, with the game's own unmodified program. That is the same with and without auto-login.": "すべてのゲームは、umuとProtonを通じて、ゲーム自身の改変されていないプログラムで起動します。自動ログインの有無にかかわらず同じです。",
   "Without auto-login, the game gets the launch arguments from Blizzard's own configuration for it, if there are any, and those you added yourself.": "自動ログインなしの場合、ゲームにはBlizzard自身の設定にある起動引数(ある場合)と、自分で追加した引数が渡されます。",
   "With auto-login, it gets the same arguments and -uid with the code of the game's version. World of Warcraft also gets -launcherlogin. The official app adds these too.": "自動ログインありの場合、同じ引数に加えて、ゲームのバージョンを示すコード付きの -uid が渡されます。World of Warcraftには -launcherlogin も渡されます。公式アプリも同じものを追加します。",
-  "Before that, a small helper program puts a sign-in token for this one start into the registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "その前に、小さな補助プログラムが、この起動専用のログイントークンを暗号化し、ゲームが参照するProtonプレフィックスのレジストリに置きます。トークンはゲームの終了時に削除されます。",
+  "Before that, a small helper program puts a sign-in token for this one start into the Windows registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "その前に、小さな補助プログラムが、この起動専用のログイントークンを暗号化し、ゲームが参照するProtonプレフィックスのWindowsレジストリに置きます。トークンはゲームの終了時に削除されます。",
   "Nothing is injected into the game, and neither its program nor its files are changed to sign you in.": "ゲームには何も注入されず、ログインのためにプログラムやファイルが変更されることもありません。",
   "How Games Are Started": "ゲームの起動方法",
   "Auto-login starts the game's own unmodified program and hands it a sign-in token. Nothing is injected into the game, and its files are not changed.": "自動ログインは、ゲーム自身の改変されていないプログラムを起動し、ログイントークンを渡します。ゲームには何も注入されず、ファイルも変更されません。",

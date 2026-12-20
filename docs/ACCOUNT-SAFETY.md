@@ -200,8 +200,8 @@ cannot be read from there, you are asked for it.
   it anywhere else, log it, show it or send it to anyone. The game itself sends
   it to Battle.net when you sign in there.
 - As the installer does, setup also writes a player name ("Player") beside the
-  key, and the game's folder and video settings into the registry of its Proton
-  prefix.
+  key, and the game's folder and video settings into the Windows registry of its
+  Proton prefix.
 - The game's program, `Diablo II.exe`, is Blizzard's and is not changed. It
   starts through umu and Proton like every other game.
 

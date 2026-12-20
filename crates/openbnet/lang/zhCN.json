@@ -950,7 +950,7 @@
   "Every game starts through umu and Proton, with the game's own unmodified program. That is the same with and without auto-login.": "所有游戏都通过 umu 和 Proton 启动,使用游戏自身未经修改的程序。无论是否自动登录都一样。",
   "Without auto-login, the game gets the launch arguments from Blizzard's own configuration for it, if there are any, and those you added yourself.": "不使用自动登录时,游戏会收到 Blizzard 自己的配置中的启动参数(如果有),以及你自己添加的参数。",
   "With auto-login, it gets the same arguments and -uid with the code of the game's version. World of Warcraft also gets -launcherlogin. The official app adds these too.": "使用自动登录时,游戏会收到相同的参数,以及带有游戏版本代码的 -uid。《魔兽世界》还会收到 -launcherlogin。官方应用也会添加这些参数。",
-  "Before that, a small helper program puts a sign-in token for this one start into the registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "在此之前,一个小型辅助程序会将仅用于本次启动的登录令牌加密后放入游戏 Proton 前缀的注册表,游戏会在那里查找。游戏结束时令牌会被删除。",
+  "Before that, a small helper program puts a sign-in token for this one start into the Windows registry of the game's Proton prefix, encrypted, where the game looks for it. The token is deleted when the game ends.": "在此之前,一个小型辅助程序会将仅用于本次启动的登录令牌加密后放入游戏 Proton 前缀的 Windows 注册表,游戏会在那里查找。游戏结束时令牌会被删除。",
   "Nothing is injected into the game, and neither its program nor its files are changed to sign you in.": "不会向游戏注入任何内容,也不会为了登录而更改游戏的程序或文件。",
   "How Games Are Started": "游戏的启动方式",
   "Auto-login starts the game's own unmodified program and hands it a sign-in token. Nothing is injected into the game, and its files are not changed.": "自动登录会启动游戏自身未经修改的程序,并向其提供登录令牌。不会向游戏注入任何内容,也不会更改游戏文件。",
