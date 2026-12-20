@@ -257,6 +257,12 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
 
 /// Why the game asks for a login itself, if it does.
 fn sign_in_note<'a>(app: &App) -> Option<Element<'a, Message>> {
+    let soft = |words| text(words).size(12).color(theme::TEXT_SOFT);
+    if app.product() == model::WARCRAFT_II {
+        let login = t!("Battle.net cannot sign you in to this game. Login in-game with a classic Warcraft II account, which is separate from your Battle.net account. You can create a new account in-game.");
+        let port = t!("To play online, UDP port 6112 must be open in your firewall.");
+        return Some(column![soft(login), soft(port)].spacing(6).into());
+    }
     let words = if classic::find(app.product()).is_some() {
         t!("Battle.net cannot sign you in to this game. Login in-game with a classic Diablo II account, which is separate from your Battle.net account. You can create a new account in-game.")
     } else if !app.could_sign_in(app.product()) {
@@ -268,7 +274,7 @@ fn sign_in_note<'a>(app: &App) -> Option<Element<'a, Message>> {
     } else {
         return None;
     };
-    Some(text(words).size(12).color(theme::TEXT_SOFT).into())
+    Some(soft(words).into())
 }
 
 /// The account's games to choose from, where it has the game more than once.

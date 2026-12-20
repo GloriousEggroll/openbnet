@@ -9162,7 +9162,7 @@ impl App {
     /// openbnet knows both.
     pub fn handoff(&self, product: &str) -> Option<(Handoff, License)> {
         // These have never heard of signing in.
-        if classic::find(product).is_some() {
+        if classic::find(product).is_some() || product == model::WARCRAFT_II {
             return None;
         }
         let (title, variant) = self.shelf.title_for_product(product)?;
@@ -10525,24 +10525,30 @@ mod tests {
     }
 
     #[test]
-    fn the_original_warcraft_has_a_login_of_its_own() {
+    fn the_originals_are_not_played_as_their_remasters() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
-        assert!(app.handoff("w2bn").is_none());
+        assert!(app.handoff("war1").is_none());
         // With the remaster, as the official client has it.
-        let mut remaster = license("W2R", "", "GLOBAL");
-        remaster.title = Some("warcraft2r".to_owned());
+        let remaster = |program, title: &str| {
+            let title = Some(title.to_owned());
+            openbnet_account::License { title, ..license(program, "", "GLOBAL") }
+        };
         let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
-        library.licenses.push(remaster);
-        library.entries.push(openbnet_account::Owned {
-            title: Some("warcraft2r".to_owned()),
+        library.licenses.push(remaster("W1R", "warcraft1r"));
+        library.licenses.push(remaster("W2R", "warcraft2r"));
+        let entry = |title: &str| openbnet_account::Owned {
+            title: Some(title.to_owned()),
             name: "Example".to_owned(),
             evidence: openbnet_account::Evidence::GameAccount,
             status: None,
             region: None,
-        });
+        };
+        library.entries.extend([entry("warcraft1r"), entry("warcraft2r")]);
         assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
-        assert_eq!(app.handoff("w2bn").unwrap().1.program, "W2");
+        assert_eq!(app.handoff("war1").unwrap().1.program, "W1");
+        // This one has accounts of its own, which Battle.net knows nothing of.
+        assert!(app.handoff("w2bn").is_none() && !app.signs_in("w2bn"));
         // Each has versions of its own, and an update is only for one.
         app.installs.insert("w2r".to_owned(), present("1.0.2.3117"));
         app.installs.insert("w2bn".to_owned(), present("2.0.2"));

@@ -398,7 +398,9 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
 
 The Battle.net releases of Diablo and Warcraft II find their login server in the
 Windows registry. openbnet writes there what Blizzard's product configuration says,
-before the first start and whenever it is missing.
+before the first start and whenever it is missing. Warcraft II: Battle.net Edition
+has accounts of its own, so you log in inside the game, and needs UDP port 6112 open
+in your firewall to play online.
 
 ## Finding your way
 

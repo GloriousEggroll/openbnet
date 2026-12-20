@@ -2106,6 +2106,18 @@ fn classic_snapshots() {
     assert!(matches!(&view[..], [Message::OpenLog(shown)] if *shown == log), "{view:?}");
 }
 
+/// What Warcraft II: Battle.net Edition needs to be played online.
+#[test]
+fn warcraft_ii_says_how_to_play_online() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    app.installs.insert("w2bn".to_owned(), present("2.0.2"));
+    let _ = app.update(Message::SelectTitle("bnet-w2"));
+    render(&app, "warcraft-2-note");
+    let port = "To play online, UDP port 6112 must be open in your firewall.";
+    let _ = messages(&app, |ui| drop(ui.find(port).expect("the note")));
+}
+
 /// The regions of Diablo II: Resurrected, in the menu next to Play.
 #[test]
 fn the_region_is_chosen_next_to_play() {

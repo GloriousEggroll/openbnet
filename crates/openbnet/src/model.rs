@@ -192,6 +192,10 @@ pub fn remembered_variant(title: &Title, remembered: Option<&str>) -> &'static V
 const MULTI_ACCOUNT_TITLE: &str = "wow";
 const MULTI_ACCOUNT_PROGRAM: &str = "WoW";
 
+/// Warcraft II: Battle.net Edition. It is of the time before Battle.net
+/// accounts, like the games in `openbnet_core::classic`, and takes no login.
+pub const WARCRAFT_II: &str = "w2bn";
+
 /// Where `product` can be played, for games that let one choose: as in the
 /// official client, only Diablo II: Resurrected and its test realm.
 pub fn regions(product: &str) -> &'static [Region] {

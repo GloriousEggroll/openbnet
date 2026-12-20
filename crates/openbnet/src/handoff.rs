@@ -124,7 +124,6 @@ pub fn unbound_license(product: &str, region: &str) -> Option<License> {
         "gryphon" => ("GRY", "GLOBAL"),
         "drtl" | "drtl2" => ("D1", "GLOBAL"),
         "war1" => ("W1", "GLOBAL"),
-        "w2bn" => ("W2", "GLOBAL"),
         "w1r" => ("W1R", "GLOBAL"),
         "w2r" => ("W2R", "GLOBAL"),
         "rtro" => ("RTRO", region),
