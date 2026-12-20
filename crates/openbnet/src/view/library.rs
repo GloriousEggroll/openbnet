@@ -243,13 +243,14 @@ fn sort(app: &App) -> Element<'_, Message> {
     .on_press(Message::ToggleMenu(Menu::Sort));
     let menu = open.then(|| {
         menu(
-            Sort::ALL
+            app.sorts()
+                .iter()
                 .map(|sort| MenuEntry::Item {
                     label: sort.name().to_owned(),
-                    selected: sort == current,
-                    value: Message::SelectSort(sort),
+                    selected: *sort == current,
+                    value: Message::SelectSort(*sort),
                 })
-                .into(),
+                .collect(),
         )
     });
     let control = popup(control, menu, Width::EndAligned(120.0), Message::CloseMenu);

@@ -416,28 +416,40 @@ pub enum Sort {
     /// The order of the publisher's catalog.
     Featured,
     Name,
+    /// Those that the player does not have first.
+    NotOwned,
 }
 
 impl Sort {
-    pub const ALL: [Sort; 3] = [Sort::Featured, Sort::LastPlayed, Sort::Name];
+    /// For the player's own games, and for all others.
+    pub const OWN: &[Sort] = &[Sort::Featured, Sort::LastPlayed, Sort::Name];
+    pub const GENERAL: &[Sort] =
+        &[Sort::Featured, Sort::LastPlayed, Sort::Name, Sort::NotOwned];
 
     pub fn name(self) -> &'static str {
         match self {
             Sort::LastPlayed => t!("Last Played"),
             Sort::Featured => t!("Featured"),
             Sort::Name => t!("Name"),
+            Sort::NotOwned => t!("Not Owned"),
         }
     }
 
     /// Orders games that come in the order of the catalog, which those never
     /// played keep.
-    pub fn apply(self, entries: &mut [&Entry], last_played: &BTreeMap<String, u64>) {
+    pub fn apply(
+        self,
+        entries: &mut [&Entry],
+        last_played: &BTreeMap<String, u64>,
+        is_owned: impl Fn(&Entry) -> bool,
+    ) {
         match self {
             Sort::LastPlayed => entries.sort_by_key(|entry| {
                 std::cmp::Reverse(last_played.get(entry.title.id).copied())
             }),
             Sort::Featured => {}
             Sort::Name => entries.sort_by_key(|entry| entry.name().to_lowercase()),
+            Sort::NotOwned => entries.sort_by_key(|entry| is_owned(entry)),
         }
     }
 }
@@ -647,7 +659,7 @@ mod tests {
         let order = |sort: Sort, played: &[(&str, u64)]| {
             let played = played.iter().map(|(id, at)| ((*id).to_owned(), *at)).collect();
             let mut entries: Vec<&Entry> = shelf.entries().iter().take(5).collect();
-            sort.apply(&mut entries, &played);
+            sort.apply(&mut entries, &played, |entry| entry.title.id == "diablo4");
             entries.iter().map(|entry| entry.title.id).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -658,6 +670,10 @@ mod tests {
             order(Sort::Name, &[("warcraft3", 5)]),
             ["bnet-old", "bnet-soon", "diablo4", "bnet-exa", "warcraft3"]
         );
+        let mut catalog = order(Sort::Featured, &[]);
+        catalog.retain(|id| *id != "diablo4");
+        catalog.push("diablo4");
+        assert_eq!(order(Sort::NotOwned, &[("diablo4", 5)]), catalog);
     }
 
     #[test]

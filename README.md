@@ -409,7 +409,8 @@ has accounts of its own, so you log in inside the game.
 - **Games** lists what you own or have located, what is installed, your
   favorites, and everything in the catalog. "Last Played" counts launches
   from openbnet only. Your own games are sorted by it at first, all others in
-  Blizzard's order ("Featured").
+  Blizzard's order ("Featured"). From "All Games" on there is also "Not Owned",
+  which puts the games you do not have first.
 - **Install** on a game's page asks for the folder and the language. The
   folder is `~/Games/Battle.net/<game>` unless you change it, there or for all
   games in Settings → Downloads. A folder
