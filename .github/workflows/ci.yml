@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     # Default workspace members and openbnet-webview (GTK 4 / WebKitGTK 6.0).
@@ -88,7 +92,12 @@ jobs:
       - name: Unit tests (openbnet-webpane)
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          just test-webpane
+          set -o pipefail
+          if ! just test-webpane 2>&1 | tee /tmp/webpane.log; then
+            msg=$(tail -n 60 /tmp/webpane.log | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+            echo "::error title=webpane test failure::$msg"
+            exit 101
+          fi
 
       - name: Build (openbnet-webpane)
         run: just build-webpane
