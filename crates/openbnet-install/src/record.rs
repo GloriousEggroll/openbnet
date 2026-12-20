@@ -44,9 +44,10 @@ pub fn complete(install: &Install) {
 }
 
 /// What the official client calls the installation of `product`, where that
-/// is not the product code. From the public catalog.
-fn identifier(product: &str) -> &str {
-    match product {
+/// is not the product code. It also tells the game so when it starts it
+/// (`-uid`). From the public catalog.
+pub fn identifier(product: &str) -> String {
+    let name = match product {
         "hsb" => "hs_beta",
         "pro" => "prometheus",
         "prot" => "prometheus_test",
@@ -60,13 +61,20 @@ fn identifier(product: &str) -> &str {
         "w2bn" => "w2",
         "lazr" => "lazarus",
         "fenristest" => "fenris_ptr",
+        "fenrisb" => "fenris_beta",
+        "osit" => "osi_test",
+        "auksb" => "auks_beta",
+        "foreb" => "fore_beta",
+        "zeusb" => "zeus_beta",
         "s1t" => "s1_ptr",
         "s2t" => "s2_ptr",
         "wow_anniversary" => "wow_classic_anniversary",
         "wowt" => "wow_ptr",
         "wowxptr" => "wow_ptr_x",
-        other => other,
-    }
+        // Such as `lbra-demo`.
+        other => return other.replace('-', "_"),
+    };
+    name.to_owned()
 }
 
 /// The folder of `product` in one that several share, such as `_retail_`.
@@ -187,6 +195,12 @@ mod tests {
 Branch!STRING:0|Active!DEC:1|Build Key!HEX:16|CDN Path!STRING:0|Tags!STRING:0|Version!STRING:0|Product!STRING:0
 us|1|aabb|tpr/hs|Windows enUS speech?:Windows deDE text?|1.2.3|hsb
 ";
+
+    #[test]
+    fn installations_have_names_of_their_own() {
+        let names = ["lazr", "osit", "lbra-demo", "osi"].map(identifier);
+        assert_eq!(names, ["lazarus", "osi_test", "lbra_demo", "osi"]);
+    }
 
     #[test]
     fn a_game_gets_the_record_it_lacks() {

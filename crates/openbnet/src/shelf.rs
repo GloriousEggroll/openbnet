@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
-use openbnet_account::Library;
+use openbnet_account::{Library, License};
 use openbnet_content::{Game, Presentation, Target};
 use openbnet_core::catalog::{self, Franchise, LIVE, TITLES, Title, Variant};
 use serde::{Deserialize, Serialize};
@@ -57,6 +57,13 @@ impl Entry {
         self.game.as_ref().is_some_and(|game| game.is_new)
     }
 
+    /// The account's license for a game that only the publisher's catalog
+    /// knows, such as those of Call of Duty: it has the game's program code.
+    pub fn license<'a>(&self, library: &'a Library) -> Option<&'a License> {
+        let game = self.game.as_ref().filter(|_| self.is_outside())?;
+        library.licenses.iter().find(|it| it.program.eq_ignore_ascii_case(&game.id))
+    }
+
     pub fn is_owned(&self, library: &Library) -> bool {
         if !self.is_outside() {
             return self.title.is_owned(|id| library.owns(id));
@@ -64,10 +71,7 @@ impl Entry {
         let Some(game) = &self.game else {
             return false;
         };
-        library
-            .licenses
-            .iter()
-            .any(|license| license.program.eq_ignore_ascii_case(&game.id))
+        self.license(library).is_some()
             || library.entries.iter().any(|entry| {
                 entry.title.is_none() && plain_name(&entry.name) == plain_name(&game.name)
             })

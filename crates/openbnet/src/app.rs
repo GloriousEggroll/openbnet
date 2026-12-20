@@ -9170,7 +9170,10 @@ impl App {
         let license = match self.selected_license(product, &licenses) {
             Some(license) => Some(license),
             // Other games have one license, which there is no menu for.
-            None => self.library().and_then(|library| model::only_license(library, title, variant)),
+            None => self.library().and_then(|library| {
+                let outside = || self.shelf.get(title.id)?.license(library).filter(|_| !variant.test);
+                model::only_license(library, title, variant).or_else(outside)
+            }),
         };
         let mut license = match license {
             Some(license) => license.clone(),
@@ -10571,6 +10574,25 @@ mod tests {
         send(&mut app, Message::SelectTitle("bnet-w2"));
         assert_eq!(app.product(), "w2bn");
         assert!(app.collection(Collection::Mine).iter().any(|it| it.title.id == "bnet-w2"));
+    }
+
+    #[test]
+    fn a_game_of_the_publishers_catalog_is_signed_in_on_its_license() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let game = openbnet_content::Game {
+            id: "LAZR".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["lazr".to_owned(), "lazr-test".to_owned()],
+            ..Default::default()
+        };
+        app.shelf.update(&[game], |_| None);
+        assert!(app.handoff("lazr").is_none());
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.push(license("LAZR", "", "US"));
+        let (handoff, license) = app.handoff("lazr").unwrap();
+        assert_eq!((handoff.program().as_str(), license.region.as_str()), ("LAZR", "US"));
+        assert!(app.could_sign_in("lazr") && !app.could_sign_in("lazr-test"));
     }
 
     /// Presses Play; openbnet has the helper but maybe no token.

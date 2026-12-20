@@ -134,8 +134,8 @@ Some examples, with Blizzard's configuration as it was on December 19, 2026:
 | --- | --- | --- |
 | World of Warcraft | `WoW.exe` | `WoW.exe -launcherlogin -uid wow` |
 | Diablo IV | `Diablo IV.exe -nostreamline -sso -launch` | `Diablo IV.exe -nostreamline -sso -launch -uid fenris` |
-| Hearthstone | `Hearthstone.exe -launch` | `Hearthstone.exe -launch -uid hsb` |
-| Overwatch | `Overwatch.exe` | `Overwatch.exe -uid pro` |
+| Hearthstone | `Hearthstone.exe -launch` | `Hearthstone.exe -launch -uid hs_beta` |
+| Overwatch | `Overwatch.exe` | `Overwatch.exe -uid prometheus` |
 
 The token is **never** in the launch arguments, where other programs could see
 it.

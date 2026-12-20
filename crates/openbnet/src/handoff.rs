@@ -95,6 +95,7 @@ impl Handoff {
     /// What `product` is started with, where its own configuration says
     /// `own`.
     fn arguments(self, product: &str, own: Vec<String>) -> Vec<String> {
+        let product = &openbnet_install::identifier(product);
         match self {
             // Its own matter: those of the Anniversary realms say which
             // game this is.
@@ -309,7 +310,8 @@ pub mod tests {
         let hearthstone = of("WTCG", "").unwrap();
         assert_eq!(hearthstone.program(), "WTCG");
         assert_eq!(hearthstone.prompt(), "Sign in to Example");
-        assert_eq!(hearthstone.arguments("hsb", vec!["-launch".to_owned()]), ["-launch", "-uid", "hsb"]);
+        assert_eq!(hearthstone.arguments("hsb", vec!["-launch".to_owned()]), ["-launch", "-uid", "hs_beta"]);
+        assert_eq!(hearthstone.arguments("lazr", Vec::new()), ["-uid", "lazarus"]);
         assert_eq!(of("", ""), None);
         let own = vec!["-sso".to_owned(), "-launch".to_owned()];
         let diablo = Handoff::DiabloIv.arguments("fenris", own);
