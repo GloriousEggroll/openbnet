@@ -94,8 +94,8 @@ With the services on, it also keeps a **login token**. That token is what the
 login server accepts, and it is used to sign you in to the games you start.
 
 Both are stored in your desktop's keyring (GNOME Keyring, KDE Wallet and
-others). If you have no keyring, they are in files only your user can read.
-Signing out deletes them. More detail is in [PRIVACY.md](PRIVACY.md).
+others). A keyring is required: without one, OpenBattlenet does not sign you
+in, and never keeps these in a file. Signing out deletes them. More detail is in [PRIVACY.md](PRIVACY.md).
 
 ## How games are started, and what auto-login adds
 

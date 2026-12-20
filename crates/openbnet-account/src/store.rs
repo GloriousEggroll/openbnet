@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The files under `<data_dir>/account/`.
 //!
-//! Credentials (the session's cookies, the games' tokens) go to the keyring
-//! and only without one to files here. All files are written owner-only, inside an owner-only directory, and
-//! replaced atomically so a crash never leaves half a session behind.
+//! Credentials (the session's cookies, the games' tokens) go to the keyring,
+//! which is required: on a system without one, nothing is signed in. All files
+//! are written owner-only, inside an owner-only directory, and replaced
+//! atomically so a crash never leaves half a session behind.
 
 use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
@@ -57,9 +58,9 @@ impl fmt::Debug for Session {
 /// The account's data: files in one directory, and the credentials among it
 /// in a [`Vault`] when there is one.
 ///
-/// Without a vault, or on a system that has no keyring, credentials are in
-/// owner-only files instead. A keyring that exists but is locked is an
-/// error: secrets never end up in a file because a prompt was dismissed.
+/// Without a vault, for tests, credentials are in owner-only files instead.
+/// A system that has no keyring, or one that is locked, is an error: secrets
+/// never end up in a file.
 #[derive(Clone)]
 pub(crate) struct Store {
     pub dir: PathBuf,
@@ -96,7 +97,7 @@ impl Store {
         // Also a file from before the keyring was used: moved there now.
         if let Some(session) = read_json::<Session>(&self.dir.join(SESSION_FILE)) {
             if self.vault.is_some() {
-                self.save_session(&session)?;
+                self.move_from_file(SESSION_FILE, || self.save_session(&session))?;
             }
             return Ok(Some(session));
         }
@@ -141,7 +142,7 @@ impl Store {
     pub fn game_tokens(&self) -> Result<BTreeMap<String, String>, Error> {
         if let Some(tokens) = read_json(&self.dir.join(TOKENS_FILE)) {
             if self.vault.is_some() {
-                self.save_game_tokens(&tokens)?;
+                self.move_from_file(TOKENS_FILE, || self.save_game_tokens(&tokens))?;
             }
             return Ok(tokens);
         }
@@ -157,6 +158,23 @@ impl Store {
         Ok(())
     }
 
+    /// Moves what an older openbnet kept in the file `name` to the keyring
+    /// with `save`. Without a keyring the file is deleted: it is not kept
+    /// anywhere then.
+    fn move_from_file(
+        &self,
+        name: &str,
+        save: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        match save() {
+            Err(Error::NoKeyring) => {
+                remove_file(&self.dir.join(name))?;
+                Err(Error::NoKeyring)
+            }
+            other => other,
+        }
+    }
+
     fn secret<T: for<'de> Deserialize<'de>>(&self, name: &str) -> Result<Option<T>, Error> {
         let Some(vault) = &self.vault else { return Ok(None) };
         match vault.get(name, self.ask) {
@@ -167,13 +185,13 @@ impl Store {
     }
 
     /// Puts a secret into the vault and makes sure it can be read back.
-    /// False when there is no vault to put it into.
+    /// False when there is no vault to put it into; a system without a
+    /// keyring is [`Error::NoKeyring`].
     fn keep_secret<T: Serialize>(&self, name: &str, value: &T) -> Result<bool, Error> {
         let Some(vault) = &self.vault else { return Ok(false) };
         let bytes = serde_json::to_vec(value).map_err(io::Error::other)?;
         match vault.set(name, &bytes, self.ask) {
             Ok(()) => {}
-            Err(Error::NoKeyring) => return Ok(false),
             Err(error) => return Err(error),
         }
         // The caller deletes the file next, so this must really be there.
@@ -505,15 +523,23 @@ mod tests {
     }
 
     #[test]
-    fn without_a_keyring_private_files_are_used() {
+    fn without_a_keyring_nothing_is_kept() {
         let temp = tempfile::tempdir().unwrap();
+        let tokens = BTreeMap::from([("WoW".to_owned(), "secret-token".to_owned())]);
         let vault = Arc::new(FakeVault::default());
         vault.become_(State::Missing);
         let store = Store::with_vault(temp.path().to_owned(), vault);
-        store.save_session(&session()).unwrap();
-        assert_eq!(store.session().unwrap(), Some(session()));
-        assert_eq!(names(temp.path()), [SESSION_FILE]);
-        assert_eq!(mode(&temp.path().join(SESSION_FILE)), 0o600);
-        store.clear().unwrap();
+        assert!(matches!(store.save_session(&session()), Err(Error::NoKeyring)));
+        assert!(matches!(store.save_game_tokens(&tokens), Err(Error::NoKeyring)));
+        assert!(names(temp.path()).is_empty(), "{:?}", names(temp.path()));
+        assert!(store.session().unwrap().is_none());
+
+        // What an older openbnet kept in files is deleted, not used.
+        let older = Store::files(temp.path().to_owned());
+        older.save_session(&session()).unwrap();
+        older.save_game_tokens(&tokens).unwrap();
+        assert!(matches!(store.session(), Err(Error::NoKeyring)));
+        assert!(matches!(store.game_tokens(), Err(Error::NoKeyring)));
+        assert!(names(temp.path()).is_empty(), "{:?}", names(temp.path()));
     }
 }

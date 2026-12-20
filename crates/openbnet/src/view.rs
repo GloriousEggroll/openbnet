@@ -675,6 +675,15 @@ fn wide_button(label: &str, style: fn(&iced::Theme, button::Status) -> button::S
 
 pub const LOGIN_SIZE: Size = Size::new(400.0, 600.0);
 
+/// What [`openbnet_account::Error::NoKeyring`] says.
+const NO_KEYRING: &str = mark!("OpenBattlenet needs a desktop keyring, such as GNOME Keyring or \
+    KDE Wallet, to keep your sign-in, and none is running.");
+
+/// An error of the sign-in, in the client's language where it has one.
+fn in_language(error: &str) -> &str {
+    if error == NO_KEYRING { crate::tr::text(NO_KEYRING) } else { error }
+}
+
 /// The login window: the check of the saved session at the start, and what
 /// to do when that or signing in did not work.
 pub fn login<'a>(app: &'a App, login: &'a Login) -> Element<'a, Message> {
@@ -819,7 +828,7 @@ fn login_choice(login: &Login) -> Element<'_, Message> {
         .into(),
         Login::Failed { error } => column![
             heading(t!("Could not sign in")),
-            text(t!("Sign-in failed: {error}", error = error))
+            text(t!("Sign-in failed: {error}", error = in_language(error)))
                 .size(14)
                 .color(theme::ERROR),
             body_text(
@@ -874,3 +883,12 @@ fn source_credit<'a>() -> Element<'a, Message> {
 
 #[cfg(test)]
 mod snapshot_tests;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_keyring_error_is_the_account_crates() {
+        assert_eq!(super::NO_KEYRING, openbnet_account::Error::NoKeyring.to_string());
+        assert_eq!(super::in_language("other"), "other");
+    }
+}

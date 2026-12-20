@@ -449,6 +449,7 @@
   "Notification Categories": "หมวดหมู่การแจ้งเตือน",
   "Notification Settings": "การตั้งค่าการแจ้งเตือน",
   "Not Owned": "ยังไม่มี",
+  "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep your sign-in, and none is running.": "OpenBattlenet ต้องใช้พวงกุญแจของเดสก์ท็อป เช่น GNOME Keyring หรือ KDE Wallet เพื่อเก็บการล็อกอินของคุณ แต่ไม่มีพวงกุญแจใดทำงานอยู่",
   "Xbox Game Pass": "Xbox Game Pass",
   "Notification Settings for {name}": "การตั้งค่าการแจ้งเตือนสำหรับ {name}",
   "Notifications": "การแจ้งเตือน",

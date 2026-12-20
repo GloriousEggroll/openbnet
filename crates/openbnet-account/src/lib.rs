@@ -339,8 +339,11 @@ pub enum Error {
     #[error("the desktop's keyring failed: {0}")]
     Keyring(String),
 
-    /// Never returned: credentials are in files on such systems.
-    #[error("this system has no keyring")]
+    /// Credentials are kept nowhere else, so nobody can sign in.
+    #[error(
+        "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep \
+         your sign-in, and none is running."
+    )]
     NoKeyring,
 
     #[error(transparent)]

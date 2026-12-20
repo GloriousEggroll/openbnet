@@ -18,7 +18,7 @@ tracking.
 
 ## What is kept on your computer
 
-- The session, and the login token if there is one, are kept in your desktop's keyring. Without a keyring, they are in files that only your user can read.
+- The session, and the login token if there is one, are kept in your desktop's keyring. A keyring is required: without one, OpenBattlenet does not sign you in, and these are never kept in a file.
 - Your BattleTag and library are in ~/.local/share/openbnet/account.
 - Your settings are in ~/.config/openbnet/settings.json. They include your notifications, with the names of the people and groups they are about.
 - Game and sign-in logs are in ~/.local/share/openbnet/logs. Games write what they like to their log.

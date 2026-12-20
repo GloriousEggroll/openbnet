@@ -449,6 +449,7 @@
   "Notification Categories": "Benachrichtigungskategorien",
   "Notification Settings": "Benachrichtigungseinstellungen",
   "Not Owned": "Nicht im Besitz",
+  "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep your sign-in, and none is running.": "OpenBattlenet benötigt einen Schlüsselbund des Desktops wie GNOME Keyring oder KDE Wallet, um deine Anmeldung zu behalten, und es läuft keiner.",
   "Xbox Game Pass": "Xbox Game Pass",
   "Notification Settings for {name}": "Benachrichtigungseinstellungen für {name}",
   "Notifications": "Benachrichtigungen",

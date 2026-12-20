@@ -449,6 +449,7 @@
   "Notification Categories": "Categorie di notifiche",
   "Notification Settings": "Impostazioni notifiche",
   "Not Owned": "Non posseduti",
+  "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep your sign-in, and none is running.": "OpenBattlenet ha bisogno di un portachiavi del desktop, come GNOME Keyring o KDE Wallet, per conservare l’accesso, e non ce n’è nessuno in esecuzione.",
   "Xbox Game Pass": "Xbox Game Pass",
   "Notification Settings for {name}": "Impostazioni notifiche per {name}",
   "Notifications": "Notifiche",
