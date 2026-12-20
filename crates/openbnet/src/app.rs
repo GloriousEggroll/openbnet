@@ -141,6 +141,10 @@ impl AccountPage {
     }
 }
 
+/// How long the start waits for the login server at most. After that the
+/// client opens without its answer.
+const LOGIN_WAIT: Duration = Duration::from_secs(15);
+
 /// The account's overview: where a page about the account starts before its
 /// region is known.
 const OVERVIEW: &str = "https://account.blizzard.com/overview";
@@ -1212,6 +1216,8 @@ pub enum Message {
     /// "Sign in" in the client, after the session ended, and in the login
     /// window, where it could not be checked.
     SignInAgain,
+    /// The login server took too long to say whether it takes the login.
+    LoginWaited,
     LibraryRefreshed(Result<Library, AccountError>),
     SignOut,
     SessionDeleted(Result<(), String>),
@@ -1399,6 +1405,9 @@ pub struct App {
     /// The services are on, but the login server has no login of this
     /// account that it takes: signing in again makes one.
     pub friends_need_sign_in: bool,
+    /// openbnet starts, and the client opens once the login server has said
+    /// whether it takes the stored login.
+    login_wait: bool,
     /// The account signed in somewhere else, which ended the connection:
     /// openbnet stays offline until the user goes online.
     pub signed_in_elsewhere: bool,
@@ -1635,6 +1644,7 @@ impl App {
             reset_asked: false,
             services_asked: false,
             friends_need_sign_in: false,
+            login_wait: false,
             signed_in_elsewhere: false,
             elsewhere_asked: false,
             saved_shown: None,
@@ -2896,7 +2906,8 @@ impl App {
         self.cancel_game_sign_in();
         self.friends_need_sign_in = false;
         self.disconnect();
-        Task::none()
+        // Nothing is going to answer any more.
+        self.login_answered(Ok(()))
     }
 
     /// Everything under Settings › App but the language, as the official
@@ -3142,9 +3153,15 @@ impl App {
                 Task::none()
             }
             Message::Social(link::Update::VoiceLost) => self.voice_lost(),
+            Message::Social(link::Update::SignedIn | link::Update::Unreachable)
+            | Message::LoginWaited => self.login_answered(Ok(())),
             Message::Social(link::Update::SignedOut) => {
                 self.link = None;
                 self.end_voice();
+                // At the start, signing in comes before the client.
+                if self.login_wait {
+                    return self.login_answered(Err(AccountError::SignedOut));
+                }
                 // The panel says how to get one.
                 self.friends_need_sign_in = self.settings.client.online_services;
                 Task::none()
@@ -6444,6 +6461,15 @@ impl App {
             Message::SessionChecked(result) => {
                 if result.is_ok() {
                     self.last_renewal = Some(unix_now());
+                    // Friends, chat and the games need a login of their own,
+                    // which may have ended although the site's has not. The
+                    // connection that tells is the one the client then uses.
+                    if self.flow.login() == Some(&model::Login::Checking) && self.may_connect() {
+                        self.login_wait = true;
+                        let late = async { tokio::time::sleep(LOGIN_WAIT).await };
+                        let late = Task::perform(late, |()| Message::LoginWaited);
+                        return Task::batch([self.connect(), late]);
+                    }
                 }
                 self.handle(Event::Checked(result))
             }
@@ -6939,6 +6965,14 @@ impl App {
             self.ask_link(link::Request::Voice(true));
         }
         Task::run(updates, Message::Social)
+    }
+
+    /// Goes on with the start, if it waited for the login server.
+    fn login_answered(&mut self, result: Result<(), AccountError>) -> Task<Message> {
+        if !std::mem::take(&mut self.login_wait) {
+            return Task::none();
+        }
+        self.handle(Event::Checked(result))
     }
 
     /// Forgets that the account signed in somewhere else.
@@ -10624,6 +10658,53 @@ mod tests {
     }
 
     #[test]
+    fn the_client_opens_once_the_login_server_took_the_login() {
+        let start = |services: bool| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app(dir.path());
+            app.settings.client.online_services = services;
+            app.client_window = None;
+            let profile = Some(someone("Example#1"));
+            send(&mut app, Message::AccountLoaded(Ok(SavedAccount { profile, library: None })));
+            send(&mut app, Message::SessionChecked(Ok(())));
+            (dir, app)
+        };
+        assert!(start(false).1.client_window.is_some(), "nothing to wait for");
+
+        // Refused: the sign-in page, and the client never opened.
+        let (_dir, mut app) = start(true);
+        assert!(app.client_window.is_none() && app.login_window.is_some());
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(app.client_window.is_none() && app.login_window.is_none());
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+        send(&mut app, Message::LoginWaited);
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+        // Signed in to the site only, as the login server was out of reach:
+        // the panel says so, rather than asking again and again.
+        let result = Ok(someone("Example#1"));
+        send(&mut app, Message::SignInFinished { surface: Surface::Window, result });
+        assert!(app.client_window.is_some());
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(app.client_window.is_some() && app.friends_need_sign_in);
+
+        // Taken, or no answer, which says nothing about the login.
+        for answer in [
+            Message::Social(link::Update::SignedIn),
+            Message::Social(link::Update::Unreachable),
+            Message::LoginWaited,
+        ] {
+            let (_dir, mut app) = start(true);
+            send(&mut app, answer);
+            assert!(app.client_window.is_some() && app.login_window.is_none());
+        }
+        // Switched off in the settings of the login window meanwhile.
+        let (_dir, mut app) = start(true);
+        app.settings.client.online_services = false;
+        let _ = app.apply_services();
+        assert!(app.client_window.is_some());
+    }
+
+    #[test]
     fn games_openbnet_cannot_sign_in_start_as_before() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
@@ -10753,6 +10834,9 @@ mod tests {
         send(app, Message::AccountLoaded(Ok(saved)));
         assert!(app.client_window.is_none() && app.login_window.is_some());
         send(app, Message::SessionChecked(Ok(())));
+        if app.settings.client.online_services {
+            send(app, Message::Social(link::Update::SignedIn));
+        }
         assert!(app.client_window.is_some() && app.login_window.is_none());
         assert!(app.account.as_ref().unwrap().refreshing);
     }

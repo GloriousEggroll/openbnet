@@ -31,6 +31,11 @@ pub enum Update {
     Limits(chat::Limits),
     /// The friends and the bell as they are now.
     Shown { friends: Vec<Friend>, notifications: Notifications },
+    /// The server took the stored login.
+    SignedIn,
+    /// There is no connection for now, which says nothing about the login.
+    /// Another is tried later.
+    Unreachable,
     /// The stored login is no longer taken; the thread has ended.
     SignedOut,
     /// The account signed in somewhere else, which ended the connection; so
@@ -458,6 +463,7 @@ fn run(
     loop {
         let ended = match account.login_connection() {
             Ok(mut connection) => {
+                let _ = updates.unbounded_send(Update::SignedIn);
                 let since = Instant::now();
                 let ended =
                     follow(&mut connection, &mut presence, &mut kept, &mut speaking, requests, updates);
@@ -486,7 +492,10 @@ fn run(
                 return;
             }
             Ok(Ended::Dropped) => eprintln!("openbnet: the connection ended; opening another"),
-            Err(error) => eprintln!("openbnet: no connection for now: {error}"),
+            Err(error) => {
+                eprintln!("openbnet: no connection for now: {error}");
+                let _ = updates.unbounded_send(Update::Unreachable);
+            }
         }
         let wait = retry_after(failures, jitter());
         failures += 1;

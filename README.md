@@ -262,7 +262,8 @@ While it is off, which it is at first:
 
 Switching it on may ask you to sign in again, because the login that server
 takes comes from the client's sign-in page: the friends panel then has a
-"Sign in again" button. Switching it off ends the connection at once; a login
+"Sign in again" button. When openbnet starts and that server no longer takes
+the login, the sign-in page comes up before the client. Switching it off ends the connection at once; a login
 kept from before stays in the keyring, unused, until you log out. "Reset to
 Defaults" on that page switches it off too.
 
