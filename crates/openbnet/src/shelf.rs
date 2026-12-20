@@ -451,6 +451,16 @@ impl Entry {
     pub fn in_game_pass(&self) -> bool {
         self.game.as_ref().is_some_and(|game| game.game_pass)
     }
+
+    /// Whether a version of the game has Ricochet, which does not run on
+    /// Linux.
+    pub fn has_ricochet(&self) -> bool {
+        use crate::model::{AutoLogin, auto_login};
+        let ricochet = |product: &str| auto_login(product) == Some(AutoLogin::Ricochet);
+        let products = self.game.as_ref().map(|game| game.products.as_slice()).unwrap_or_default();
+        products.iter().any(|product| ricochet(product))
+            || self.title.variants.iter().any(|variant| ricochet(variant.product))
+    }
 }
 
 /// Whether a game is what someone types `search` for: every word of it
@@ -678,6 +688,9 @@ mod tests {
             game: Some(Game { game_pass: true, ..Default::default() }),
         };
         assert!(included.in_game_pass() && !shelf.entries()[1].in_game_pass());
+        let products = vec!["nina".to_owned()];
+        let ricochet = Entry { game: Some(Game { products, ..Default::default() }), ..included };
+        assert!(ricochet.has_ricochet() && !shelf.entries()[1].has_ricochet());
     }
 
     #[test]

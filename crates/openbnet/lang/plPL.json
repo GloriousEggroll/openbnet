@@ -449,6 +449,7 @@
   "Notification Categories": "Kategorie powiadomień",
   "Notification Settings": "Ustawienia powiadomień",
   "Not Owned": "Nieposiadane",
+  "Contains Ricochet anti-cheat, which is not compatible with Linux": "Zawiera zabezpieczenie Ricochet, które nie jest zgodne z systemem Linux",
   "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep your sign-in, and none is running.": "OpenBattlenet potrzebuje pęku kluczy pulpitu, takiego jak GNOME Keyring lub KDE Wallet, aby przechować logowanie, a żaden nie jest uruchomiony.",
   "Xbox Game Pass": "Xbox Game Pass",
   "Notification Settings for {name}": "Ustawienia powiadomień: {name}",

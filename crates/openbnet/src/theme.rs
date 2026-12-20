@@ -702,6 +702,14 @@ pub fn cover_star(tagged: bool) -> impl Fn(&Theme, button::Status) -> button::St
     }
 }
 
+/// Behind a mark on a cover that is not a button, as the star's.
+pub fn cover_mark(_: &Theme) -> container::Style {
+    container::Style {
+        border: border::rounded(3),
+        ..fill(Shade::rgb(0x11, 0x12, 0x18).get())
+    }
+}
+
 /// Official: `.game-search-input`, `--blz-white-opacity-06`.
 pub fn search_box(_: &Theme) -> container::Style {
     container::Style {

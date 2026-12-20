@@ -346,15 +346,46 @@ fn covers(app: &App, width: f32) -> Element<'_, Message> {
         .into()
 }
 
+/// A penguin, crossed out: drawn for openbnet.
+const NO_LINUX: &str = concat!(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">"#,
+    // The penguin: body, belly, eyes, beak and feet.
+    r##"<ellipse cx="8" cy="8.6" rx="4.1" ry="5.4" fill="#1b1c22" stroke="#a8aab3" stroke-width="0.7"/>"##,
+    r##"<ellipse cx="8" cy="10" rx="2.6" ry="3.6" fill="#f2f2f2"/>"##,
+    r##"<circle cx="6.9" cy="5.5" r="0.85" fill="#f2f2f2"/>"##,
+    r##"<circle cx="9.1" cy="5.5" r="0.85" fill="#f2f2f2"/>"##,
+    r##"<circle cx="7.05" cy="5.65" r="0.4" fill="#1b1c22"/>"##,
+    r##"<circle cx="8.95" cy="5.65" r="0.4" fill="#1b1c22"/>"##,
+    r##"<path d="M6.9 6.9h2.2L8 8.1z" fill="#f5a623"/>"##,
+    r##"<ellipse cx="6.2" cy="14" rx="1.5" ry="0.7" fill="#f5a623"/>"##,
+    r##"<ellipse cx="9.8" cy="14" rx="1.5" ry="0.7" fill="#f5a623"/>"##,
+    // Not allowed: a red ring with a bar across.
+    r##"<circle cx="8" cy="8" r="6.9" fill="none" stroke="#e0201b" stroke-width="1.8"/>"##,
+    r##"<path d="M3.1 3.1l9.8 9.8" stroke="#e0201b" stroke-width="1.8"/>"##,
+    "</svg>",
+);
+
+/// The mark of such a game, which says so when the pointer is on it.
+fn no_linux<'a>() -> Element<'a, Message> {
+    let picture = iced::widget::svg(iced::widget::svg::Handle::from_memory(NO_LINUX.as_bytes()))
+        .width(15)
+        .height(15);
+    let mark = container(picture).center(19).style(theme::cover_mark);
+    let words = t!("Contains Ricochet anti-cheat, which is not compatible with Linux");
+    super::tip(mark, Some(words.to_owned()), iced::widget::tooltip::Position::Bottom)
+}
+
 fn cover<'a>(app: &'a App, entry: &Entry) -> Element<'a, Message> {
     let title = entry.title;
+    // Greyed out where it cannot be played.
+    let opacity = if entry.has_ricochet() { 0.35 } else { 1.0 };
     let art = app.cover(entry).and_then(|key| app.gallery.get(&key));
     let art: Element<'a, Message> = match art {
         // Not every picture is exactly as tall and wide. It is not the first
         // layer because only the others are clipped by every renderer.
         Some(art) => stack![
             container(space()).width(Fill).height(Fill),
-            rounded_picture(art, ContentFit::Cover, 1.0, Radius::new(4.0)),
+            rounded_picture(art, ContentFit::Cover, opacity, Radius::new(4.0)),
         ]
         .width(Fill)
         .height(Fill)
@@ -367,7 +398,11 @@ fn cover<'a>(app: &'a App, entry: &Entry) -> Element<'a, Message> {
                 .align_x(Alignment::Center),
         ))
         .padding(10)
-        .style(theme::cover_blank(theme::accent(title)))
+        .style(theme::cover_blank(if opacity < 1.0 {
+            theme::PAUSED.get()
+        } else {
+            theme::accent(title)
+        }))
         .into(),
     };
     let art = button(art)
@@ -388,6 +423,8 @@ fn cover<'a>(app: &'a App, entry: &Entry) -> Element<'a, Message> {
         .padding(0)
         .style(theme::cover_star(entry.is_new()))
         .on_press(Message::ToggleFavorite(title.id));
+
+    let no_linux = entry.has_ricochet().then(no_linux);
 
     let tag = entry.is_new().then(|| {
         container(text(t!("NEW")).size(10).font(bold()))
@@ -412,7 +449,7 @@ fn cover<'a>(app: &'a App, entry: &Entry) -> Element<'a, Message> {
             .into()
     };
     column![
-        stack![art, container(row![star, tag]).padding(4)],
+        stack![art, container(row![star, tag, space::horizontal(), no_linux]).padding(4)],
         column![
             text(entry.name().to_owned()).size(11).font(bold()),
             detail,

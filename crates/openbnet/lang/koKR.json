@@ -449,6 +449,7 @@
   "Notification Categories": "알림 범주",
   "Notification Settings": "알림 설정",
   "Not Owned": "미보유",
+  "Contains Ricochet anti-cheat, which is not compatible with Linux": "Linux와 호환되지 않는 Ricochet 안티 치트가 포함되어 있습니다",
   "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep your sign-in, and none is running.": "OpenBattlenet이 로그인 정보를 보관하려면 GNOME Keyring이나 KDE Wallet 같은 데스크톱 키링이 필요하지만, 실행 중인 키링이 없습니다.",
   "Xbox Game Pass": "Xbox Game Pass",
   "Notification Settings for {name}": "{name} 알림 설정",
