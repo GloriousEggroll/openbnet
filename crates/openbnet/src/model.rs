@@ -497,7 +497,7 @@ pub fn plan_launch(
         .game()
         .ok_or_else(|| PlanError::NoGameBinary(product.to_owned()))?;
     Ok(Launch {
-        exe: install.root.join(config.path_in_install(game)),
+        exe: config.program_in(&install.root, game),
         args: game.launch_arguments.clone(),
         proton: proton.to_owned(),
         game_id: openbnet_runner::game_id(product),

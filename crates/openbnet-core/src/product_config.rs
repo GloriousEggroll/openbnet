@@ -3,7 +3,7 @@
 //! product is laid out on disk and how its binaries are started.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -217,6 +217,26 @@ impl ProductConfig {
             Some(folder) => folder.join(&binary.relative_path),
             None => binary.relative_path.clone(),
         }
+    }
+
+    /// Where `binary` is in the installation in `root`. The configuration may
+    /// say `WoW.exe` where the game has `Wow.exe`, which are one to Windows.
+    pub fn program_in(&self, root: &Path, binary: &Binary) -> PathBuf {
+        let path = self.path_in_install(binary);
+        let exact = root.join(&path);
+        if exact.exists() {
+            return exact;
+        }
+        let found = path.iter().try_fold(root.to_owned(), |folder, name| {
+            let exact = folder.join(name);
+            if exact.exists() {
+                return Some(exact);
+            }
+            let mut entries = std::fs::read_dir(folder).ok()?.flatten();
+            let entry = entries.find(|entry| entry.file_name().eq_ignore_ascii_case(name))?;
+            Some(entry.path())
+        });
+        found.unwrap_or(exact)
     }
 }
 
@@ -478,6 +498,22 @@ mod tests {
         let config = ProductConfig::parse(&bytes).unwrap();
         let game = config.game().unwrap();
         assert_eq!(config.path_in_install(game), PathBuf::from("_retail_/Demo.exe"));
+    }
+
+    #[test]
+    fn a_program_is_found_whatever_its_letters_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = config(
+            r#"{ "game": { "relative_path": "X64/DeMo.exe" } }"#,
+            r#", "shared_container_default_subfolder": "_retail_""#,
+        );
+        let config = ProductConfig::parse(&bytes).unwrap();
+        let find = || config.program_in(dir.path(), config.game().unwrap());
+        assert_eq!(find(), dir.path().join("_retail_/X64/DeMo.exe"));
+        let program = dir.path().join("_retail_/x64/Demo.exe");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        assert_eq!(find(), program);
     }
 
     #[test]
