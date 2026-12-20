@@ -255,24 +255,43 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     panel.into()
 }
 
-/// Why the game asks for a login itself, if it does.
+/// Whether Play signs the game in, and what to do where it does not. `None`
+/// while openbnet cannot tell.
 fn sign_in_note<'a>(app: &App) -> Option<Element<'a, Message>> {
+    let product = app.product();
     let soft = |words| text(words).size(12).color(theme::TEXT_SOFT);
-    let is_warcraft = app.product() == model::WARCRAFT_II;
-    let words = if is_warcraft || classic::find(app.product()).is_some() {
-        t!("Auto-login does not work with classic Battle.net games. Login in-game with a classic Battle.net account, which is separate from your Battle.net account. You can create a new account in-game.")
-    } else if !app.could_sign_in(app.product()) {
+    let is_warcraft = product == model::WARCRAFT_II;
+    if is_warcraft || classic::find(product).is_some() {
+        let login = t!("Auto-login does not work with classic Battle.net games. Login in-game with a classic Battle.net account, which is separate from your Battle.net account. You can create a new account in-game.");
+        let port = is_warcraft
+            .then(|| soft(t!("To play online, UDP port 6112 must be open in your firewall.")));
+        let mark = auto_login(false, t!("Battle.net Auto-login not supported."));
+        return Some(column![mark, soft(login), port].spacing(6).into());
+    }
+    if !app.could_sign_in(product) {
         return None;
-    } else if !app.settings.client.online_services {
-        t!("OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.")
+    }
+    Some(if !app.settings.client.online_services {
+        auto_login(false, t!("Battle.net Auto-login requires Battle.net services to be enabled."))
     } else if app.signed_in_elsewhere {
-        t!("OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.")
+        auto_login(false, t!("OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account."))
     } else {
-        return None;
+        auto_login(true, t!("Battle.net Auto-login supported."))
+    })
+}
+
+/// A small box, ticked or crossed out, and what it says. Not to be pressed.
+fn auto_login<'a>(works: bool, words: &'static str) -> Element<'a, Message> {
+    const SIZE: f32 = 15.0;
+    let (mark, color) = match works {
+        true => (Icon::Check, theme::ONLINE),
+        false => (Icon::Close, theme::TEXT_SOFT),
     };
-    let port = is_warcraft
-        .then(|| soft(t!("To play online, UDP port 6112 must be open in your firewall.")));
-    Some(column![soft(words), port].spacing(6).into())
+    let mark = center(icon(mark, 11, color)).width(SIZE).height(SIZE).style(move |_| {
+        let border = iced::Border { color: color.into(), width: 1.0, radius: Radius::new(3) };
+        container::Style { border, ..Default::default() }
+    });
+    row![mark, text(words).size(12).color(theme::TEXT_SOFT).width(Fill)].spacing(7).into()
 }
 
 /// The account's games to choose from, where it has the game more than once.

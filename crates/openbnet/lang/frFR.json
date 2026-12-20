@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "Nombre maximal de bannissements atteint. Levez d’abord un bannissement existant.",
   "Ban {name}?": "Bannir {name} ?",
   "Ban/Un-ban Members": "Bannir/débannir des membres",
+  "Battle.net Auto-login not supported.": "Connexion automatique à Battle.net non prise en charge.",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "La connexion automatique à Battle.net nécessite l’activation des services Battle.net.",
+  "Battle.net Auto-login supported.": "Connexion automatique à Battle.net prise en charge.",
   "Battle.net Services": "Services Battle.net",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net et tous les noms de jeux, images et logos appartiennent à Blizzard Entertainment et à leurs autres propriétaires respectifs.",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net n’indique pas quel programme lance {game}, OpenBattlenet ne peut donc pas le démarrer",
@@ -458,7 +461,6 @@
   "Open in browser": "Ouvrir dans le navigateur",
   "Open log": "Ouvrir le journal",
   "Open original": "Ouvrir l’original",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "OpenBattlenet ne peut pas vous connecter à ce jeu tant que les services Battle.net sont désactivés. Connectez-vous dans le jeu avec votre compte Battle.net. Vous pouvez activer les services dans les paramètres, sous Application.",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "OpenBattlenet ne peut pas vous connecter à ce jeu tant que vous êtes hors ligne. Mettez-vous d’abord en ligne ou connectez-vous en jeu avec votre compte Battle.net.",
   "OpenBattlenet closes in {count} seconds.": [
     "OpenBattlenet se ferme dans {count} seconde.",

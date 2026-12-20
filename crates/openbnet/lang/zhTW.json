@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "停權人數已達上限，請先解除一個現有的停權。",
   "Ban {name}?": "將 {name} 停權？",
   "Ban/Un-ban Members": "將成員停權/解除停權",
+  "Battle.net Auto-login not supported.": "不支援 Battle.net 自動登入。",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "Battle.net 自動登入需要啟用 Battle.net 服務。",
+  "Battle.net Auto-login supported.": "支援 Battle.net 自動登入。",
   "Battle.net Services": "Battle.net 服務",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net 及所有遊戲名稱、美術素材和標誌均屬 Blizzard Entertainment 及其各自擁有者所有。",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net 未說明 {game} 由哪個程式啟動，因此 OpenBattlenet 無法啟動它",
@@ -458,7 +461,6 @@
   "Open in browser": "在瀏覽器中開啟",
   "Open log": "開啟記錄",
   "Open original": "開啟原始內容",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "Battle.net 的服務關閉時，OpenBattlenet 無法為您自動登入此遊戲。請在遊戲中使用您的 Battle.net 帳號登入。您可以在設定的「應用程式」中開啟該服務。",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "離線時，OpenBattlenet 無法讓您登入此遊戲。請先上線，或在遊戲內使用您的 Battle.net 帳號登入。",
   "OpenBattlenet closes in {count} seconds.": [
     "OpenBattlenet 將在 {count} 秒後關閉。"

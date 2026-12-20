@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "แบนครบจำนวนสูงสุดแล้ว โปรดยกเลิกการแบนที่มีอยู่ก่อน",
   "Ban {name}?": "แบน {name} หรือไม่",
   "Ban/Un-ban Members": "แบน/ยกเลิกการแบนสมาชิก",
+  "Battle.net Auto-login not supported.": "ไม่รองรับการเข้าสู่ระบบอัตโนมัติของ Battle.net",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "การเข้าสู่ระบบอัตโนมัติของ Battle.net ต้องเปิดใช้บริการของ Battle.net",
+  "Battle.net Auto-login supported.": "รองรับการเข้าสู่ระบบอัตโนมัติของ Battle.net",
   "Battle.net Services": "บริการ Battle.net",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net ตลอดจนชื่อเกม งานศิลป์ และโลโก้ทั้งหมดเป็นของ Blizzard Entertainment และเจ้าของสิทธิ์รายอื่นที่เกี่ยวข้อง",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net ไม่ได้ระบุว่า {game} เริ่มด้วยโปรแกรมใด OpenBattlenet จึงเริ่มเกมนี้ไม่ได้",
@@ -458,7 +461,6 @@
   "Open in browser": "เปิดในเบราว์เซอร์",
   "Open log": "เปิดไฟล์บันทึก",
   "Open original": "เปิดต้นฉบับ",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "OpenBattlenet เข้าสู่ระบบเกมนี้ให้ไม่ได้ขณะที่บริการของ Battle.net ปิดอยู่ โปรดเข้าสู่ระบบในเกมด้วยบัญชี Battle.net ของคุณ คุณเปิดบริการได้ในการตั้งค่า ที่หน้าแอป",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "OpenBattlenet ไม่สามารถเข้าสู่ระบบเกมนี้ให้คุณได้ขณะที่คุณออฟไลน์ โปรดออนไลน์ก่อน หรือเข้าสู่ระบบในเกมด้วยบัญชี Battle.net ของคุณ",
   "OpenBattlenet closes in {count} seconds.": [
     "OpenBattlenet จะปิดใน {count} วินาที"

@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "Maximale Anzahl an Banns erreicht. Hebe zuerst einen bestehenden Bann auf.",
   "Ban {name}?": "{name} bannen?",
   "Ban/Un-ban Members": "Mitglieder bannen/entbannen",
+  "Battle.net Auto-login not supported.": "Automatische Battle.net-Anmeldung wird nicht unterstützt.",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "Für die automatische Battle.net-Anmeldung müssen die Battle.net-Dienste aktiviert sein.",
+  "Battle.net Auto-login supported.": "Automatische Battle.net-Anmeldung wird unterstützt.",
   "Battle.net Services": "Battle.net-Dienste",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net sowie alle Spielnamen, Bilder und Logos gehören Blizzard Entertainment und ihren sonstigen jeweiligen Eigentümern.",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net gibt nicht an, mit welchem Programm {game} startet, daher kann OpenBattlenet es nicht starten",
@@ -458,7 +461,6 @@
   "Open in browser": "Im Browser öffnen",
   "Open log": "Protokoll öffnen",
   "Open original": "Original öffnen",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "OpenBattlenet kann dich bei diesem Spiel nicht anmelden, solange die Battle.net-Dienste ausgeschaltet sind. Melde dich im Spiel mit deinem Battle.net-Account an. Du kannst die Dienste in den Einstellungen unter „App“ einschalten.",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "OpenBattlenet kann dich bei diesem Spiel nicht anmelden, solange du offline bist. Geh zuerst online oder melde dich im Spiel mit deinem Battle.net-Account an.",
   "OpenBattlenet closes in {count} seconds.": [
     "OpenBattlenet wird in {count} Sekunde geschlossen.",

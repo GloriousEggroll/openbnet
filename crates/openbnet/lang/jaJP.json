@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "BANの上限に達しました。先に既存のBANを解除してください。",
   "Ban {name}?": "{name}さんをBANしますか？",
   "Ban/Un-ban Members": "メンバーのBAN・BAN解除",
+  "Battle.net Auto-login not supported.": "Battle.net自動ログインに対応していません。",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "Battle.net自動ログインを使うには、Battle.netのサービスを有効にする必要があります。",
+  "Battle.net Auto-login supported.": "Battle.net自動ログインに対応しています。",
   "Battle.net Services": "Battle.netサービス",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.netおよびすべてのゲーム名、アートワーク、ロゴは、Blizzard Entertainmentまたはその他の各権利者に帰属します。",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "{game}の起動プログラムがBattle.netから示されないため、OpenBattlenetでは起動できません",
@@ -458,7 +461,6 @@
   "Open in browser": "ブラウザーで開く",
   "Open log": "ログを開く",
   "Open original": "元の画像を開く",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "Battle.netのサービスがオフの間、OpenBattlenetはこのゲームに自動でログインできません。ゲーム内でBattle.netアカウントを使ってログインしてください。サービスは設定の「アプリ」でオンにできます。",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "オフラインの間、OpenBattlenetはこのゲームにログインできません。先にオンラインにするか、ゲーム内でBattle.netアカウントにログインしてください。",
   "OpenBattlenet closes in {count} seconds.": [
     "{count}秒後にOpenBattlenetを閉じます。"

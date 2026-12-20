@@ -2114,8 +2114,12 @@ fn warcraft_ii_says_how_to_play_online() {
     app.installs.insert("w2bn".to_owned(), present("2.0.2"));
     let _ = app.update(Message::SelectTitle("bnet-w2"));
     render(&app, "warcraft-2-note");
-    let port = "To play online, UDP port 6112 must be open in your firewall.";
-    let _ = messages(&app, |ui| drop(ui.find(port).expect("the note")));
+    for words in [
+        "Battle.net Auto-login not supported.",
+        "To play online, UDP port 6112 must be open in your firewall.",
+    ] {
+        let _ = messages(&app, |ui| drop(ui.find(words).expect(words)));
+    }
 }
 
 /// The regions of Diablo II: Resurrected, in the menu next to Play.
@@ -3186,6 +3190,8 @@ fn services_snapshots() {
     // panel that there is nobody to list.
     assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
     render(&app, "services-off");
+    let says = |app: &App, words| drop(messages(app, |ui| drop(ui.find(words).expect(words))));
+    says(&app, "Battle.net Auto-login requires Battle.net services to be enabled.");
     let open = messages(&app, |ui| press(ui, t!("Open Settings")));
     assert!(matches!(&open[..], [Message::OpenAppSettings]), "{open:?}");
     let chats = messages(&app, |ui| press(ui, t!("Chats and Groups")));
@@ -3209,6 +3215,8 @@ fn services_snapshots() {
 
     // On, but the login server has no login of the account yet.
     let _ = app.update(Message::CloseSettings);
+    render(&app, "auto-login");
+    says(&app, "Battle.net Auto-login supported.");
     let _ = app.update(Message::Social(crate::link::Update::SignedOut));
     render(&app, "services-sign-in-again");
     let again = messages(&app, |ui| press(ui, "Sign in again"));

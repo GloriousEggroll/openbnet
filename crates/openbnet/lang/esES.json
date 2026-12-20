@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "Se ha alcanzado el límite de baneos. Quita antes uno de los actuales.",
   "Ban {name}?": "¿Banear a {name}?",
   "Ban/Un-ban Members": "Banear/desbanear miembros",
+  "Battle.net Auto-login not supported.": "Inicio de sesión automático de Battle.net no compatible.",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "El inicio de sesión automático de Battle.net requiere que los servicios de Battle.net estén activados.",
+  "Battle.net Auto-login supported.": "Inicio de sesión automático de Battle.net compatible.",
   "Battle.net Services": "Servicios de Battle.net",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net y todos los nombres, ilustraciones y logotipos de los juegos pertenecen a Blizzard Entertainment y a sus demás respectivos propietarios.",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net no indica con qué programa se inicia {game}, así que OpenBattlenet no puede iniciarlo",
@@ -458,7 +461,6 @@
   "Open in browser": "Abrir en el navegador",
   "Open log": "Abrir registro",
   "Open original": "Abrir original",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "OpenBattlenet no puede iniciar tu sesión en este juego mientras los servicios de Battle.net estén desactivados. Inicia sesión en el juego con tu cuenta de Battle.net. Puedes activar los servicios en los ajustes, en Aplicación.",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "OpenBattlenet no puede iniciar tu sesión en este juego mientras estás sin conexión. Conéctate primero o inicia sesión en el juego con tu cuenta de Battle.net.",
   "OpenBattlenet closes in {count} seconds.": [
     "OpenBattlenet se cerrará en {count} segundo.",

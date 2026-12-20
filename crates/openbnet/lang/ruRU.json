@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "Достигнут предел числа банов. Сначала снимите один из них.",
   "Ban {name}?": "Забанить игрока {name}?",
   "Ban/Un-ban Members": "Бан и разбан участников",
+  "Battle.net Auto-login not supported.": "Автоматический вход Battle.net не поддерживается.",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "Для автоматического входа Battle.net нужно включить службы Battle.net.",
+  "Battle.net Auto-login supported.": "Автоматический вход Battle.net поддерживается.",
   "Battle.net Services": "Службы Battle.net",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net, а также все названия, изображения и логотипы игр принадлежат Blizzard Entertainment и другим правообладателям.",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net не сообщает, какой программой запускается игра {game}, поэтому OpenBattlenet не может её запустить",
@@ -458,7 +461,6 @@
   "Open in browser": "Открыть в браузере",
   "Open log": "Открыть журнал",
   "Open original": "Открыть оригинал",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "OpenBattlenet не может выполнить вход в эту игру, пока службы Battle.net отключены. Войдите в самой игре с учётной записью Battle.net. Службы можно включить в настройках, в разделе «Приложение».",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "OpenBattlenet не может выполнить вход в эту игру, пока вы не в сети. Сначала войдите в сеть или войдите в игре с учётной записью Battle.net.",
   "OpenBattlenet closes in {count} seconds.": [
     "OpenBattlenet закроется через {count} секунду.",

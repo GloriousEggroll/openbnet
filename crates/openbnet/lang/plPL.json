@@ -92,6 +92,9 @@
   "Ban limit reached. Remove an existing ban first.": "Osiągnięto limit banów. Najpierw zdejmij któryś z obecnych.",
   "Ban {name}?": "Zbanować gracza {name}?",
   "Ban/Un-ban Members": "Banowanie członków i zdejmowanie banów",
+  "Battle.net Auto-login not supported.": "Automatyczne logowanie Battle.net nie jest obsługiwane.",
+  "Battle.net Auto-login requires Battle.net services to be enabled.": "Automatyczne logowanie Battle.net wymaga włączenia usług Battle.net.",
+  "Battle.net Auto-login supported.": "Automatyczne logowanie Battle.net jest obsługiwane.",
   "Battle.net Services": "Usługi Battle.net",
   "Battle.net and all game names, artwork and logos belong to Blizzard Entertainment and their other respective owners.": "Battle.net oraz wszystkie nazwy, grafiki i logo gier należą do Blizzard Entertainment i innych właścicieli.",
   "Battle.net does not say which program {game} starts with, so OpenBattlenet cannot start it": "Battle.net nie podaje, który program uruchamia grę {game}, więc OpenBattlenet nie może jej włączyć",
@@ -458,7 +461,6 @@
   "Open in browser": "Otwórz w przeglądarce",
   "Open log": "Otwórz dziennik",
   "Open original": "Otwórz oryginał",
-  "OpenBattlenet cannot sign you in to this game while Battle.net's services are off. Login in-game with your Battle.net account. You can turn the services on in the settings, under App.": "OpenBattlenet nie może zalogować do tej gry, gdy usługi Battle.net są wyłączone. Zaloguj się w grze na swoje konto Battle.net. Usługi można włączyć w ustawieniach, w sekcji Aplikacja.",
   "OpenBattlenet cannot sign you in to this game while you are offline. Go online first, or log in in-game with your Battle.net account.": "OpenBattlenet nie może zalogować cię do tej gry, gdy jesteś offline. Najpierw przejdź do trybu online albo zaloguj się w grze na swoje konto Battle.net.",
   "OpenBattlenet closes in {count} seconds.": [
     "OpenBattlenet zamknie się za {count} sekundę.",
