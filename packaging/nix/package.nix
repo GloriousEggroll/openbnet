@@ -76,11 +76,6 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = ../../Cargo.lock;
 
-  postPatch = ''
-    substituteInPlace crates/openbnet-runner/src/lib.rs \
-      --replace-fail '"/usr/bin/umu-run"' '"${lib.getExe umu-launcher}"'
-  '';
-
   nativeBuildInputs = [
     pkg-config
     wrapGAppsHook4
@@ -128,11 +123,17 @@ rustPlatform.buildRustPackage {
     "openbnet-webview"
   ];
 
-  env = lib.optionalAttrs (giphyKey != null) { OPENBNET_GIPHY_KEY = giphyKey; };
+  env = {
+    # The bundled umu-run zipapp does not run on NixOS.
+    OPENBNET_UMU_RUN = lib.getExe umu-launcher;
+    # The store path changes with every update, so the desktop entries that
+    # openbnet writes name the program on PATH instead.
+    OPENBNET_PROGRAM = "openbattlenet";
+  }
+  // lib.optionalAttrs (giphyKey != null) { OPENBNET_GIPHY_KEY = giphyKey; };
 
-  # Only the WebKit helpers are wrapped: the launcher writes its own path into
-  # desktop files, and games it starts must not inherit a wrapper's
-  # environment.
+  # Only the WebKit helpers are wrapped: games the launcher starts must not
+  # inherit a wrapper's environment.
   dontWrapGApps = true;
 
   postInstall = ''

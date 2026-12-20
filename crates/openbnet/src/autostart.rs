@@ -64,9 +64,17 @@ fn config() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|dirs| dirs.config_dir().to_owned())
 }
 
+/// What a package said at build time to start the program as, for systems
+/// where its own path changes with every update, such as Nix's store: a
+/// name on `PATH`, usually.
+const PACKAGED_PROGRAM: Option<&str> = option_env!("OPENBNET_PROGRAM");
+
 /// The file to start: of an AppImage, the image itself, as what runs from it
 /// is only there for as long as it runs.
 pub fn program() -> io::Result<PathBuf> {
+    if let Some(program) = PACKAGED_PROGRAM.filter(|program| !program.is_empty()) {
+        return Ok(program.into());
+    }
     match std::env::var_os("APPIMAGE").filter(|image| !image.is_empty()) {
         Some(image) => Ok(image.into()),
         None => std::env::current_exe().map(still_there),

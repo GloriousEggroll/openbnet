@@ -594,11 +594,17 @@ install -Dm644 crates/openbnet/assets/openbattlenet.desktop -t ~/.local/share/ap
 install -Dm644 crates/openbnet/assets/openbattlenet.svg -t ~/.local/share/icons/hicolor/scalable/apps
 ```
 
+The entries openbnet writes itself, to start with the desktop and for the
+icons of games, name the program by its own path. Where that path changes with
+every update, as in Nix's store, a package can give another, such as
+`openbattlenet`, with `OPENBNET_PROGRAM` at build time.
+
 ## umu-launcher
 
 Games are started with `umu-run`:
 
-1. If `/usr/bin/umu-run` exists, it is used.
+1. If `/usr/bin/umu-run` exists, it is used. A package can name another path
+   with `OPENBNET_UMU_RUN` at build time.
 2. Otherwise openbnet uses the umu-launcher zipapp that is embedded in its own
    binary, unpacking it to `~/.local/share/openbnet/umu/<version>/umu-run` on
    first use. The zipapp needs only `python3`.
