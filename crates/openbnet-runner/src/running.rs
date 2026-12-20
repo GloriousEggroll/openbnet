@@ -59,19 +59,60 @@ pub fn folder_of(root: &Path, exe: &Path) -> PathBuf {
 
 /// Whether one of the user's Windows programs is from `folder`.
 fn runs_in(folder: &Path, processes: &Path) -> bool {
+    !programs_in(folder, processes).is_empty()
+}
+
+/// The process ids of the user's Windows programs from `folder`.
+fn programs_in(folder: &Path, processes: &Path) -> Vec<i32> {
     let Ok(folder) = fs::canonicalize(folder) else {
-        return false;
+        return Vec::new();
     };
     let user = rustix::process::getuid().as_raw();
     let Ok(entries) = fs::read_dir(processes) else {
-        return false;
+        return Vec::new();
     };
-    entries.flatten().any(|entry| {
-        let is_process = entry.file_name().as_bytes().iter().all(u8::is_ascii_digit);
-        is_process
-            && entry.metadata().is_ok_and(|it| it.uid() == user)
-            && is_from(&entry.path(), &folder)
-    })
+    entries
+        .flatten()
+        .filter(|entry| entry.metadata().is_ok_and(|it| it.uid() == user))
+        .filter_map(|entry| {
+            let id = entry.file_name().to_str()?.parse::<i32>().ok()?;
+            is_from(&entry.path(), &folder).then_some(id)
+        })
+        .collect()
+}
+
+/// How long the game's programs may take to end when asked to.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Ends the game in `folder`: asks its programs to end, and makes those that
+/// are left after a while. Other programs of the prefix, such as another
+/// game, go on. Returns how many there were.
+pub fn stop(folder: &Path) -> usize {
+    stop_in(folder, Path::new("/proc"), PATIENCE)
+}
+
+fn stop_in(folder: &Path, processes: &Path, patience: Duration) -> usize {
+    use rustix::process::{Pid, Signal, kill_process};
+    let send = |ids: &[i32], signal: Signal| {
+        for pid in ids.iter().filter_map(|id| Pid::from_raw(*id)) {
+            let _ = kill_process(pid, signal);
+        }
+    };
+    let found = programs_in(folder, processes);
+    send(&found, Signal::TERM);
+    let asked = Instant::now();
+    loop {
+        let left = programs_in(folder, processes);
+        if left.is_empty() {
+            break;
+        }
+        if asked.elapsed() >= patience {
+            send(&left, Signal::KILL);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    found.len()
 }
 
 fn is_from(process: &Path, folder: &Path) -> bool {
@@ -139,6 +180,32 @@ mod tests {
         assert_eq!(wait("sleep 0.1; exit 1", &[true; 1000]), None);
         // Never seen: umu is waited for, and says what went wrong.
         assert_eq!(wait("sleep 0.3; exit 4", &[]), Some(Some(4)));
+    }
+
+    /// A stand-in for a game: a program whose name ends in `.exe`, run from
+    /// a folder of its own, that ignores being asked to end.
+    #[test]
+    fn stopping_ends_only_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let (game, other) = (dir.path().join("game"), dir.path().join("other"));
+        // As Wine shows them: by their Windows path. One ignores being asked.
+        let start = |folder: &Path, ignores: bool| {
+            fs::create_dir(folder).unwrap();
+            let name = format!("Z:{}\\Game.exe", folder.display()).replace('/', "\\");
+            let trap = if ignores { "trap '' TERM;" } else { "" };
+            let script = format!("{trap} exec -a \"$0\" sleep 30");
+            Command::new("bash").args(["-c", &script, &name]).spawn().unwrap()
+        };
+        let mut stubborn = start(&game, true);
+        let mut bystander = start(&other, false);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(runs_in(&game, Path::new("/proc")));
+        assert_eq!(stop_in(&game, Path::new("/proc"), Duration::from_millis(500)), 1);
+        assert!(stubborn.wait().unwrap().code().is_none(), "made to end");
+        assert!(!runs_in(&game, Path::new("/proc")));
+        assert!(bystander.try_wait().unwrap().is_none(), "the other one goes on");
+        bystander.kill().unwrap();
+        let _ = bystander.wait();
     }
 
     /// Starts `OPENBNET_GAME_EXE`, which is to end by itself, where another

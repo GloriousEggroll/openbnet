@@ -268,6 +268,11 @@ pub fn start(
 }
 
 impl Game {
+    /// The folder whose programs are the game's.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// Waits until the game ends and returns its exit status, and whose login
     /// was not accepted, if so.
     pub fn wait(self) -> (Result<i32, String>, Option<Handoff>) {

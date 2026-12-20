@@ -54,6 +54,8 @@ pub enum Launching {
     /// The game's own installer is open.
     Installing,
     Running,
+    /// The user asked it to end.
+    Stopping,
     /// Its files are being deleted.
     Removing,
 }
@@ -67,6 +69,8 @@ pub enum Press {
     Install,
     /// Goes on with an install that was paused.
     Continue,
+    /// Ends the game that runs.
+    Stop,
 }
 
 /// The big button on the game page, also on the card under a tab.
@@ -83,7 +87,8 @@ pub fn primary(
     launching: Launching,
 ) -> Primary {
     let (label, press) = match (launching, installed) {
-        (Launching::Running, _) => (t!("Playing"), None),
+        (Launching::Running, _) => (t!("Stop"), Some(Press::Stop)),
+        (Launching::Stopping, _) => (t!("Stopping…"), None),
         (Launching::SigningIn(handoff), _) => (handoff.prompt(), None),
         (Launching::Installing, _) => (t!("Installing"), None),
         (Launching::Removing, _) => (t!("Deleting"), None),
@@ -1040,11 +1045,12 @@ mod tests {
             button(Some(&installed), Some(&newer), idle),
             ("Update", Some(Press::Update))
         );
-        // A game that runs says so, whatever else there is to say.
+        // A game that runs can be ended, whatever else there is to say.
         assert_eq!(
             button(Some(&installed), Some(&newer), Launching::Running),
-            ("Playing", None)
+            ("Stop", Some(Press::Stop))
         );
+        assert_eq!(button(Some(&installed), None, Launching::Stopping), ("Stopping…", None));
         assert_eq!(button(Some(&installed), None, Launching::Starting), ("Launching…", None));
         assert_eq!(button(None, Some(&newer), idle), ("Install", Some(Press::Install)));
         assert_eq!(button(Some(&gone), None, idle), ("Install", Some(Press::Install)));

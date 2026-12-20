@@ -601,6 +601,8 @@ struct GameSignIn {
 
 #[derive(Debug, Clone)]
 pub enum LaunchEvent {
+    /// The folder whose programs are the game's, for stopping it.
+    Folder(PathBuf),
     Started,
     /// Nothing was started, so there is no log to point at.
     Failed(String),
@@ -880,6 +882,8 @@ pub enum Message {
     Play(&'static str),
     /// Leaves signing in to the game's own login screen.
     PlayWithoutLogin(&'static str),
+    /// Ends the game that runs.
+    Stop(&'static str),
     /// Whether games can be signed in at all.
     HelperChecked(bool),
     /// What there is for signing a game in that is about to start.
@@ -1304,6 +1308,8 @@ pub struct App {
     pub live: HashMap<(String, Region), Live>,
     pub installs: HashMap<String, Installed>,
     pub launching: HashMap<String, Launching>,
+    /// Where the programs of each game that runs are.
+    game_folders: HashMap<String, PathBuf>,
     /// Oldest first.
     pub toasts: Vec<Toast>,
     /// What is wrong with the games, by address.
@@ -1596,6 +1602,7 @@ impl App {
             live: HashMap::new(),
             installs,
             launching: HashMap::new(),
+            game_folders: HashMap::new(),
             toasts: Vec::new(),
             alerts: HashMap::new(),
             ratings: HashMap::new(),
@@ -4362,6 +4369,7 @@ impl App {
                 Task::none()
             }
             Message::PlayWithoutLogin(product) => self.start(product, None),
+            Message::Stop(product) => self.stop_game(product),
             Message::HelperChecked(has_helper) => {
                 self.has_helper = Some(has_helper);
                 Task::none()
@@ -9428,7 +9436,7 @@ impl App {
                 let launch = move || backend::launch(&transport, request);
                 let started = tokio::task::spawn_blocking(launch).await;
                 // `send` waits for room: a dropped `Exited` would leave the
-                // button reading "Playing" for good.
+                // button reading "Stop" for good.
                 let game = match started {
                     Ok(Ok(game)) => game,
                     Ok(Err(error)) => {
@@ -9441,6 +9449,7 @@ impl App {
                         return;
                     }
                 };
+                let _ = events.send(LaunchEvent::Folder(game.folder().to_owned())).await;
                 let _ = events.send(LaunchEvent::Started).await;
                 let (exit, refused) = tokio::task::spawn_blocking(move || game.wait())
                     .await
@@ -9458,7 +9467,25 @@ impl App {
         })
     }
 
+    /// Ends the game, by the programs from its folder. The button says so
+    /// until the game is seen to have ended.
+    fn stop_game(&mut self, product: &'static str) -> Task<Message> {
+        let running = self.launching.get(product) == Some(&Launching::Running);
+        let Some(folder) = self.game_folders.get(product).filter(|_| running).cloned() else {
+            return Task::none();
+        };
+        self.launching.insert(product.to_owned(), Launching::Stopping);
+        Task::perform(
+            backend::detached(move || Ok(openbnet_runner::running::stop(&folder))),
+            |_| Message::Spin,
+        )
+    }
+
     fn launch_event(&mut self, product: String, event: LaunchEvent) -> Task<Message> {
+        if let LaunchEvent::Folder(folder) = event {
+            self.game_folders.insert(product, folder);
+            return Task::none();
+        }
         let title = self.shelf.title_for_product(&product).map(|(title, _)| title);
         if let LaunchEvent::Refused(handoff) = event {
             let text = t!("{name} did not accept its login", name = handoff.name());
@@ -9478,14 +9505,20 @@ impl App {
         // However it ended, the button is ready again.
         match event {
             LaunchEvent::Started => self.launching.insert(product.clone(), Launching::Running),
-            _ => self.launching.remove(&product),
+            _ => {
+                self.game_folders.remove(&product);
+                self.launching.remove(&product)
+            }
         };
         let loads = if has_ended { self.load_after_game() } else { Task::none() };
         let name = self.shelf.product_name(&product);
         let log = title.map(|title| model::log_path(&self.paths.data_dir, title));
         let notice = |tone, text| Notice::about(&product, name.clone(), tone, text);
         let told = self.notify(match event {
-            LaunchEvent::Started | LaunchEvent::Refused(_) | LaunchEvent::Exited(Ok(0)) => {
+            LaunchEvent::Folder(_)
+            | LaunchEvent::Started
+            | LaunchEvent::Refused(_)
+            | LaunchEvent::Exited(Ok(0)) => {
                 return Task::batch([saved, after, loads]);
             }
             LaunchEvent::Failed(message) => {
@@ -10455,7 +10488,7 @@ mod tests {
                 event,
             };
             send(&mut app, launch(LaunchEvent::Started));
-            assert_eq!(app.primary("fenris").label, "Playing");
+            assert_eq!(app.primary("fenris").label, "Stop");
             send(&mut app, launch(end));
             assert_eq!(app.primary("fenris").label, "Play");
         }
@@ -11145,6 +11178,27 @@ mod tests {
         send(&mut app, Message::SessionChecked(Err(AccountError::SignedOut)));
         assert!(app.login_window.is_none() && app.client_window.is_none());
         assert_eq!(app.flow.phase, model::Phase::SigningIn);
+    }
+
+    #[test]
+    fn a_running_game_is_stopped_from_its_button() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let product = || "fenris".to_owned();
+        // Not before it is known where its programs are.
+        app.launching.insert(product(), Launching::Running);
+        send(&mut app, Message::Stop("fenris"));
+        assert_eq!(app.launching.get("fenris"), Some(&Launching::Running));
+        let folder = LaunchEvent::Folder(dir.path().join("nothing-runs-here"));
+        send(&mut app, Message::Launch { product: product(), event: folder });
+        send(&mut app, Message::Stop("fenris"));
+        assert_eq!(app.launching.get("fenris"), Some(&Launching::Stopping));
+        assert_eq!(app.primary("fenris").press, None);
+        // Pressing again does nothing more; the end of the game frees it.
+        send(&mut app, Message::Stop("fenris"));
+        let ended = LaunchEvent::Exited(Ok(0));
+        send(&mut app, Message::Launch { product: product(), event: ended });
+        assert!(app.launching.get("fenris").is_none() && app.game_folders.is_empty());
     }
 
     #[test]

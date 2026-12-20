@@ -163,6 +163,7 @@ fn press_message(press: Press, product: &'static str) -> Message {
         Press::Update => Message::Update(product),
         Press::Install => Message::Install(product),
         Press::Continue => Message::ResumeDownload(product),
+        Press::Stop => Message::Stop(product),
     }
 }
 
@@ -575,6 +576,7 @@ fn hover_card<'a>(card: strip::Card) -> Element<'a, Message> {
     let symbol = match details.button.press {
         Some(Press::Play) => Some(Icon::Play),
         Some(Press::Update | Press::Install | Press::Continue) => Some(Icon::Download),
+        Some(Press::Stop) => Some(Icon::Close),
         None => None,
     };
     let label = row![
@@ -587,7 +589,7 @@ fn hover_card<'a>(card: strip::Card) -> Element<'a, Message> {
         .width(Fill)
         .height(27)
         .padding(0)
-        .style(theme::primary)
+        .style(if details.button.press == Some(Press::Stop) { theme::stop } else { theme::primary })
         .on_press_maybe(details.button.press.map(|press| press_message(press, details.product)));
     container(
         column![

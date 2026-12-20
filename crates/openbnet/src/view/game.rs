@@ -485,7 +485,8 @@ fn play(app: &App) -> Element<'_, Message> {
     if primary.press == Some(Press::Update) {
         actions.push((t!("Play without updating"), Message::Play(app.product())));
     }
-    if primary.press.is_some() && app.signs_in(app.product()) {
+    let stops = primary.press == Some(Press::Stop);
+    if primary.press.is_some() && !stops && app.signs_in(app.product()) {
         actions.push((t!("Play without signing in"), Message::PlayWithoutLogin(app.product())));
     }
     if can_locate(app) {
@@ -524,7 +525,7 @@ fn play(app: &App) -> Element<'_, Message> {
     let has_options = !actions.is_empty()
         && (entry.is_some() || anew || is_there || may_remove);
     let corners = Radius::default().left(2).right(if has_options { 0 } else { 2 });
-    let start = start.style(theme::primary_part(corners));
+    let start = start.style(theme::big_button(corners, stops));
     let hint = app.button_hint(app.product());
     let start = tip(start, hint, tooltip::Position::Top);
     if !has_options {
@@ -540,18 +541,22 @@ fn play(app: &App) -> Element<'_, Message> {
         }
     });
     let entries = column(entries).push(region.map(|region| regions(app, region)));
-    let color = if primary.press.is_some() { theme::ON_ACCENT } else { theme::TEXT };
+    let color = match primary.press {
+        Some(Press::Stop) => theme::TEXT,
+        Some(_) => theme::ON_ACCENT,
+        None => theme::TEXT,
+    };
     let options = button(center(icon(Icon::Gear, 17, color)))
         .width(32)
         .height(PLAY_HEIGHT)
         .padding(0)
-        .style(theme::options_part(Radius::default().right(2), primary.press.is_some()))
+        .style(theme::options_part(Radius::default().right(2), primary.press.is_some(), stops))
         .on_press(Message::ToggleMenu(Menu::Options));
     let options = tip(options, Some(t!("Options").to_owned()), tooltip::Position::Top);
     let open = app.menu == Some(Menu::Options);
     let menu = open.then(|| menu_of(entries));
     let options = popup(options, menu, Width::EndAligned(LEFT_WIDTH), Message::CloseMenu);
-    let line = container(Space::new().width(1).height(PLAY_HEIGHT)).style(theme::part_line);
+    let line = container(Space::new().width(1).height(PLAY_HEIGHT)).style(theme::part_line(stops));
 
     row![start, line, options].into()
 }
