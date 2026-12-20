@@ -260,7 +260,7 @@ fn sign_in_note<'a>(app: &App) -> Option<Element<'a, Message>> {
     let soft = |words| text(words).size(12).color(theme::TEXT_SOFT);
     let is_warcraft = app.product() == model::WARCRAFT_II;
     let words = if is_warcraft || classic::find(app.product()).is_some() {
-        t!("Battle.net cannot sign you in to this game. Login in-game with a classic Battle.net account, which is separate from your Battle.net account. You can create a new account in-game.")
+        t!("Auto-login does not work with classic Battle.net games. Login in-game with a classic Battle.net account, which is separate from your Battle.net account. You can create a new account in-game.")
     } else if !app.could_sign_in(app.product()) {
         return None;
     } else if !app.settings.client.online_services {
