@@ -967,7 +967,7 @@
   "Automatically create a desktop icon for games during installation": "게임 설치 시 바탕 화면 아이콘 자동 생성",
   "Also add it to the application menu": "애플리케이션 메뉴에도 추가",
   "Game Updates": "게임 업데이트",
-  "Pause updates when I launch a game": "게임을 실행하면 업데이트 일시 중지",
+  "Pause downloads and updates when I launch a game": "게임을 실행하면 다운로드와 업데이트 일시 중지",
   "All downloads wait until the game ends. You can resume one by hand while you play.": "게임이 끝날 때까지 모든 다운로드가 대기합니다. 플레이 중에 직접 다시 시작할 수도 있습니다.",
   "Notify me when games automatically begin updating": "게임이 자동으로 업데이트를 시작하면 알림",
   "AUTOMATIC UPDATES": "자동 업데이트",

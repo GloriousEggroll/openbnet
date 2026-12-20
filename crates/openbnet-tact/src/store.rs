@@ -310,6 +310,21 @@ impl Space {
         Some(Extent { archive, offset, size })
     }
 
+    /// This very piece, if all of it is free.
+    fn take_at(&mut self, at: Extent) -> bool {
+        let found = self.by_place.range(..=(at.archive, at.offset)).next_back();
+        let Some((&(archive, offset), &size)) = found else { return false };
+        let free = Extent { archive, offset, size };
+        if at.size == 0 || archive != at.archive || at.end() > free.end() {
+            return false;
+        }
+        self.remove(free);
+        let after = at.offset + at.size;
+        self.add(Extent { archive, offset, size: at.offset - offset });
+        self.add(Extent { archive, offset: after, size: offset + size - after });
+        true
+    }
+
     fn forget(&mut self, archive: u16) {
         let place = (archive, 0)..(archive + 1, 0);
         let pieces: Vec<_> = self.by_place.range(place).map(|(at, size)| (*at, *size)).collect();
@@ -381,6 +396,31 @@ struct State {
     /// The same part of all keys in the data files' prefixes.
     id: [u8; 13],
     used: u64,
+}
+
+impl State {
+    /// One object less is being written there.
+    fn written(&mut self, at: Extent) {
+        if let Some(count) = self.writing.get_mut(&at.archive) {
+            *count -= 1;
+            if *count == 0 {
+                self.writing.remove(&at.archive);
+            }
+        }
+    }
+
+    /// Enters the object at `at`, in place of an earlier copy.
+    fn add(&mut self, key: &Key, at: Extent) {
+        let key = short(key);
+        let bucket = bucket_of(&key);
+        if let Some(old) = self.buckets[bucket].find(&key) {
+            self.used -= u64::from(old.size);
+            self.released.push(old);
+        }
+        self.buckets[bucket].insert(key, at);
+        self.used += u64::from(at.size);
+        self.unsynced.insert(at.archive);
+    }
 }
 
 /// An open storage. One program at a time may have it.
@@ -482,25 +522,56 @@ impl Store {
         let written = write_at(&self.dir, at, &bytes);
 
         let mut state = self.state();
-        if let Some(count) = state.writing.get_mut(&at.archive) {
-            *count -= 1;
-            if *count == 0 {
-                state.writing.remove(&at.archive);
-            }
-        }
+        state.written(at);
         if let Err(error) = written {
             state.space.add(at);
             return Err(error);
         }
-        let key = short(key);
-        let bucket = bucket_of(&key);
-        if let Some(old) = state.buckets[bucket].find(&key) {
-            state.used -= u64::from(old.size);
-            state.released.push(old);
+        state.add(key, at);
+        Ok(())
+    }
+
+    /// Makes room for an object of `size` bytes in its BLTE form that is to be
+    /// written in parts, which the caller checks. It is in the storage after
+    /// [`Store::finish`]; without that its room is free again in the next run.
+    ///
+    /// `earlier` is the [`Begun::spot`] of a run that did not finish it. The
+    /// answer says whether it is that again, with what was written then, if
+    /// nothing else has used it since.
+    pub fn begin(&self, key: &Key, size: u64, earlier: Option<(u16, u32)>) -> Result<(Begun, bool)> {
+        let full = size.saturating_add(HEADER as u64);
+        let limit = u64::from(ARCHIVE_SIZE - PREFIX);
+        if full > limit {
+            let what = "object for the local storage";
+            return Err(Error::TooLarge { what, size: full, limit });
         }
-        state.buckets[bucket].insert(key, at);
-        state.used += u64::from(at.size);
-        state.unsynced.insert(at.archive);
+        let full = full as u32;
+        let again = earlier.map(|(archive, offset)| Extent { archive, offset, size: full }).filter(|at| {
+            let mut state = self.state();
+            let taken = state.space.take_at(*at);
+            if taken {
+                *state.writing.entry(at.archive).or_default() += 1;
+            }
+            taken
+        });
+        let at = match again {
+            Some(at) => at,
+            None => self.reserve(full)?,
+        };
+        let path = archive_path(&self.dir, at.archive);
+        let file = OpenOptions::new().read(true).write(true).open(&path);
+        let file = file.map_err(|source| storage(&path, source))?;
+        Ok((Begun { key: *key, at, file, path }, again.is_some()))
+    }
+
+    /// Adds an object of which all parts are written.
+    pub fn finish(&self, begun: &Begun) -> Result<()> {
+        let header = object_header(&begun.key, begun.at, 0);
+        let written = begun.file.write_all_at(&header, u64::from(begun.at.offset));
+        written.map_err(|source| storage(&begun.path, source))?;
+        let mut state = self.state();
+        state.written(begun.at);
+        state.add(&begun.key, begun.at);
         Ok(())
     }
 
@@ -867,6 +938,42 @@ fn read_object(dir: &Path, key: &ShortKey, at: Extent) -> Result<Vec<u8>> {
     }
     check_object(&blte, key)?;
     Ok(blte)
+}
+
+/// Where an object goes that arrives in parts: see [`Store::begin`].
+pub struct Begun {
+    key: Key,
+    at: Extent,
+    file: File,
+    path: PathBuf,
+}
+
+impl Begun {
+    /// Data file and position, for [`Store::begin`] of a later run.
+    pub fn spot(&self) -> (u16, u32) {
+        (self.at.archive, self.at.offset)
+    }
+
+    /// Writes `bytes` of the object's BLTE form, from its byte `from` on.
+    pub fn write(&self, from: u64, bytes: &[u8]) -> Result<()> {
+        let place = self.place(from, bytes.len())?;
+        self.file.write_all_at(bytes, place).map_err(|source| storage(&self.path, source))
+    }
+
+    /// What is there, unchecked: an earlier run may have written it.
+    pub fn read(&self, from: u64, size: usize) -> Option<Vec<u8>> {
+        let place = self.place(from, size).ok()?;
+        let mut bytes = vec![0; size];
+        self.file.read_exact_at(&mut bytes, place).ok()?;
+        Some(bytes)
+    }
+
+    fn place(&self, from: u64, size: usize) -> Result<u64> {
+        let place = (u64::from(self.at.offset) + HEADER as u64).checked_add(from);
+        place
+            .filter(|place| place.checked_add(size as u64).is_some_and(|end| end <= self.at.end()))
+            .ok_or_else(|| Error::format("object for the local storage", "a part is outside of it"))
+    }
 }
 
 /// Reads the index files of these versions, and finds the free space.

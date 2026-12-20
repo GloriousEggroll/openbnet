@@ -677,6 +677,9 @@ mod tests {
         let entry = app.downloads.get("fenris").unwrap();
         assert_eq!(entry.stage(), Stage::Queued);
         assert!(app.waits_for_game(entry));
+        // Asking for another one does not start this one.
+        send(&mut app, Message::Update("fenris"));
+        assert_eq!(app.downloads.fakes.len(), 1);
         // The user may want it all the same, for this game.
         send(&mut app, Message::ResumeDownload("fenris"));
         send(&mut app, Message::TurnDownloads);

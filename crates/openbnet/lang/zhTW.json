@@ -967,7 +967,7 @@
   "Automatically create a desktop icon for games during installation": "安裝遊戲時自動建立桌面圖示",
   "Also add it to the application menu": "同時加入應用程式選單",
   "Game Updates": "遊戲更新",
-  "Pause updates when I launch a game": "啟動遊戲時暫停更新",
+  "Pause downloads and updates when I launch a game": "啟動遊戲時暫停下載與更新",
   "All downloads wait until the game ends. You can resume one by hand while you play.": "所有下載都會等到遊戲結束。您也可以在遊戲時手動繼續某個下載。",
   "Notify me when games automatically begin updating": "遊戲開始自動更新時通知我",
   "AUTOMATIC UPDATES": "自動更新",

@@ -165,7 +165,7 @@ pub struct DownloadSettings {
     /// and one in the application menu.
     pub icons: bool,
     pub menu_icons: bool,
-    /// "Pause updates when I launch a game".
+    /// "Pause downloads and updates when I launch a game".
     pub pause_in_game: bool,
     /// "Notify me when games automatically begin updating".
     pub notify: bool,

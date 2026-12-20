@@ -991,7 +991,7 @@
   "Automatically create a desktop icon for games during installation": "Автоматически создавать значок на рабочем столе при установке игр",
   "Also add it to the application menu": "Также добавлять его в меню приложений",
   "Game Updates": "Обновления игр",
-  "Pause updates when I launch a game": "Приостанавливать обновления, когда я запускаю игру",
+  "Pause downloads and updates when I launch a game": "Приостанавливать загрузки и обновления, когда я запускаю игру",
   "All downloads wait until the game ends. You can resume one by hand while you play.": "Все загрузки ждут завершения игры. Во время игры любую можно продолжить вручную.",
   "Notify me when games automatically begin updating": "Уведомлять, когда игры начинают обновляться автоматически",
   "AUTOMATIC UPDATES": "АВТОМАТИЧЕСКИЕ ОБНОВЛЕНИЯ",

@@ -4345,7 +4345,6 @@ impl App {
             Message::GameSignedIn(result) => self.game_signed_in(result),
             Message::Update(product) => {
                 self.queue_update(product);
-                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::Install(product) => self.open_install(product),
@@ -4387,7 +4386,6 @@ impl App {
                 let saved =
                     Saved::new(dialog.product, dialog.folder, dialog.locale, Kind::Install);
                 self.downloads.add(Saved { packs: dialog.packs.tags(), ..saved });
-                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::ChoosePack(index, wanted) => {

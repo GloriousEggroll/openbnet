@@ -3897,7 +3897,7 @@ fn downloads_page() {
 
     let pressed = messages(&app, |ui| press(ui, t!("Scan for Games")));
     assert!(matches!(pressed[..], [Message::Downloading(Downloading::Scan)]), "{pressed:?}");
-    let pressed = messages(&app, |ui| press(ui, t!("Pause updates when I launch a game")));
+    let pressed = messages(&app, |ui| press(ui, t!("Pause downloads and updates when I launch a game")));
     assert!(
         matches!(pressed[..], [Message::Downloading(Downloading::Change(Change::PauseInGame(false)))]),
         "{pressed:?}"

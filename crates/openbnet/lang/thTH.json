@@ -967,7 +967,7 @@
   "Automatically create a desktop icon for games during installation": "สร้างไอคอนบนเดสก์ท็อปโดยอัตโนมัติเมื่อติดตั้งเกม",
   "Also add it to the application menu": "เพิ่มในเมนูแอปพลิเคชันด้วย",
   "Game Updates": "การอัปเดตเกม",
-  "Pause updates when I launch a game": "หยุดการอัปเดตชั่วคราวเมื่อฉันเปิดเกม",
+  "Pause downloads and updates when I launch a game": "หยุดการดาวน์โหลดและการอัปเดตชั่วคราวเมื่อฉันเปิดเกม",
   "All downloads wait until the game ends. You can resume one by hand while you play.": "การดาวน์โหลดทั้งหมดจะรอจนกว่าเกมจะจบ คุณสามารถสั่งดำเนินการต่อเองได้ระหว่างเล่น",
   "Notify me when games automatically begin updating": "แจ้งเตือนฉันเมื่อเกมเริ่มอัปเดตโดยอัตโนมัติ",
   "AUTOMATIC UPDATES": "การอัปเดตอัตโนมัติ",

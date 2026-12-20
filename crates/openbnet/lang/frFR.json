@@ -979,7 +979,7 @@
   "Automatically create a desktop icon for games during installation": "Créer automatiquement une icône sur le bureau lors de l’installation des jeux",
   "Also add it to the application menu": "L’ajouter aussi au menu des applications",
   "Game Updates": "Mises à jour des jeux",
-  "Pause updates when I launch a game": "Suspendre les mises à jour quand je lance un jeu",
+  "Pause downloads and updates when I launch a game": "Suspendre les téléchargements et les mises à jour quand je lance un jeu",
   "All downloads wait until the game ends. You can resume one by hand while you play.": "Tous les téléchargements attendent la fin du jeu. Vous pouvez en reprendre un vous-même pendant que vous jouez.",
   "Notify me when games automatically begin updating": "M’avertir quand des jeux commencent à se mettre à jour automatiquement",
   "AUTOMATIC UPDATES": "MISES À JOUR AUTOMATIQUES",

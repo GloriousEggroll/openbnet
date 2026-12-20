@@ -967,7 +967,7 @@
   "Automatically create a desktop icon for games during installation": "ゲームのインストール時にデスクトップアイコンを自動で作成する",
   "Also add it to the application menu": "アプリケーションメニューにも追加する",
   "Game Updates": "ゲームの更新",
-  "Pause updates when I launch a game": "ゲームの起動時に更新を一時停止する",
+  "Pause downloads and updates when I launch a game": "ゲームの起動時にダウンロードと更新を一時停止する",
   "All downloads wait until the game ends. You can resume one by hand while you play.": "ゲームが終わるまですべてのダウンロードが待機します。プレイ中に手動で再開することもできます。",
   "Notify me when games automatically begin updating": "ゲームの自動更新が始まったら通知する",
   "AUTOMATIC UPDATES": "自動更新",

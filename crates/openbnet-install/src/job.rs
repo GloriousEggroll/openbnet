@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Brings a folder to the current build of a product.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,7 @@ use openbnet_tact::Key;
 use openbnet_tact::blte::{self, ChunkInfo};
 use openbnet_tact::config::{BuildConfig, CdnConfig};
 use openbnet_tact::fetch::Cdn;
-use openbnet_tact::store::{self, Store};
+use openbnet_tact::store::{self, Begun, Store};
 use openbnet_tact::tags::TagQuery;
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +50,20 @@ struct Note {
     build: String,
     download: u64,
     write: u64,
+    /// Big objects that are not complete, and where in the storage their
+    /// parts are.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    begun: BTreeMap<String, (u16, u32)>,
+}
+
+impl Note {
+    fn save(&self, root: &Path) -> Result<(), Error> {
+        put(&root.join(NOTE), &serde_json::to_vec(self).unwrap_or_default())
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Result<(), Error> {
@@ -126,7 +140,7 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
         let needed = bytes(write.saturating_add(RESERVE));
         return Err(Error::Space { needed, free: bytes(free) });
     }
-    begin(root, order, &version.build_config, download, write, counters)?;
+    let note = begin(root, order, &version.build_config, download, write, counters)?;
 
     counters.set(State::Downloading);
     let loader = Loader {
@@ -135,6 +149,7 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
         archives: cdn_config.archives()?,
         store: store.as_ref(),
         unsaved: AtomicU64::new(0),
+        note: Mutex::new(note),
         counters,
     };
     let of_group = |group| {
@@ -280,27 +295,32 @@ fn begin(
     download: u64,
     write: u64,
     counters: &Counters,
-) -> Result<(), Error> {
+) -> Result<Note, Error> {
     let path = root.join(NOTE);
     let before = fs::read(&path).ok().and_then(|text| serde_json::from_slice::<Note>(&text).ok());
+    // Those of another build too: an object is the same in all of them.
+    let begun = before.as_ref().map(|note| note.begun.clone()).unwrap_or_default();
     let before = before.filter(|note| note.build == build);
     // Where the official client was the last to work on it, its sizes count.
     let changed = fs::metadata(&path).and_then(|note| note.modified()).ok();
     let taken_over = unfinished(root, &order.product).filter(|left| Some(left.at) > changed);
     let before = match taken_over {
-        Some(left) => Some(Note { build: build.to_owned(), download: left.total, write: left.total }),
-        None => before,
+        Some(left) => Some((left.total, left.total)),
+        None => before.map(|note| (note.download, note.write)),
     };
+    let (before_download, before_write) = before.unwrap_or_default();
     let all = Note {
         build: build.to_owned(),
-        download: before.as_ref().map_or(0, |note| note.download).max(download),
-        write: before.as_ref().map_or(0, |note| note.write).max(write),
+        download: before_download.max(download),
+        write: before_write.max(write),
+        begun,
     };
     counters.download_total.store(all.download, Ordering::Relaxed);
     counters.write_total.store(all.write, Ordering::Relaxed);
     counters.downloaded.store(all.download - download, Ordering::Relaxed);
     counters.written.store(all.write - write, Ordering::Relaxed);
-    put(&path, &serde_json::to_vec(&all).unwrap_or_default())
+    all.save(root)?;
+    Ok(all)
 }
 
 struct Missing {
@@ -363,19 +383,25 @@ impl Read for Stoppable<'_> {
 enum Task {
     /// Objects near each other in one archive.
     Range { archive: usize, offset: u64, size: u64, objects: Vec<(Key, Place)> },
-    /// An object of its own.
-    Object(Key, u64),
+    /// An object of its own, or a big one wherever it is.
+    Object(Key, Option<Place>),
     File(PlainFile, Option<Place>),
-    Part(Arc<BigFile>, Vec<(ChunkInfo, u64, u64)>),
+    Part(Arc<Big>, Vec<(ChunkInfo, u64, u64)>),
 }
 
-/// A file too big to hold in memory, written in parts.
-struct BigFile {
-    plain: PlainFile,
+/// Something too big to hold in memory, written in parts.
+struct Big {
+    key: Key,
     place: Place,
-    staged: PathBuf,
-    file: File,
+    target: Target,
+    /// Those still to come.
     parts: AtomicUsize,
+}
+
+enum Target {
+    File { plain: PlainFile, staged: PathBuf, file: File },
+    /// `again`: an earlier run has written some of it.
+    Object { begun: Begun, again: bool },
 }
 
 struct Loader<'a> {
@@ -385,6 +411,7 @@ struct Loader<'a> {
     store: Option<&'a Store>,
     /// Bytes written since the storage was last saved.
     unsaved: AtomicU64,
+    note: Mutex<Note>,
     counters: &'a Counters,
 }
 
@@ -426,7 +453,11 @@ impl Loader<'_> {
                     self.count_write(place.size);
                 }
             }
-            Task::Object(key, size) => {
+            Task::Object(key, Some(place)) if place.size > REQUEST => {
+                self.split_object(key, place, queue)?;
+            }
+            Task::Object(key, place) => {
+                let size = place.map_or(0, |place| place.size);
                 let bytes = self.retry(|| {
                     let bytes = self.cdn.encoded_object(&key)?;
                     blte::verify(&bytes, &key)?;
@@ -448,7 +479,12 @@ impl Loader<'_> {
     fn store(&self, key: &Key, bytes: &[u8]) -> Result<(), Error> {
         let Some(store) = self.store else { return Ok(()) };
         store.write(key, bytes)?;
-        let size = bytes.len() as u64;
+        self.flush_after(bytes.len() as u64)
+    }
+
+    /// Saves the storage now and then, after `size` more bytes.
+    fn flush_after(&self, size: u64) -> Result<(), Error> {
+        let Some(store) = self.store else { return Ok(()) };
         let unsaved = self.unsaved.fetch_add(size, Ordering::Relaxed) + size;
         if unsaved >= FLUSH && self.unsaved.swap(0, Ordering::Relaxed) >= FLUSH {
             store.flush()?;
@@ -474,33 +510,36 @@ impl Loader<'_> {
         Ok(())
     }
 
-    /// Reads where the chunks of a big file are, and makes tasks of them.
-    fn split(
-        &self,
-        plain: PlainFile,
-        place: Place,
-        queue: &pool::Queue<Task>,
-    ) -> Result<(), Error> {
-        let key = plain.encoding;
-        let start = self.piece(&key, place, 0, 8, |_| Ok(()))?;
-        let header = u64::from(blte::header_size(&start)?);
-        if header == 0 || header > REQUEST || header > place.size {
-            return self.small_file(&plain, Some(place));
+    /// The header of the object `key`, and its chunks. `None` where it cannot
+    /// be fetched in parts.
+    fn chunks(&self, key: &Key, place: Place) -> Result<Option<(Vec<u8>, Vec<ChunkInfo>)>, Error> {
+        let start = self.piece(key, place, 0, 8, |_| Ok(()))?;
+        let size = u64::from(blte::header_size(&start)?);
+        if size == 0 || size > REQUEST || size > place.size {
+            return Ok(None);
         }
-        let header_bytes = self.piece(&key, place, 0, header, |bytes| {
-            Ok(key.verify("BLTE header", bytes)?)
-        })?;
-        let chunks = blte::chunk_table(&header_bytes)?;
-        let sizes = |size: fn(&ChunkInfo) -> u32| chunks.iter().map(move |c| u64::from(size(c)));
-        let fits = header + sizes(|chunk| chunk.encoded_size).sum::<u64>() == place.size
-            && sizes(|chunk| chunk.decoded_size).sum::<u64>() == plain.size;
-        if !fits {
+        let header = self.piece(key, place, 0, size, |bytes| Ok(key.verify("BLTE header", bytes)?))?;
+        let chunks = blte::chunk_table(&header)?;
+        let encoded: u64 = chunks.iter().map(|chunk| u64::from(chunk.encoded_size)).sum();
+        if size + encoded != place.size {
             return Err(Error::Incomplete);
         }
-        self.count_download(header);
+        Ok(Some((header, chunks)))
+    }
 
+    /// Makes tasks of the chunks of something big.
+    fn add_parts(
+        &self,
+        key: Key,
+        place: Place,
+        target: Target,
+        header: &[u8],
+        chunks: Vec<ChunkInfo>,
+        queue: &pool::Queue<Task>,
+    ) {
+        self.count_download(header.len() as u64);
         let mut parts: Vec<Vec<(ChunkInfo, u64, u64)>> = Vec::new();
-        let (mut from, mut to, mut room) = (header, 0, 0);
+        let (mut from, mut to, mut room) = (header.len() as u64, 0, 0);
         for chunk in chunks {
             let size = u64::from(chunk.encoded_size);
             if size > room {
@@ -514,7 +553,24 @@ impl Loader<'_> {
             from += size;
             to += u64::from(chunk.decoded_size);
         }
+        let big = Arc::new(Big { key, place, target, parts: AtomicUsize::new(parts.len()) });
+        queue.add(parts.into_iter().rev().map(|part| Task::Part(big.clone(), part)));
+    }
 
+    /// Reads where the chunks of a big file are, and makes tasks of them.
+    fn split(
+        &self,
+        plain: PlainFile,
+        place: Place,
+        queue: &pool::Queue<Task>,
+    ) -> Result<(), Error> {
+        let key = plain.encoding;
+        let Some((header, chunks)) = self.chunks(&key, place)? else {
+            return self.small_file(&plain, Some(place));
+        };
+        if chunks.iter().map(|chunk| u64::from(chunk.decoded_size)).sum::<u64>() != plain.size {
+            return Err(Error::Incomplete);
+        }
         let staged = disk::temporary(&disk::place(self.root, &plain.path));
         let failed = |error| Error::write(&staged, error);
         if let Some(folder) = staged.parent() {
@@ -522,34 +578,81 @@ impl Loader<'_> {
         }
         let file = File::create(&staged).map_err(failed)?;
         file.set_len(plain.size).map_err(failed)?;
-        let parts_left = AtomicUsize::new(parts.len());
-        let big = BigFile { plain, place, staged, file, parts: parts_left };
-        let big = Arc::new(big);
-        queue.add(parts.into_iter().rev().map(|part| Task::Part(big.clone(), part)));
+        let target = Target::File { plain, staged, file };
+        self.add_parts(key, place, target, &header, chunks, queue);
         Ok(())
     }
 
-    fn part(&self, big: &BigFile, chunks: &[(ChunkInfo, u64, u64)]) -> Result<(), Error> {
+    /// The same for a big object of the storage, which can have a gigabyte.
+    fn split_object(&self, key: Key, place: Place, queue: &pool::Queue<Task>) -> Result<(), Error> {
+        let Some(store) = self.store else { return Ok(()) };
+        let Some((header, chunks)) = self.chunks(&key, place)? else {
+            let check = |bytes: &[u8]| Ok(blte::verify(bytes, &key)?);
+            let bytes = self.piece(&key, place, 0, place.size, check)?;
+            self.count_download(place.size);
+            self.store(&key, &bytes)?;
+            self.count_write(place.size);
+            return Ok(());
+        };
+        let name = key.to_hex();
+        let earlier = lock(&self.note).begun.get(&name).copied();
+        let (begun, again) = store.begin(&key, place.size, earlier)?;
+        if !again {
+            // At once: openbnet may end without another chance.
+            let mut note = lock(&self.note);
+            note.begun.insert(name, begun.spot());
+            note.save(self.root)?;
+        }
+        begun.write(0, &header)?;
+        self.count_write(header.len() as u64);
+        self.add_parts(key, place, Target::Object { begun, again }, &header, chunks, queue);
+        Ok(())
+    }
+
+    fn part(&self, big: &Big, chunks: &[(ChunkInfo, u64, u64)]) -> Result<(), Error> {
         let (Some(first), Some(last)) = (chunks.first(), chunks.last()) else { return Ok(()) };
         let start = first.1;
         let size = last.1 + u64::from(last.0.encoded_size) - start;
-        let of = |bytes: &[u8], chunk: &(ChunkInfo, u64, u64)| -> Vec<u8> {
-            bytes[(chunk.1 - start) as usize..][..chunk.0.encoded_size as usize].to_vec()
+        let of = |chunk: &(ChunkInfo, u64, u64)| {
+            let from = (chunk.1 - start) as usize;
+            from..from + chunk.0.encoded_size as usize
         };
-        let bytes = self.piece(&big.plain.encoding, big.place, start, size, |bytes| {
-            let check = |chunk| blte_chunk(chunk, &of(bytes, chunk));
-            chunks.iter().try_for_each(check)
-        })?;
-        self.count_download(size);
-        for chunk in chunks {
-            let content = blte::decode_one(&chunk.0, &of(&bytes, chunk))?;
-            let written = big.file.write_all_at(&content, chunk.2);
-            written.map_err(|error| Error::write(&big.staged, error))?;
-            self.count_write(content.len() as u64);
-        }
-        if big.parts.fetch_sub(1, Ordering::AcqRel) == 1 {
-            big.file.sync_data().map_err(|error| Error::write(&big.staged, error))?;
-            make_executable(&big.plain.path, &big.staged);
+        let check = |bytes: &[u8]| {
+            chunks.iter().try_for_each(|chunk| blte_chunk(chunk, &bytes[of(chunk)]))
+        };
+        match &big.target {
+            Target::File { plain, staged, file } => {
+                let bytes = self.piece(&big.key, big.place, start, size, check)?;
+                self.count_download(size);
+                for chunk in chunks {
+                    let content = blte::decode_one(&chunk.0, &bytes[of(chunk)])?;
+                    let written = file.write_all_at(&content, chunk.2);
+                    written.map_err(|error| Error::write(staged, error))?;
+                    self.count_write(content.len() as u64);
+                }
+                if big.parts.fetch_sub(1, Ordering::AcqRel) == 1 {
+                    file.sync_data().map_err(|error| Error::write(staged, error))?;
+                    make_executable(&plain.path, staged);
+                }
+            }
+            Target::Object { begun, again } => {
+                let is_there = || {
+                    let bytes = begun.read(start, size as usize);
+                    bytes.is_some_and(|bytes| check(&bytes).is_ok())
+                };
+                if !(*again && is_there()) {
+                    let bytes = self.piece(&big.key, big.place, start, size, check)?;
+                    begun.write(start, &bytes)?;
+                }
+                self.count_download(size);
+                self.count_write(size);
+                if big.parts.fetch_sub(1, Ordering::AcqRel) == 1
+                    && let Some(store) = self.store
+                {
+                    store.finish(begun)?;
+                    self.flush_after(big.place.size)?;
+                }
+            }
         }
         Ok(())
     }
@@ -627,8 +730,10 @@ fn ranges(objects: Vec<(Key, Option<Place>)>) -> Vec<Task> {
     let mut placed = Vec::with_capacity(objects.len());
     for (key, place) in objects {
         match place {
-            Some(Place { archive: Some(archive), .. }) => placed.push((archive, key, place)),
-            _ => alone.push(Task::Object(key, place.map_or(0, |place| place.size))),
+            Some(Place { archive: Some(archive), size, .. }) if size <= REQUEST => {
+                placed.push((archive, key, place));
+            }
+            _ => alone.push(Task::Object(key, place)),
         }
     }
     let mut placed: Vec<(u32, Place, Key)> = placed
