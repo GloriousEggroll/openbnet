@@ -64,6 +64,9 @@ pub struct Saved {
     /// openbnet began it by itself, and goes on with it the next time.
     #[serde(default)]
     pub auto: bool,
+    /// The user paused it, rather than the end of openbnet.
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 impl Saved {
@@ -82,6 +85,7 @@ impl Saved {
             worked: 0,
             ahead: None,
             auto: false,
+            stopped: false,
         }
     }
 }
@@ -263,6 +267,7 @@ impl Entry {
         self.foreign = false;
         // The user's from now on: it keeps to no hours.
         self.saved.auto = false;
+        self.saved.stopped = false;
     }
 
     /// Stops its job for now. It goes on by itself.
@@ -278,6 +283,12 @@ impl Entry {
         if let Some(job) = &self.job {
             job.pause();
         }
+    }
+
+    /// Pauses it for the user, until they go on with it.
+    fn stop(&mut self) {
+        self.pause();
+        self.saved.stopped = true;
     }
 }
 
@@ -383,6 +394,20 @@ impl Downloads {
         }
     }
 
+    /// Goes on with those that only stopped because openbnet ended. Returns
+    /// whether there were any.
+    pub fn take_up(&mut self) -> bool {
+        let left = |entry: &&mut Entry| {
+            entry.stage() == Stage::Paused && !entry.saved.stopped && !entry.foreign
+        };
+        let mut any = false;
+        for entry in self.entries.iter_mut().filter(left) {
+            entry.wanted = true;
+            any = true;
+        }
+        any
+    }
+
     pub fn wake(&mut self) {
         for entry in self.entries.iter_mut().filter(|entry| entry.saved.auto) {
             entry.wanted = true;
@@ -482,12 +507,12 @@ impl Downloads {
 
     pub fn pause(&mut self, product: &str) {
         if let Some(entry) = self.get_mut(product) {
-            entry.pause();
+            entry.stop();
         }
     }
 
     pub fn pause_all(&mut self) {
-        self.entries.iter_mut().for_each(Entry::pause);
+        self.entries.iter_mut().for_each(Entry::stop);
     }
 
     pub fn start_all(&mut self) {

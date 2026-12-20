@@ -9454,17 +9454,19 @@ impl App {
             LaunchEvent::Started => self.after_launch(),
             _ => Task::none(),
         };
+        let has_ended = matches!(event, LaunchEvent::Exited(_));
         // However it ended, the button is ready again.
         match event {
             LaunchEvent::Started => self.launching.insert(product.clone(), Launching::Running),
             _ => self.launching.remove(&product),
         };
+        let loads = if has_ended { self.load_after_game() } else { Task::none() };
         let name = self.shelf.product_name(&product);
         let log = title.map(|title| model::log_path(&self.paths.data_dir, title));
         let notice = |tone, text| Notice::about(&product, name.clone(), tone, text);
-        self.notify(match event {
+        let told = self.notify(match event {
             LaunchEvent::Started | LaunchEvent::Refused(_) | LaunchEvent::Exited(Ok(0)) => {
-                return Task::batch([saved, after]);
+                return Task::batch([saved, after, loads]);
             }
             LaunchEvent::Failed(message) => {
                 notice(Tone::Error, t!("Could not start {name}: {message}", name = name, message = message))
@@ -9475,7 +9477,8 @@ impl App {
             LaunchEvent::Exited(Err(error)) => {
                 notice(Tone::Error, t!("Lost track of {name}: {error}", name = name, error = error)).with_log(log)
             }
-        })
+        });
+        Task::batch([told, loads])
     }
 
     /// Saves, and shows "Changes saved" for a while, as the official

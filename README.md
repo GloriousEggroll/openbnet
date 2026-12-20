@@ -418,7 +418,8 @@ in your firewall to play online.
   The arrow on a waiting game moves it up in the queue. At the top it starts at
   once, and the game that was loading waits and goes on after it.
   Closing the client pauses everything. Updates that openbnet started by itself
-  go on the next time, the others when you say so. An update
+  go on the next time, the others when you say so, or when you close a game if
+  downloads pause while you play. What you paused yourself stays paused. An update
   that the official client has paused shows as paused here too, and either
   client can go on with what the other has begun. Close the one before you
   open the other. Games installed here can be added there too, with
