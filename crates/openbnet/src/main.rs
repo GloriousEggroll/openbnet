@@ -56,6 +56,7 @@ mod view;
 mod voice;
 mod web;
 mod web_pane;
+mod web_transport;
 
 /// openbnet's icon.
 const ICON: &[u8] = include_bytes!("../assets/openbattlenet.svg");

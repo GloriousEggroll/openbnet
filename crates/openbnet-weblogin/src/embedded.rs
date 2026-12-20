@@ -60,6 +60,8 @@
 //! | `{"id":2,"cmd":"visit","url":U,"limit":N}` | `{"id":2,"answer":ANSWER}`: it went to the page |
 //! | `{"id":3,"cmd":"fetch","url":U,"json":J,"limit":N}` | `{"id":3,"answer":ANSWER}`: a page of the site asked for it |
 //!
+//! With `"raw":true`, `body` is in Base64, and `fetch` sends nothing. Such a
+//! `fetch` may be asked for before the one before has its answer.
 //! `json` is what to send, or `null` to send nothing. `ANSWER` has `status`,
 //! `content_type` and `body`, which `limit` bounds.
 //!
@@ -468,6 +470,11 @@ impl Connection {
                 Err(RecvTimeoutError::Disconnected) => return Err(failed()),
             }
         }
+    }
+
+    /// Its two ends, for one who sends more before the first has an answer.
+    pub(crate) fn split(self) -> (ChildStdin, Receiver<Vec<u8>>) {
+        (self.commands, self.lines)
     }
 
     /// What the helper itself has reported so far (pages it refused or

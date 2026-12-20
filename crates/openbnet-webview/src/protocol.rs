@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 
 pub const DEFAULT_TITLE: &str = "Sign in — openbnet";
 
-pub const USAGE: &str = "usage: openbnet-webview --url URL [--title TITLE] [--hidden]\n       openbnet-webview --requests";
+pub const USAGE: &str = "usage: openbnet-webview --url URL [--title TITLE] [--hidden]
+       openbnet-webview --requests";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
@@ -52,9 +53,11 @@ pub enum Cmd {
     /// These cookies and no others. With `--requests` only, as the next two.
     Fill(Vec<Cookie>),
     /// Goes to a page, and answers with it.
-    Visit { url: String, limit: usize },
+    /// `raw`: with the body in Base64, for what is not text.
+    Visit { url: String, limit: usize, raw: bool },
     /// Asks for something as a page of the same site does.
-    Fetch { url: String, json: Option<String>, limit: usize },
+    /// With `raw` as for `Visit`, and then as many at a time as are asked.
+    Fetch { url: String, json: Option<String>, limit: usize, raw: bool },
 }
 
 #[derive(Deserialize)]
@@ -64,6 +67,8 @@ struct Request {
     url: Option<String>,
     json: Option<String>,
     limit: Option<usize>,
+    #[serde(default)]
+    raw: bool,
     cookies: Option<Vec<Cookie>>,
 }
 
@@ -85,9 +90,10 @@ pub fn decode(line: &str) -> Result<(u64, Cmd), Rejected> {
         Some("fill") => Cmd::Fill(request.cookies.unwrap_or_default()),
         Some(cmd @ ("visit" | "fetch")) => {
             let limit = request.limit.unwrap_or(usize::MAX);
+            let raw = request.raw;
             match request.url {
-                Some(url) if cmd == "visit" => Cmd::Visit { url, limit },
-                Some(url) => Cmd::Fetch { url, json: request.json, limit },
+                Some(url) if cmd == "visit" => Cmd::Visit { url, limit, raw },
+                Some(url) => Cmd::Fetch { url, json: request.json, limit, raw },
                 None => return Err(Rejected(error(Some(id), "command without a url"))),
             }
         }
@@ -167,8 +173,9 @@ mod tests {
 
     #[test]
     fn arguments() {
-        let a = args(&["--url", "https://x/", "--hidden"]).unwrap().unwrap();
-        assert_eq!(a, Args { url: "https://x/".into(), title: DEFAULT_TITLE.into(), hidden: true, requests: false });
+        let (url, title) = ("https://x/".into(), DEFAULT_TITLE.into());
+        let expected = Args { url, title, hidden: true, requests: false };
+        assert_eq!(args(&["--url", "https://x/", "--hidden"]), Ok(Some(expected)));
         assert!(args(&["--requests"]).unwrap().unwrap().requests);
         assert!(args(&["--requests", "--url", "https://x/"]).is_err());
         let a = args(&["--title", "T", "--url", "u"]).unwrap().unwrap();
@@ -187,7 +194,15 @@ mod tests {
         assert_eq!(decode(r#"{"id":3,"cmd":"close"}"#), Ok((3, Cmd::Close)));
         assert_eq!(
             decode(r#"{"id":4,"cmd":"fetch","url":"https://x/","json":"{}","limit":9}"#),
-            Ok((4, Cmd::Fetch { url: "https://x/".into(), json: Some("{}".into()), limit: 9 }))
+            Ok((
+                4,
+                Cmd::Fetch {
+                    url: "https://x/".into(),
+                    json: Some("{}".into()),
+                    limit: 9,
+                    raw: false
+                }
+            ))
         );
         assert!(decode(r#"{"id":5,"cmd":"visit"}"#).is_err());
     }

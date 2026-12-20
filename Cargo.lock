@@ -3164,6 +3164,7 @@ dependencies = [
  "openbnet-runner",
  "openbnet-social",
  "openbnet-voice",
+ "openbnet-weblogin",
  "resvg",
  "rfd",
  "roxmltree 0.20.0",

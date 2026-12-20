@@ -139,13 +139,14 @@ analysed.
 
 ## What openbnet does on its own behalf
 
-- Its own requests (versions, downloads, public pages and pictures) say
+- Its own requests (versions, the catalog's files, downloads) say
   `openbattlenet/<version>`, the name it is registered under with Blizzard's
   developer site. It does not pretend to be the official client.
-- What it asks the account site and the shop about the account, and the pages
-  it shows, go through WebKit and have WebKit's own user agent, with nothing
+- What it asks the account site and the shop about the account, the pages it
+  shows, and public pictures, news and page data go through WebKit and have WebKit's own user agent, with nothing
   added. `openbnet-webview --requests` makes those requests from an empty page
-  of the site; `crates/openbnet-account/src/http.rs` uses it. Without that
+  of the site; `crates/openbnet-account/src/http.rs` and
+  `crates/openbnet/src/web_transport.rs`, which lists the hosts, use it. Without that
   program openbnet asks by itself, under its own name: a browser's name is only
   on what a browser engine sent. The shop leaves out its top bar for names with
   "Battle.net" in them; a style rule hides it now.

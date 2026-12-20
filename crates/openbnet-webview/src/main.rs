@@ -362,10 +362,15 @@ fn handle(input: Result<(u64, Cmd), Rejected>) {
                     Cmd::Fill(cookies) => {
                         requests::fill(&view, cookies).await.map(|()| protocol::filled(id))
                     }
-                    Cmd::Visit { url, limit } => requests::visit(&view, &url, limit)
+                    Cmd::Visit { url, limit, raw } => requests::visit(&view, &url, limit, raw)
                         .await
                         .map(|answer| protocol::answer(id, &answer)),
-                    Cmd::Fetch { url, json, limit } => {
+                    Cmd::Fetch { url, limit, raw: true, .. } => {
+                        requests::fetch_raw(&view, &url, limit)
+                            .await
+                            .map(|answer| protocol::answer(id, &answer))
+                    }
+                    Cmd::Fetch { url, json, limit, raw: false } => {
                         requests::fetch(&view, &url, json.as_deref(), limit)
                             .await
                             .map(|answer| protocol::answer(id, &answer))

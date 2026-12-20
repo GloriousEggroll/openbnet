@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 openbnet-account.workspace = true
+openbnet-weblogin.workspace = true
 openbnet-social.workspace = true
 openbnet-content.workspace = true
 openbnet-core.workspace = true

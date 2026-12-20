@@ -253,6 +253,11 @@ in, so Blizzard could still notice that it is not a person with a browser.
 Without the sign-in window's program installed, OpenBattlenet asks by itself and
 gives its own name.
 
+**Pictures, news and pages about games** are the same for everyone and are asked
+for through WebKit too, without your sign-in. Version checks, the list of games
+and the games themselves are not what a browser loads: those OpenBattlenet asks
+for itself, as `openbattlenet` and without your account.
+
 **With the services on**, it also connects to Battle.net's login server and
 speaks its protocol. Blizzard has not published that protocol for others to
 use. That server has no entry for other clients, so OpenBattlenet signs in

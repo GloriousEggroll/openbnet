@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::process::BrowserProcess;
-pub use crate::requests::{Answer, Requests};
+pub use crate::requests::{Answer, Requests, SharedRequests};
 
 /// Names the browser to use, overriding detection.
 const BROWSER_VARIABLE: &str = "OPENBNET_BROWSER";

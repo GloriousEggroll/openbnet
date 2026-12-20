@@ -85,6 +85,7 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<String>>) {
              <script>setTimeout(() => location.replace('/scripted'))</script>",
         ),
         "/never" => return thread::sleep(Duration::from_secs(20)),
+        "/bytes" => (200, Vec::new(), "\u{e9}\0\n".to_owned()),
         "/to-echo" => (302, vec!["Location: /echo"], String::new()),
         _ => (404, Vec::new(), "not found".to_owned()),
     };
@@ -426,4 +427,35 @@ fn the_sign_in_window_takes_no_requests() {
     let mut helper = Helper::start(&server.url("/stay"));
     let reply = helper.tell(json!({"cmd": "visit", "url": server.url("/done")}));
     assert!(reply["error"].is_string(), "{reply}");
+}
+
+/// Several at a time, of more than one site, and of what is not text.
+#[test]
+fn raw_requests_run_side_by_side() {
+    let servers = [Server::start(), Server::start()];
+    let mut helper = Helper::with(&["--requests"]);
+    for id in 100..120 {
+        let path = if id % 5 == 0 { "/none" } else { "/bytes" };
+        let url = servers[id % 2].url(path);
+        helper.write(&json!({"id": id, "cmd": "fetch", "url": url, "raw": true}).to_string());
+    }
+    let mut seen = Vec::new();
+    for _ in 100..120 {
+        let reply = helper.line(REPLY).unwrap();
+        let id = reply["id"].as_u64().unwrap();
+        let (status, body) = (&reply["answer"]["status"], &reply["answer"]["body"]);
+        if id % 5 == 0 {
+            assert_eq!(status, 404, "{reply}");
+        } else {
+            // 0xC3 0xA9 0x00 0x0A
+            assert!(status == 200 && body == "w6kACg==", "{reply}");
+        }
+        seen.push(id);
+    }
+    seen.sort();
+    assert_eq!(seen, (100..120).collect::<Vec<_>>());
+    let page = helper.tell(json!({"cmd": "visit", "url": servers[0].url("/bytes"), "raw": true}));
+    assert_eq!(page["answer"]["body"], "w6kACg==", "{page}");
+    let refused = helper.tell(json!({"cmd": "fetch", "url": "file:///etc/hostname", "raw": true}));
+    assert!(refused["error"].is_string(), "{refused}");
 }

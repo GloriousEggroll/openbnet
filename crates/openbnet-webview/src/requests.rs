@@ -4,6 +4,7 @@
 //! window for it.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use futures_channel::oneshot;
@@ -17,6 +18,15 @@ thread_local! {
     /// The status of the page that loads, which WebKit tells before any
     /// other sign of it.
     static STATUS: Cell<u32> = const { Cell::new(0) };
+    /// The empty pages that ask for raw data, by site.
+    static SITES: RefCell<HashMap<String, Site>> = RefCell::default();
+}
+
+/// A view of its own with an empty page of one site.
+enum Site {
+    Ready(WebView),
+    /// Those who wait for it.
+    Loading(Vec<oneshot::Sender<()>>),
 }
 
 /// Notes the status of each page `view` loads.
@@ -97,7 +107,12 @@ async fn empty_page(view: &WebView, base: &str) -> Result<(), String> {
 
 /// Goes to `url`, through whatever redirects, and answers with the page at
 /// the end. Its pictures and scripts are not waited for.
-pub async fn visit(view: &WebView, url: &str, limit: usize) -> Result<Answer, String> {
+pub async fn visit(
+    view: &WebView,
+    url: &str,
+    limit: usize,
+    raw: bool,
+) -> Result<Answer, String> {
     check(url)?;
     load(view, false, || view.load_uri(url)).await?;
     let status = STATUS.with(Cell::get);
@@ -138,7 +153,92 @@ pub async fn visit(view: &WebView, url: &str, limit: usize) -> Result<Answer, St
     if body.len() > limit {
         return Err("the answer is too long".to_owned());
     }
-    Ok(Answer { status, content_type, body: String::from_utf8_lossy(&body).into_owned() })
+    let body = if raw {
+        glib::base64_encode(&body).into()
+    } else {
+        String::from_utf8_lossy(&body).into_owned()
+    };
+    Ok(Answer { status, content_type, body })
+}
+
+/// The address of the site of `url`.
+fn site_of(url: &str) -> Result<String, String> {
+    check(url)?;
+    let parsed = glib::Uri::parse(url, glib::UriFlags::NONE).map_err(|_| "not an address")?;
+    let port = match parsed.port() {
+        -1 => String::new(),
+        port => format!(":{port}"),
+    };
+    Ok(format!("{}://{}{port}/", parsed.scheme(), parsed.host().unwrap_or_default()))
+}
+
+/// The view for raw data of `site`, next to `view`.
+async fn site_view(view: &WebView, site: &str) -> Result<WebView, String> {
+    loop {
+        let wait = SITES.with(|sites| match sites.borrow_mut().get_mut(site) {
+            Some(Site::Ready(ready)) => Some(Ok(ready.clone())),
+            Some(Site::Loading(waiting)) => {
+                let (sender, done) = oneshot::channel();
+                waiting.push(sender);
+                Some(Err(done))
+            }
+            None => None,
+        });
+        match wait {
+            Some(Ok(ready)) => return Ok(ready),
+            // It may have failed: then this one tries.
+            Some(Err(done)) => _ = done.await,
+            None => break,
+        }
+    }
+    let put = |entry: Option<Site>| {
+        SITES.with(|sites| {
+            let mut sites = sites.borrow_mut();
+            let old = sites.remove(site);
+            if let Some(entry) = entry {
+                sites.insert(site.to_owned(), entry);
+            }
+            old
+        })
+    };
+    put(Some(Site::Loading(Vec::new())));
+    let mut builder = WebView::builder();
+    if let Some(session) = view.network_session() {
+        builder = builder.network_session(&session);
+    }
+    let new = builder.build();
+    let result = empty_page(&new, site).await;
+    // Dropping the others' senders wakes them.
+    drop(put(result.is_ok().then(|| Site::Ready(new.clone()))));
+    result.map(|()| new)
+}
+
+/// Asks for `url` as a page of its site does, whatever it is. Several may
+/// run at once.
+pub async fn fetch_raw(view: &WebView, url: &str, limit: usize) -> Result<Answer, String> {
+    let site = site_of(url)?;
+    let view = site_view(view, &site).await?;
+    let ask = serde_json::json!({ "url": url, "limit": limit });
+    let script = format!(
+        r#"const ask = {ask};
+        const answer = await fetch(ask.url);
+        const bytes = new Uint8Array(await answer.arrayBuffer());
+        if (bytes.length > ask.limit) throw new Error("the answer is too long");
+        let text = "";
+        for (let at = 0; at < bytes.length; at += 32768)
+            text += String.fromCharCode(...bytes.subarray(at, at + 32768));
+        return JSON.stringify({{ status: answer.status,
+            content_type: answer.headers.get("content-type"), body: btoa(text) }});"#
+    );
+    let answer = view
+        .call_async_javascript_function_future(&script, None, Some("openbnet"), None)
+        .await;
+    match answer {
+        Ok(answer) => {
+            serde_json::from_str(&answer.to_str()).map_err(|_| "no usable answer".to_owned())
+        }
+        Err(error) => Err(error.message().to_owned()),
+    }
 }
 
 /// Asks for `url` as a page of the same site does with `fetch`; with `json`,
@@ -149,13 +249,7 @@ pub async fn fetch(
     json: Option<&str>,
     limit: usize,
 ) -> Result<Answer, String> {
-    check(url)?;
-    let parsed = glib::Uri::parse(url, glib::UriFlags::NONE).map_err(|_| "not an address")?;
-    let port = match parsed.port() {
-        -1 => String::new(),
-        port => format!(":{port}"),
-    };
-    let site = format!("{}://{}{port}/", parsed.scheme(), parsed.host().unwrap_or_default());
+    let site = site_of(url)?;
     let ask = serde_json::json!({ "url": url, "site": site, "json": json, "limit": limit });
     let script = format!(
         r#"const ask = {ask};

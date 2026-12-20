@@ -54,6 +54,7 @@ use crate::strip::{self, Step};
 use crate::theme;
 use crate::updates::{self, Queue};
 use crate::web::{self, Then, Web, WebEvent};
+use crate::web_transport::WebTransport;
 use openbnet_pane::Wish;
 
 /// Where openbnet keeps its files.
@@ -1276,6 +1277,8 @@ pub struct App {
     pub settings: Settings,
     pub paths: Paths,
     pub(crate) transport: HttpTransport,
+    /// For pictures, news and pages.
+    pub(crate) web_transport: WebTransport,
     /// The GIFs in memory, for the chats.
     pub gifs: crate::giphy::Store,
     pub page: Page,
@@ -1564,12 +1567,16 @@ impl App {
         };
         store.use_services(settings.client.online_services);
         look::set(settings.client.layout);
-        let content = Content::new(&paths.cache_dir.join("content"));
+        let transport = HttpTransport::new();
+        let web_transport = WebTransport::new(transport.clone());
+        let cache = paths.cache_dir.join("content");
+        let content = Content::with_transport(&cache, Arc::new(web_transport.clone()));
         let downloads = Downloads::restore(&settings.downloads);
         App {
             settings,
             paths,
-            transport: HttpTransport::new(),
+            transport,
+            web_transport,
             gifs: crate::giphy::Store::default(),
             page: Page::Home,
             shelf,
@@ -3361,15 +3368,15 @@ impl App {
             }
             Message::Social(link::Update::Avatars(accounts)) => {
                 self.avatars.set_accounts(accounts);
-                self.avatars.load(&self.paths.cache_dir, &self.transport)
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::AvatarManifest(result) => {
                 self.avatars.manifest_loaded(result);
-                self.avatars.load(&self.paths.cache_dir, &self.transport)
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::AvatarLoaded { id, result } => {
                 self.avatars.picture_loaded(id, result);
-                self.avatars.load(&self.paths.cache_dir, &self.transport)
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::Social(link::Update::StatusTexts(file)) => {
                 self.status_texts.found(file);
