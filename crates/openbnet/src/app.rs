@@ -2006,14 +2006,18 @@ impl App {
 
     /// The games of a collection, in the order of the catalog.
     pub fn collection(&self, collection: Collection) -> Vec<&shelf::Entry> {
+        let has = |entry: &&shelf::Entry| self.is_in(collection, entry);
+        self.shelf.entries().iter().filter(has).collect()
+    }
+
+    fn is_in(&self, collection: Collection, entry: &shelf::Entry) -> bool {
         let player = Player {
             library: self.library(),
             favorites: self.favorite_ids(),
             installed: &|title| self.is_installed(title),
             bought: &|title| self.shop_says_owned(title),
         };
-        let has = |entry: &&shelf::Entry| player.has(collection, entry);
-        self.shelf.entries().iter().filter(has).collect()
+        player.has(collection, entry)
     }
 
     /// The games on the library page: those found, or the collection.
@@ -2025,7 +2029,8 @@ impl App {
             let found = |entry: &&shelf::Entry| shelf::matches(entry.name(), search);
             self.shelf.entries().iter().filter(found).collect()
         };
-        self.sort().apply(&mut entries, &self.settings.last_played);
+        let is_owned = |entry: &shelf::Entry| self.is_in(Collection::Mine, entry);
+        self.sort().apply(&mut entries, &self.settings.last_played, is_owned);
         entries
     }
 
@@ -2033,6 +2038,11 @@ impl App {
     /// is.
     fn shows_own_games(&self) -> bool {
         self.search.trim().is_empty() && Collection::OWN.contains(&self.collection)
+    }
+
+    /// The orders to choose from for the games showing in the library.
+    pub fn sorts(&self) -> &'static [Sort] {
+        if self.shows_own_games() { Sort::OWN } else { Sort::GENERAL }
     }
 
     /// Order of the games showing in the library.
@@ -9381,6 +9391,7 @@ impl App {
             own_proton: self.settings.proton_overrides.get(id).cloned(),
             proton: self.settings.proton.clone(),
             launch_options: self.launch_options(id).to_owned(),
+            by_hand: !self.settings.client.online_services,
             login,
         }
     }
@@ -10235,7 +10246,13 @@ mod tests {
 
         send(&mut app, Message::SelectSort(Sort::Name));
         assert_eq!(ids(&app)[0], "bnet-soon");
+        app.installs.insert("fenris".to_owned(), present("1.0"));
+        send(&mut app, Message::SelectSort(Sort::NotOwned));
+        assert_eq!(*ids(&app).last().unwrap(), "diablo4");
+        assert!(app.sorts().contains(&Sort::NotOwned));
+        app.installs.clear();
         send(&mut app, Message::ShowCollection(Collection::Installed));
+        assert!(!app.sorts().contains(&Sort::NotOwned), "it has only those of the player");
         assert!(app.covers().is_empty());
         // The player's own games keep an order of their own.
         assert_eq!(app.sort(), Sort::LastPlayed);
@@ -10522,8 +10539,12 @@ mod tests {
         assert_eq!(app.game_region("osit"), Some(Region::Us));
         assert_eq!((app.game_region("d2"), app.game_region("wow")), (None, None));
         // Without Battle.net's services, nothing tells the game.
+        let (title, _) = app.shelf.title_for_product("osi").unwrap();
+        let by_hand = |app: &App| app.launch_request(title, "osi", PathBuf::new(), None).by_hand;
+        assert!(!by_hand(&app));
         app.settings.client.online_services = false;
         assert_eq!(app.told_region(), None);
+        assert!(by_hand(&app), "nor does it get arguments");
         app.settings.client.online_services = true;
         send(&mut app, Message::SelectVersion("d2"));
         send(&mut app, Message::SelectRegion(Region::Kr));

@@ -71,8 +71,9 @@ pub fn address(link: &str) -> String {
 const HOW_GAMES_START: [&str; 5] = [
     mark!("Every game starts through umu and Proton, with the game's own unmodified program. That is \
            the same with and without auto-login."),
-    mark!("Without auto-login, the game gets the launch arguments from Blizzard's own configuration \
-           for it, if there are any, and those you added yourself."),
+    mark!("With Battle.net services disabled, the game gets only the launch arguments that you added \
+           yourself. With them enabled, it also gets those from Blizzard's own configuration for it, \
+           if there are any."),
     mark!("With auto-login, it gets the same arguments and -uid with the code of the game's version. \
            World of Warcraft also gets -launcherlogin. The official app adds these too."),
     mark!("Before that, a small helper program puts a sign-in token for this one start into the \

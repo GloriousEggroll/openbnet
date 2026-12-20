@@ -453,6 +453,9 @@ pub struct LaunchRequest {
     pub proton: Option<String>,
     /// As the user wrote them, see [`Options::parse`].
     pub launch_options: String,
+    /// Without Battle.net's services: start it as if by hand, with nothing
+    /// but the user's own arguments.
+    pub by_hand: bool,
     /// For signing the game in.
     pub login: Option<Login>,
 }
@@ -500,6 +503,9 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
         ),
     )?;
     launch.options = options;
+    if request.by_hand {
+        launch.args = model::arguments_by_hand(&request.product, launch.args);
+    }
     let umu = Umu::resolve(&request.data_dir)?;
     // In a new prefix, or where the game once ran without them.
     let is_there = |prefix: PathBuf| has_keys(&prefix, &config.registry);
@@ -716,6 +722,7 @@ mod tests {
             own_proton: None,
             proton: std::env::var("PROTONPATH").ok(),
             launch_options: String::new(),
+            by_hand: false,
             login: None,
         };
         assert!(!is_registered(&prefix, &root));

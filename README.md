@@ -18,7 +18,8 @@ Early. What works today:
   the official client (or any compatible installer) and it reads the
   installed product and version from `.build.info`.
 - Launching through umu with the executable and arguments the build's own
-  product config specifies. Each version of a game has its own umu id, such as
+  product config specifies. With Battle.net's services off, a game gets only the
+  arguments you entered yourself. Each version of a game has its own umu id, such as
   `umu-fenris`. All are started with `STORE=battlenet`, for which umu keeps
   one Wine prefix, `~/Games/battlenet`. `WINEPREFIX=/some/folder %command%` in
   a game's launch options gives it another one. Diablo II and Lord of
@@ -408,7 +409,8 @@ has accounts of its own, so you log in inside the game.
 - **Games** lists what you own or have located, what is installed, your
   favorites, and everything in the catalog. "Last Played" counts launches
   from openbnet only. Your own games are sorted by it at first, all others in
-  Blizzard's order ("Featured").
+  Blizzard's order ("Featured"). From "All Games" on there is also "Not Owned",
+  which puts the games you do not have first.
 - **Install** on a game's page asks for the folder and the language. The
   folder is `~/Games/Battle.net/<game>` unless you change it, there or for all
   games in Settings → Downloads. A folder
