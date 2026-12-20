@@ -414,7 +414,8 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   go on the next time, the others when you say so. An update
   that the official client has paused shows as paused here too, and either
   client can go on with what the other has begun. Close the one before you
-  open the other. A game
+  open the other. Games installed here can be added there too, with
+  "Locate this game". A game
   cannot be played while its files change, and is not updated while it runs.
   Cancelling an install (the gear beside the button) leaves its files for you
   to delete.

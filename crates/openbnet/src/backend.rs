@@ -219,11 +219,14 @@ pub fn revalidate(installs: Vec<(String, PathBuf)>) -> Vec<(String, Installed)> 
             }
             let state = match Install::detect(&root) {
                 Ok(Some(install)) => match install.build(&product) {
-                    Some(build) => Installed::Present {
-                        unfinished: unfinished(&root, &product),
-                        root,
-                        version: build.version.clone(),
-                    },
+                    Some(build) => {
+                        openbnet_install::complete(&install);
+                        Installed::Present {
+                            unfinished: unfinished(&root, &product),
+                            root,
+                            version: build.version.clone(),
+                        }
+                    }
                     None => Installed::Missing { root },
                 },
                 Ok(None) | Err(_) => Installed::Missing { root },

@@ -194,6 +194,7 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     build_info::write(root, &row).map_err(|error| Error::write(root, error))?;
 
     // The game is complete from here on: what follows only tidies up.
+    crate::record::write(root, &order.product);
     if let Some(old) = old_build.filter(|old| *old != version.build_config) {
         let _ = remove_old_files(root, &cdn, &old, &config, &query, &contents.files);
     }

@@ -55,6 +55,7 @@ with or endorsed by them.
 | Pages of games one does not own | Blizzard's shop; which page from the catalog, its address from the official client's logs | Web pages |
 | Age ratings | The shop's public page of the game | Web pages |
 | Updates the official client has not finished | The `.product.db` record and the indexes it leaves in a game's folder, and its logs | Own files, own log files |
+| The `.product.db` record openbnet leaves in a game's folder, so that the official client can take the game over | Records the official client wrote; that error 2800 comes from a missing one, from the notes of the open-source project Lightforge (facts only, no code), <https://github.com/LightforgeProject/lightforge>; installation names from the public catalog | Own files, open-source project, public servers |
 | Sign-in | Blizzard's own sign-in page, shown in a window | Web pages |
 | Library of owned games, prices | The requests the account and shop sites make themselves | Web pages |
 | Signing a game in | What the official client leaves for a game when it starts one | Watching the client |
