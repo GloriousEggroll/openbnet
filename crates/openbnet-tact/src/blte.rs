@@ -37,6 +37,8 @@ const MAX_NESTING: u32 = 4;
 /// One entry of the chunk table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChunkInfo {
+    /// Where it is in the table, from 0: encrypted chunks need it.
+    pub index: u32,
     /// Size of the chunk as stored, mode byte included.
     pub encoded_size: u32,
     pub decoded_size: u32,
@@ -98,7 +100,8 @@ pub fn chunk_table(header: &[u8]) -> Result<Vec<ChunkInfo>> {
 pub fn decode_one(info: &ChunkInfo, encoded: &[u8]) -> Result<Vec<u8>> {
     info.checksum.verify("BLTE chunk", encoded)?;
     let mut out = Vec::new();
-    decode_chunk(encoded, Some(info.decoded_size), u64::from(info.decoded_size), 0, &mut out)?;
+    let size = info.decoded_size;
+    decode_chunk(encoded, Some(size), u64::from(size), 0, info.index, &mut out)?;
     if let Some(expected) = info.decoded_checksum {
         expected.verify("decoded BLTE chunk", &out)?;
     }
@@ -177,6 +180,7 @@ fn parse_table(data: &[u8]) -> Result<(Header, u64)> {
         }
         encoded_total += u64::from(encoded_size);
         chunks.push(ChunkInfo {
+            index: chunks.len() as u32,
             encoded_size,
             decoded_size,
             checksum,
@@ -225,7 +229,7 @@ fn decode_nested(data: &[u8], limit: u64, depth: u32) -> Result<Vec<u8>> {
     let start = header.header_size as usize;
     let Some(chunks) = header.chunks else {
         let mut out = Vec::new();
-        decode_chunk(&data[8..], None, limit, depth, &mut out)?;
+        decode_chunk(&data[8..], None, limit, depth, 0, &mut out)?;
         return Ok(out);
     };
 
@@ -250,7 +254,7 @@ fn decode_nested(data: &[u8], limit: u64, depth: u32) -> Result<Vec<u8>> {
             .checksum
             .verify(format!("BLTE chunk {index}"), encoded)?;
         let before = out.len();
-        decode_chunk(encoded, Some(chunk.decoded_size), limit, depth, &mut out)?;
+        decode_chunk(encoded, Some(chunk.decoded_size), limit, depth, index as u32, &mut out)?;
         if let Some(expected) = chunk.decoded_checksum {
             expected.verify(format!("decoded BLTE chunk {index}"), &out[before..])?;
         }
@@ -266,6 +270,7 @@ fn decode_chunk(
     declared: Option<u32>,
     limit: u64,
     depth: u32,
+    index: u32,
     out: &mut Vec<u8>,
 ) -> Result<()> {
     let (&mode, payload) = chunk
@@ -307,7 +312,13 @@ fn decode_chunk(
             let inner = decode_nested(payload, bound, depth + 1)?;
             out.extend_from_slice(&inner);
         }
-        b'E' => return Err(encrypted(payload)),
+        b'E' => {
+            if depth >= MAX_NESTING {
+                return Err(Error::format(WHAT, "nested BLTE too deep"));
+            }
+            let inner = decrypt(payload, index)?;
+            decode_chunk(&inner, declared, limit, depth + 1, index, out)?;
+        }
         b'4' => {
             // The public documentation gives the LZ4 chunk header but not
             // the framing of its sub-blocks, so this is not guessed at.
@@ -342,6 +353,35 @@ fn oversize(declared: Option<u32>, limit: u64) -> Error {
             limit,
         },
     }
+}
+
+/// The chunk that the `E` chunk `payload`, number `index` of its object,
+/// holds encrypted: with the key it names, if a key ring had it.
+fn decrypt(payload: &[u8], index: u32) -> Result<Vec<u8>> {
+    let mut reader = Reader::new(payload, "encrypted BLTE chunk");
+    let name_len = reader.u8()? as usize;
+    let name = reader.take(name_len)?;
+    let iv_len = reader.u8()? as usize;
+    let iv = reader.take(iv_len)?;
+    let cipher = reader.u8()?;
+    let rest = &payload[payload.len() - reader.remaining()..];
+    let (Ok(name), b'S', true) = (<[u8; 8]>::try_from(name), cipher, iv.len() <= 8) else {
+        return Err(encrypted(payload));
+    };
+    let Some(key) = crate::keys::find(name) else { return Err(encrypted(payload)) };
+    // The IV, with the chunk's number mixed into its first four bytes.
+    let mut nonce = [0u8; 8];
+    nonce[..iv.len()].copy_from_slice(iv);
+    for (shift, byte) in nonce.iter_mut().take(4).enumerate() {
+        *byte ^= (index >> (shift * 8)) as u8;
+    }
+    let mut inner = rest.to_vec();
+    crate::salsa20::apply(&key, &nonce, &mut inner);
+    // What comes out is a chunk itself; a wrong key makes nonsense of it.
+    if !inner.first().is_some_and(|mode| b"NZF4".contains(mode)) {
+        return Err(Error::format(WHAT, "encrypted chunk did not decrypt to a chunk"));
+    }
+    Ok(inner)
 }
 
 /// Builds the error for an `E` chunk from its key name and cipher.

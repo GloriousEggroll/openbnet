@@ -86,6 +86,12 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     let (build_bytes, cdn_bytes) = (cdn.config_bytes(&build_key)?, cdn.config_bytes(&cdn_key)?);
     let build = BuildConfig::parse(&build_bytes)?;
     let cdn_config = CdnConfig::parse(&cdn_bytes)?;
+    // Some games keep part of their files encrypted, under keys the version's
+    // key ring on the CDN gives.
+    if let Some(ring) = version.key_ring.as_deref().filter(|ring| !ring.is_empty()) {
+        let text = cdn.config_bytes(&Key::parse(ring, "KeyRing")?)?;
+        openbnet_tact::keys::add_key_ring(&String::from_utf8_lossy(&text));
+    }
 
     let installed = Install::detect(root)?;
     let old = installed.as_ref().and_then(|install| install.build(&order.product));

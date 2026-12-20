@@ -34,6 +34,8 @@ pub mod fetch;
 pub mod index;
 pub mod install;
 pub mod key;
+pub mod keys;
+mod salsa20;
 mod jenkins;
 mod reader;
 pub mod store;
