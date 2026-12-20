@@ -60,6 +60,7 @@ with or endorsed by them.
 | Library of owned games, prices | The requests the account and shop sites make themselves | Web pages |
 | Signing a game in | What the official client leaves for a game when it starts one | Watching the client |
 | One sign-in for the client and the games | Blizzard's login server. The messages as published by the open-source projects TrinityCore and Experimental-BGS-Emulator (names and numbers only, no code); its address and the order of steps from the official client's logs; the address that opens the account site from a text search | Public projects, own log files, text search |
+| Signing in newer games (Warcraft II: Remastered) | The second login service of Blizzard's login server. Its name, its request and its fields are read from the message descriptions that the official client and the game carry; no program code is taken apart | Text search |
 | Pages of the account menu (Redeem Code, My Gifts) | Blizzard's public redirection service (Nydus); the paths from a text search of the official client, where they lead from asking the service | Public servers, text search |
 | Change BattleTag | The shop's page, which the account site's public list of its links (`/api/location/url`) names | Public servers |
 | Modify Install and deleting a game | The public product configs: `install_packages` (optional parts and their texts) and `uninstall` (what to delete); the tags `HighRes`, `hires` and `lowres` of the public manifests | Public servers |
