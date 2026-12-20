@@ -70,9 +70,8 @@ const fn live(product: &'static str) -> Variant {
     }
 }
 
-/// A game's original release, listed after it, as the remasters and
-/// Diablo list theirs.
-const fn original(product: &'static str, label: &'static str) -> Variant {
+/// Another release of a game, listed after it, as Diablo lists Hellfire.
+const fn release(product: &'static str, label: &'static str) -> Variant {
     Variant {
         product,
         label,
@@ -285,7 +284,7 @@ pub static TITLES: &[Title] = &[
         summary: "The 1996 action role-playing game, and its expansion Hellfire.",
         free_to_play: false,
         library_id: "diablo",
-        variants: &[live("drtl"), original("drtl2", "Diablo: Hellfire")],
+        variants: &[live("drtl"), release("drtl2", "Diablo: Hellfire")],
         default: "drtl",
     },
     Title {
@@ -329,7 +328,7 @@ pub static TITLES: &[Title] = &[
         summary: "Remaster of the 1995 real-time strategy game.",
         free_to_play: false,
         library_id: "warcraft2r",
-        variants: &[live("w2r"), original("w2bn", "Warcraft II: Battle.net Edition")],
+        variants: &[live("w2r")],
         default: "w2r",
     },
     Title {
@@ -340,8 +339,32 @@ pub static TITLES: &[Title] = &[
         summary: "Remaster of the 1994 real-time strategy game.",
         free_to_play: false,
         library_id: "warcraft1r",
-        variants: &[live("w1r"), original("war1", "Warcraft: Orcs & Humans")],
+        variants: &[live("w1r")],
         default: "w1r",
+    },
+    // The originals have the ids that the settings knew them by before they
+    // were in this list: as games that only the publisher's catalog has.
+    Title {
+        id: "bnet-w2",
+        name: "Warcraft II: Battle.net Edition",
+        mark: "W2",
+        franchise: Franchise::Warcraft,
+        summary: "The 1999 edition of the real-time strategy game of 1995.",
+        free_to_play: false,
+        library_id: "bnet-w2",
+        variants: &[live("w2bn")],
+        default: "w2bn",
+    },
+    Title {
+        id: "bnet-w1",
+        name: "Warcraft: Orcs & Humans",
+        mark: "W1",
+        franchise: Franchise::Warcraft,
+        summary: "The real-time strategy game of 1994.",
+        free_to_play: false,
+        library_id: "bnet-w1",
+        variants: &[live("war1")],
+        default: "war1",
     },
     Title {
         id: "arcade",
@@ -371,6 +394,18 @@ pub fn title_for_product(product: &str) -> Option<(&'static Title, &'static Vari
 }
 
 impl Title {
+    /// Whether an account has this game, where `owns` tells which titles its
+    /// library lists. Those with a Warcraft remaster have the original, too,
+    /// which the library does not mention.
+    pub fn is_owned(&self, owns: impl Fn(&str) -> bool) -> bool {
+        let remaster = match self.id {
+            "bnet-w1" => Some("warcraft1r"),
+            "bnet-w2" => Some("warcraft2r"),
+            _ => None,
+        };
+        owns(self.library_id) || remaster.is_some_and(owns)
+    }
+
     pub fn variant(&self, product: &str) -> Option<&'static Variant> {
         self.variants.iter().find(|variant| variant.product == product)
     }
@@ -487,6 +522,23 @@ mod tests {
             for variant in title.variants {
                 assert_eq!(variant.test, variant.group == 0, "{}", variant.product);
             }
+        }
+    }
+
+    #[test]
+    fn the_first_warcraft_games_are_titles_of_their_own() {
+        for (product, id, remaster) in
+            [("war1", "bnet-w1", "warcraft1r"), ("w2bn", "bnet-w2", "warcraft2r")]
+        {
+            let (original, _) = title_for_product(product).unwrap();
+            assert_eq!((original.id, original.variants.len()), (id, 1));
+            let newer = super::title(remaster).unwrap();
+            assert_eq!(newer.variants.len(), 1);
+            // The remaster comes with the original, but not the reverse.
+            assert!(original.is_owned(|owned| owned == remaster));
+            assert!(original.is_owned(|owned| owned == id));
+            assert!(!newer.is_owned(|owned| owned == id));
+            assert!(!original.is_owned(|_| false));
         }
     }
 

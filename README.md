@@ -35,7 +35,8 @@ Early. What works today:
   one at a time, with a queue that can be paused and survives a restart. This
   is new and has had little testing.
 - Choosing the Proton version in the settings, under openbnet's icon. The
-  region is the one of the account.
+  region is the one of the account, except that Diablo II: Resurrected and its
+  test realm can be played in another, from the menu next to Play.
 - Signing in with a Battle.net account, in openbnet's own sign-in window.
 - The library of owned games, read from the account: which catalog titles
   the account has, and which are free to play.
@@ -395,6 +396,12 @@ They have no updates here and no sign-in: `Diablo II.exe` starts as it is.
 Before the first start, the game's folder is written to the Windows registry of its
 Wine prefix, as Blizzard's installer does. A copy that you already have can be added with "Locate the game".
 
+The Battle.net releases of Diablo and Warcraft II find their login server in the
+Windows registry. openbnet writes there what Blizzard's product configuration says,
+before the first start and whenever it is missing. Warcraft II: Battle.net Edition
+has accounts of its own, so you log in inside the game, and needs UDP port 6112 open
+in your firewall to play online.
+
 ## Finding your way
 
 - **Home** shows the publisher's current offers and news. The copy from last
@@ -414,7 +421,8 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   go on the next time, the others when you say so. An update
   that the official client has paused shows as paused here too, and either
   client can go on with what the other has begun. Close the one before you
-  open the other. A game
+  open the other. Games installed here can be added there too, with
+  "Locate this game". A game
   cannot be played while its files change, and is not updated while it runs.
   Cancelling an install (the gear beside the button) leaves its files for you
   to delete.

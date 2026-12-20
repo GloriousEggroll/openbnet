@@ -371,6 +371,8 @@ mod tests {
         assert_eq!(bought("Diablo\u{ae}"), ["diablo"]);
         assert!(!bought("Diablo\u{ae} IV").contains(&"diablo"));
         assert_eq!(bought("Warcraft\u{ae}\u{a0}II: Remastered"), ["warcraft2r"]);
+        assert_eq!(bought("Warcraft\u{ae} II: Battle.net\u{ae} Edition"), ["bnet-w2"]);
+        assert_eq!(bought("Warcraft\u{ae}: Orcs & Humans"), ["bnet-w1"]);
         assert!(bought("World of Warcraft\u{ae} Battle Chest").iter().all(|id| *id == "wow"));
     }
 

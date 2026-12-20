@@ -2106,6 +2106,59 @@ fn classic_snapshots() {
     assert!(matches!(&view[..], [Message::OpenLog(shown)] if *shown == log), "{view:?}");
 }
 
+/// What Warcraft II: Battle.net Edition needs to be played online.
+#[test]
+fn warcraft_ii_says_how_to_play_online() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    app.installs.insert("w2bn".to_owned(), present("2.0.2"));
+    let _ = app.update(Message::SelectTitle("bnet-w2"));
+    render(&app, "warcraft-2-note");
+    for words in [
+        "Battle.net Auto-login not supported.",
+        "To play online, UDP port 6112 must be open in your firewall.",
+    ] {
+        let _ = messages(&app, |ui| drop(ui.find(words).expect(words)));
+    }
+}
+
+/// The regions of Diablo II: Resurrected, in the menu next to Play.
+#[test]
+fn the_region_is_chosen_next_to_play() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    app.account = signed_in();
+    app.settings.client.online_services = true;
+    app.settings.region = Region::Us;
+    let mut license = crate::handoff::tests::license("OSI", "", "GLOBAL");
+    license.title = Some("diablo2r".to_owned());
+    let library = openbnet_account::Library {
+        fetched_at: 1,
+        entries: Vec::new(),
+        skipped: Vec::new(),
+        licenses: vec![license],
+    };
+    app.account.as_mut().unwrap().library = Some(library);
+    app.installs.insert("osi".to_owned(), present("3.4.95032"));
+    let _ = app.update(Message::SelectTitle("diablo2r"));
+    let _ = app.update(Message::ToggleMenu(Menu::Options));
+    if !crate::look::is_own() {
+        // Also in the line below Play, which a look for the words finds first.
+        let entry = Point::new(100.0, 694.0);
+        let entered = messages(&app, |ui| click_at(ui, entry));
+        let opens = |message: &Message| matches!(message, Message::RegionSubmenu(true));
+        assert!(entered.iter().any(opens), "{entered:?}");
+    }
+    let _ = app.update(Message::RegionSubmenu(true));
+    render(&app, "menu-regions");
+    let chosen = messages(&app, |ui| press(ui, "Europe"));
+    let is_chosen = |message: &Message| matches!(message, Message::SelectRegion(Region::Eu));
+    assert!(chosen.iter().any(is_chosen), "{chosen:?}");
+    let _ = app.update(Message::SelectRegion(Region::Eu));
+    assert!(app.menu.is_none());
+    render(&app, "region-chosen");
+}
+
 fn press(ui: &mut Simulator<'_, Message>, label: &str) {
     ui.click(label).expect("a control with this label");
 }
@@ -3137,6 +3190,8 @@ fn services_snapshots() {
     // panel that there is nobody to list.
     assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
     render(&app, "services-off");
+    let says = |app: &App, words| drop(messages(app, |ui| drop(ui.find(words).expect(words))));
+    says(&app, "Battle.net Auto-login requires Battle.net services to be enabled.");
     let open = messages(&app, |ui| press(ui, t!("Open Settings")));
     assert!(matches!(&open[..], [Message::OpenAppSettings]), "{open:?}");
     let chats = messages(&app, |ui| press(ui, t!("Chats and Groups")));
@@ -3160,6 +3215,8 @@ fn services_snapshots() {
 
     // On, but the login server has no login of the account yet.
     let _ = app.update(Message::CloseSettings);
+    render(&app, "auto-login");
+    says(&app, "Battle.net Auto-login supported.");
     let _ = app.update(Message::Social(crate::link::Update::SignedOut));
     render(&app, "services-sign-in-again");
     let again = messages(&app, |ui| press(ui, "Sign in again"));
@@ -3897,7 +3954,7 @@ fn downloads_page() {
 
     let pressed = messages(&app, |ui| press(ui, t!("Scan for Games")));
     assert!(matches!(pressed[..], [Message::Downloading(Downloading::Scan)]), "{pressed:?}");
-    let pressed = messages(&app, |ui| press(ui, t!("Pause updates when I launch a game")));
+    let pressed = messages(&app, |ui| press(ui, t!("Pause downloads and updates when I launch a game")));
     assert!(
         matches!(pressed[..], [Message::Downloading(Downloading::Change(Change::PauseInGame(false)))]),
         "{pressed:?}"

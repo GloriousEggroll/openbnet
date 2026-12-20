@@ -747,6 +747,10 @@ pub enum Message {
     ToggleBar,
     /// Shows a version of a game on the tab it belongs to.
     SelectVersion(&'static str),
+    /// Where to play the game showing.
+    SelectRegion(Region),
+    /// Opens the list of regions in the menu next to Play, or closes it.
+    RegionSubmenu(bool),
     /// By `License::key`.
     SelectLicense(String),
     /// Opens a dropdown, or closes it when it is open.
@@ -1368,6 +1372,8 @@ pub struct App {
     /// Whether the client window is.
     pub maximized: bool,
     pub menu: Option<Menu>,
+    /// The list of regions in the menu next to Play is open.
+    pub region_menu: bool,
     pub settings_open: bool,
     /// The sections open under Settings › Game Settings, by product.
     pub games_open: std::collections::BTreeSet<&'static str>,
@@ -1631,6 +1637,7 @@ impl App {
             loaded_early: None,
             maximized: false,
             menu: None,
+            region_menu: false,
             settings_open: false,
             games_open: Default::default(),
             game_languages: BTreeMap::new(),
@@ -3016,6 +3023,19 @@ impl App {
                 Task::none()
             }
             Message::SelectVersion(product) => self.show_product(product),
+            Message::RegionSubmenu(open) => {
+                self.region_menu = open;
+                Task::none()
+            }
+            Message::SelectRegion(region) => {
+                self.menu = None;
+                let product = self.product();
+                if !model::regions(product).contains(&region) {
+                    return Task::none();
+                }
+                self.settings.game_regions.insert(product.to_owned(), region);
+                self.save()
+            }
             Message::SelectLicense(key) => {
                 self.menu = None;
                 self.settings.licenses.insert(self.product().to_owned(), key);
@@ -3023,6 +3043,7 @@ impl App {
             }
             Message::ToggleMenu(menu) => {
                 self.menu = (self.menu != Some(menu)).then_some(menu);
+                self.region_menu = false;
                 match self.menu {
                     Some(Menu::WhatsNew) => {
                         Task::batch([self.see_whats_new(), self.load_whats_new()])
@@ -4345,7 +4366,6 @@ impl App {
             Message::GameSignedIn(result) => self.game_signed_in(result),
             Message::Update(product) => {
                 self.queue_update(product);
-                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::Install(product) => self.open_install(product),
@@ -4387,7 +4407,6 @@ impl App {
                 let saved =
                     Saved::new(dialog.product, dialog.folder, dialog.locale, Kind::Install);
                 self.downloads.add(Saved { packs: dialog.packs.tags(), ..saved });
-                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::ChoosePack(index, wanted) => {
@@ -9143,7 +9162,7 @@ impl App {
     /// openbnet knows both.
     pub fn handoff(&self, product: &str) -> Option<(Handoff, License)> {
         // These have never heard of signing in.
-        if classic::find(product).is_some() {
+        if classic::find(product).is_some() || product == model::WARCRAFT_II {
             return None;
         }
         let (title, variant) = self.shelf.title_for_product(product)?;
@@ -9153,16 +9172,37 @@ impl App {
             // Other games have one license, which there is no menu for.
             None => self.library().and_then(|library| model::only_license(library, title, variant)),
         };
-        let license = match license {
+        let mut license = match license {
             Some(license) => license.clone(),
             // Games whose game account is made when first played, such as
             // Warcraft Rumble: the code the official client uses for them.
-            None if title.free_to_play || self.library().is_some_and(|l| l.owns(title.library_id)) => {
+            None if title.free_to_play || self.library().is_some_and(|l| title.is_owned(|id| l.owns(id))) => {
                 handoff::unbound_license(product, &self.settings.region.code().to_ascii_uppercase())?
             }
             None => return None,
         };
+        if let Some(region) = self.game_region(product) {
+            license.region = region.code().to_ascii_uppercase();
+        }
         Some((Handoff::of(&license, title.name)?, license))
+    }
+
+    /// Where `product` is played, if that can be chosen.
+    pub fn game_region(&self, product: &str) -> Option<Region> {
+        let regions = model::regions(product);
+        let chosen = self.settings.game_regions.get(product).copied();
+        chosen
+            .into_iter()
+            .chain([self.settings.region])
+            .find(|region| regions.contains(region))
+            // Taiwan's players are with Asia's.
+            .or_else(|| regions.last().copied())
+    }
+
+    /// The same, if openbnet tells the game: as it signs it in.
+    pub fn told_region(&self) -> Option<Region> {
+        let product = self.product();
+        self.game_region(product).filter(|_| self.is_present(product) && self.signs_in(product))
     }
 
     /// Whether Play will sign `product` in.
@@ -9193,6 +9233,11 @@ impl App {
                     name = handoff.name()
                 );
                 let notice = about(&self.shelf, product, Tone::Error, text);
+                Task::batch([self.notify(notice), self.start(product, None)])
+            }
+            Found::NotGiven => {
+                let text = t!("Battle.net gave no login for {name}, so you log in inside the game.", name = handoff.name());
+                let notice = about(&self.shelf, product, Tone::Normal, text);
                 Task::batch([self.notify(notice), self.start(product, None)])
             }
             Found::Failed(error) => {
@@ -9514,10 +9559,19 @@ impl App {
 /// Expansions that change how their game looks, and the cards of the shop for
 /// the products that have them. It has none for Diablo IV's first one
 /// (`FenX1`), so that cannot be told.
-const EXPANSIONS: &[(&str, &[&str])] = &[(
-    "FenX2",
-    &["blt0a11974afe6fcf09", "blt10d202fda7e4bf57", "blt120ade6f2fd3a2ec", "blt5d94c1c0d75f49c8"],
-)];
+const EXPANSIONS: &[(&str, &[&str])] = &[
+    (
+        "FenX2",
+        &[
+            "blt0a11974afe6fcf09",
+            "blt10d202fda7e4bf57",
+            "blt120ade6f2fd3a2ec",
+            "blt5d94c1c0d75f49c8",
+        ],
+    ),
+    // Diablo II: Resurrected's, Reign of the Warlock.
+    ("osi_row_x2_art_override", &["bltb4b9a9494b1b49ef"]),
+];
 
 /// The window with the patch notes of a game.
 pub struct Notes {
@@ -10436,6 +10490,89 @@ mod tests {
         assert_eq!(app.handoff("wow").unwrap().0, Handoff::WorldOfWarcraft);
     }
 
+    #[test]
+    fn diablo2_is_played_in_the_region_chosen_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let mut diablo = license("OSI", "", "GLOBAL");
+        diablo.title = Some("diablo2r".to_owned());
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.push(diablo);
+        send(&mut app, Message::SelectTitle("diablo2r"));
+        assert_eq!(app.told_region(), None, "not installed");
+        app.installs.insert("osi".to_owned(), present("1.0"));
+
+        // The account's, until another is chosen.
+        app.settings.region = Region::Tw;
+        assert_eq!(app.told_region(), Some(Region::Kr));
+        app.settings.region = Region::Us;
+        assert_eq!(app.handoff("osi").unwrap().1.region, "US");
+        send(&mut app, Message::SelectRegion(Region::Eu));
+        assert_eq!(app.told_region(), Some(Region::Eu));
+        assert_eq!(app.handoff("osi").unwrap().1.region, "EU");
+        assert_eq!(Settings::load(&app.paths.settings).game_regions["osi"], Region::Eu);
+        // It is nobody else's, not even the test realm's.
+        assert_eq!(app.settings.region, Region::Us);
+        assert_eq!(app.game_region("osit"), Some(Region::Us));
+        assert_eq!((app.game_region("d2"), app.game_region("wow")), (None, None));
+        // Without Battle.net's services, nothing tells the game.
+        app.settings.client.online_services = false;
+        assert_eq!(app.told_region(), None);
+        app.settings.client.online_services = true;
+        send(&mut app, Message::SelectVersion("d2"));
+        send(&mut app, Message::SelectRegion(Region::Kr));
+        assert!(!app.settings.game_regions.contains_key("d2"));
+    }
+
+    #[test]
+    fn the_originals_are_not_played_as_their_remasters() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        assert!(app.handoff("war1").is_none());
+        // With the remaster, as the official client has it.
+        let remaster = |program, title: &str| {
+            let title = Some(title.to_owned());
+            openbnet_account::License { title, ..license(program, "", "GLOBAL") }
+        };
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.push(remaster("W1R", "warcraft1r"));
+        library.licenses.push(remaster("W2R", "warcraft2r"));
+        let entry = |title: &str| openbnet_account::Owned {
+            title: Some(title.to_owned()),
+            name: "Example".to_owned(),
+            evidence: openbnet_account::Evidence::GameAccount,
+            status: None,
+            region: None,
+        };
+        library.entries.extend([entry("warcraft1r"), entry("warcraft2r")]);
+        assert_eq!(app.handoff("w2r").unwrap().1.program, "W2R");
+        assert_eq!(app.handoff("war1").unwrap().1.program, "W1");
+        // This one has accounts of its own, which Battle.net knows nothing of.
+        assert!(app.handoff("w2bn").is_none() && !app.signs_in("w2bn"));
+        // Each has versions of its own, and an update is only for one.
+        app.installs.insert("w2r".to_owned(), present("1.0.2.3117"));
+        app.installs.insert("w2bn".to_owned(), present("2.0.2"));
+        let live = |app: &mut App, product: &str, version: &str| {
+            let lookup = (product.to_owned(), app.settings.region);
+            app.live.insert(lookup, Live::Ready(version.to_owned()));
+        };
+        live(&mut app, "w2r", "1.0.2.3117");
+        live(&mut app, "w2bn", "2.0.2");
+        assert!(app.updates().is_empty());
+        live(&mut app, "w2bn", "2.0.3");
+        assert_eq!(app.updates(), ["w2bn"]);
+        live(&mut app, "w2bn", "2.0.2");
+        live(&mut app, "w2r", "1.0.3.1");
+        assert_eq!(app.updates(), ["w2r"]);
+        // It was a version of the remaster once, and may have been shown last.
+        app.settings.variants.insert("warcraft2r".to_owned(), "w2bn".to_owned());
+        send(&mut app, Message::SelectTitle("warcraft2r"));
+        assert_eq!(app.product(), "w2r");
+        send(&mut app, Message::SelectTitle("bnet-w2"));
+        assert_eq!(app.product(), "w2bn");
+        assert!(app.collection(Collection::Mine).iter().any(|it| it.title.id == "bnet-w2"));
+    }
+
     /// Presses Play; openbnet has the helper but maybe no token.
     fn press_play(app: &mut App, found: Found) {
         send(app, Message::Play("wow"));
@@ -10544,6 +10681,16 @@ mod tests {
         assert_eq!(app.primary("wow").label, "Play");
         assert!(app.notices[0].contains("keyring is locked"));
         assert!(app.signs_in("wow"));
+    }
+
+    #[test]
+    fn a_game_without_a_login_starts_all_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        press_play(&mut app, Found::NotGiven);
+        assert!(app.game_sign_in.is_none(), "the user is signed in");
+        assert_eq!(app.starts, [("wow".to_owned(), None)]);
+        assert!(app.notices[0].contains("log in inside the game"));
     }
 
     #[test]
@@ -11244,6 +11391,26 @@ mod tests {
         assert_eq!(app.art(), &image("own"));
         send(&mut app, Message::ShopCardsLoaded { asked, result: answer(false) });
         assert_eq!(app.art(), &general);
+    }
+
+    #[test]
+    fn reign_of_the_warlock_changes_the_logo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let logo = Some(ImageRef::Catalog { hash: "x".to_owned(), name: "x".to_owned() });
+        let (id, cards) = EXPANSIONS[1];
+        let mut presentations = Arc::unwrap_or_clone(catalog(&["osi"]));
+        presentations.products.get_mut("osi").unwrap().editions =
+            vec![Edition { id: id.to_owned(), logo: logo.clone(), background: None }];
+        app.presentations = Some(Arc::new(presentations));
+        send(&mut app, Message::SelectTitle("diablo2r"));
+        let art = app.art().clone();
+        assert_ne!(app.logo(), &logo);
+        let card = ShopCard { owned: true, ..ShopCard::default() };
+        let result = Ok(HashMap::from([(cards[0].to_owned(), card)]));
+        let asked = app.mine.account;
+        send(&mut app, Message::ShopCardsLoaded { asked, result });
+        assert_eq!((app.logo(), app.art()), (&logo, &art));
     }
 
     #[test]

@@ -105,7 +105,7 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     let updates = column![
         explain(
             check(
-                t!("Pause updates when I launch a game"),
+                t!("Pause downloads and updates when I launch a game"),
                 settings.pause_in_game,
                 Change::PauseInGame,
                 true,

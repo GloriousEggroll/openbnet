@@ -28,10 +28,40 @@ pub struct ProductConfig {
     pub packs: Vec<Pack>,
     /// What an uninstallation deletes, in this order.
     pub deletions: Vec<Deletion>,
+    /// What an installation writes to Windows' registry. The first games find
+    /// their login server there.
+    pub registry: Vec<RegistryKey>,
     /// What the publisher says the game needs, in bytes.
     pub required_space: Option<u64>,
     /// Windows binaries by role (`game`, `editor`, ...).
     pub binaries: BTreeMap<String, Binary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegistryKey {
+    /// For all users rather than for the one who plays.
+    pub is_machine: bool,
+    /// Below `Software`, as 32-bit programs see it.
+    pub path: String,
+    pub values: Vec<(String, RegistryValue)>,
+}
+
+/// Some are CD keys: `Debug` shows none of them.
+#[derive(Clone, PartialEq, Eq)]
+pub enum RegistryValue {
+    Text(String),
+    Texts(Vec<String>),
+    Number(u32),
+}
+
+impl std::fmt::Debug for RegistryValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            RegistryValue::Text(_) => "Text(…)",
+            RegistryValue::Texts(_) => "Texts(…)",
+            RegistryValue::Number(_) => "Number(…)",
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +162,7 @@ impl ProductConfig {
             .filter(|pack| !pack.tags.is_empty())
             .collect();
         let deletions = win["uninstall"].as_array().into_iter().flatten().flat_map(deletions).collect();
+        let registry = win["install"].as_array().into_iter().flatten().flat_map(registry).collect();
         // Some documents have it as a floating-point number.
         let space = &win["form"]["game_dir"]["required_space"];
         let required_space = space.as_u64().or_else(|| space.as_f64().map(|size| size as u64));
@@ -163,6 +194,7 @@ impl ProductConfig {
             tags,
             packs,
             deletions,
+            registry,
             required_space,
             binaries,
         })
@@ -230,6 +262,49 @@ fn deletions(step: &Value) -> Vec<Deletion> {
         found.extend(paths.map(|path| Deletion { of_game, path, kept: kept.clone() }));
     }
     found
+}
+
+/// Of one step of an installation, the keys of the registry that it makes.
+/// Those with something openbnet does not understand are left out.
+fn registry(step: &Value) -> Vec<RegistryKey> {
+    let made = &step["create_registry_key"];
+    let is_machine = match made["key_type"].as_str() {
+        Some("HKEY_CURRENT_USER") => false,
+        Some("HKEY_LOCAL_MACHINE") => true,
+        _ => return Vec::new(),
+    };
+    let root = made["root"].as_str().unwrap_or_default();
+    let keys = made["subkeys"].as_array().into_iter().flatten();
+    keys.filter_map(|key| {
+        let path = plain(&format!("{root}\\{}", key["name"].as_str()?))?;
+        let (software, path) = path.split_once('\\')?;
+        let is_usable = software.eq_ignore_ascii_case("software") && !path.contains(['[', ']']);
+        let values = key["values"].as_array()?.iter().map(registry_value);
+        let values = values.collect::<Option<Vec<_>>>()?;
+        is_usable.then(|| RegistryKey { is_machine, path: path.to_owned(), values })
+    })
+    .collect()
+}
+
+fn registry_value(value: &Value) -> Option<(String, RegistryValue)> {
+    let name = plain(value["name"].as_str()?)?;
+    let content = &value["value"];
+    let content = match value["type"].as_str()? {
+        "REG_SZ" => RegistryValue::Text(plain(content.as_str()?)?),
+        "REG_MULTI_SZ" => {
+            let texts = content.as_array()?.iter().map(|text| plain(text.as_str()?));
+            RegistryValue::Texts(texts.collect::<Option<_>>()?)
+        }
+        "REG_DWORD" => RegistryValue::Number(content.as_u64()?.try_into().ok()?),
+        _ => return None,
+    };
+    Some((name, content))
+}
+
+/// `text`, if it is one line and has no `%variables%`.
+fn plain(text: &str) -> Option<String> {
+    let is_plain = !text.is_empty() && !text.contains(|c: char| c.is_control() || c == '%');
+    is_plain.then(|| text.to_owned())
 }
 
 /// Whether `name` is a single folder, not a path that leads elsewhere.
@@ -325,6 +400,44 @@ mod tests {
             let config = ProductConfig::parse(document.to_string().as_bytes()).unwrap();
             assert_eq!(config.install_dir_name, None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn reads_what_an_install_writes_to_the_registry() {
+        let key = |name: &str, values: Value| serde_json::json!({"name": name, "values": values});
+        let value = |kind: &str, value: Value| {
+            serde_json::json!([{"name": "It", "type": kind, "value": value}])
+        };
+        let document = serde_json::json!({
+            "all": {"config": {"product": "demo"}},
+            "platform": {"win": {"config": {"install": [
+                {"desktop_shortcut": {"link": "x"}},
+                {"create_registry_key": {
+                    "flags": "WOW_32BIT", "key_type": "HKEY_CURRENT_USER", "root": "Software",
+                    "subkeys": [
+                        key("Demo\\A", value("REG_MULTI_SZ", serde_json::json!(["1", "two"]))),
+                        key("Demo\\B", value("REG_DWORD", serde_json::json!(7))),
+                        key("Demo\\C", value("REG_SZ", serde_json::json!("SECRET"))),
+                        key("Demo\\D", value("REG_SZ", serde_json::json!("%installpath%"))),
+                        key("Demo\\E", value("REG_SZ", serde_json::json!("a\r\n[HKEY_USERS]"))),
+                        key("Demo\\F", value("REG_BINARY", serde_json::json!("00"))),
+                        key("Demo]\\G", value("REG_DWORD", serde_json::json!(1))),
+                    ],
+                }},
+                {"create_registry_key": {
+                    "key_type": "HKEY_USERS", "root": "Software",
+                    "subkeys": [key("Demo", value("REG_DWORD", serde_json::json!(1)))],
+                }},
+            ]}}},
+        });
+        let config = ProductConfig::parse(document.to_string().as_bytes()).unwrap();
+        let found: Vec<_> = config.registry.iter().map(|key| (&*key.path, &key.values[0].1)).collect();
+        let texts = RegistryValue::Texts(vec!["1".to_owned(), "two".to_owned()]);
+        let text = RegistryValue::Text("SECRET".to_owned());
+        let wanted =
+            [("Demo\\A", &texts), ("Demo\\B", &RegistryValue::Number(7)), ("Demo\\C", &text)];
+        assert_eq!(found, wanted);
+        assert!(!format!("{config:?}").contains("SECRET"));
     }
 
     #[test]

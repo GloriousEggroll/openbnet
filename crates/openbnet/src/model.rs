@@ -192,6 +192,28 @@ pub fn remembered_variant(title: &Title, remembered: Option<&str>) -> &'static V
 const MULTI_ACCOUNT_TITLE: &str = "wow";
 const MULTI_ACCOUNT_PROGRAM: &str = "WoW";
 
+/// Warcraft II: Battle.net Edition. It is of the time before Battle.net
+/// accounts, like the games in `openbnet_core::classic`, and takes no login.
+pub const WARCRAFT_II: &str = "w2bn";
+
+/// Where `product` can be played, for games that let one choose: as in the
+/// official client, only Diablo II: Resurrected and its test realm.
+pub fn regions(product: &str) -> &'static [Region] {
+    match product {
+        "osi" | "osit" => &[Region::Us, Region::Eu, Region::Kr],
+        _ => &[],
+    }
+}
+
+/// What the menu calls one of [`regions`].
+pub fn region_name(region: Region) -> &'static str {
+    match region {
+        Region::Us => t!("Americas"),
+        Region::Eu => t!("Europe"),
+        Region::Kr | Region::Tw => t!("Asia"),
+    }
+}
+
 /// Catalog region of licenses for test realms.
 const TEST_REGION: &str = "XX";
 
@@ -259,9 +281,11 @@ pub fn selected_license<'a>(
 }
 
 /// A license as the account menu of `title` lists it. Only the title of the
-/// current game tells expansions apart.
+/// current game tells expansions apart; a free trial is one in all of them.
 pub fn license_label(title: &Title, license: &License) -> String {
-    let label = if title.id == MULTI_ACCOUNT_TITLE {
+    let label = if license.is_trial() {
+        format!("{} - {}", license.label(), t!("Starter Edition"))
+    } else if title.id == MULTI_ACCOUNT_TITLE {
         license.label_with_edition()
     } else {
         license.label()
@@ -1275,6 +1299,10 @@ eu|1|1.0|zzz
         assert_eq!(license_label(title("wow"), &full), "ONE (US) - Night");
         assert_eq!(license_label(title("wow-classic"), &full), "ONE (US)");
         assert_eq!(license_label(title("wow-forever"), &full), "ONE (US)");
+        let trial = License { status: Some("Trial".to_owned()), ..full.clone() };
+        for id in ["wow", "wow-classic", "wow-forever"] {
+            assert_eq!(license_label(title(id), &trial), "ONE (US) - Starter Edition");
+        }
         let unnamed = license("", "", "Good");
         assert_eq!(license_label(title("wow-classic"), &unnamed), "Unnamed account");
 
@@ -1306,6 +1334,7 @@ eu|1|1.0|zzz
             tags: Vec::new(),
             packs: Vec::new(),
             deletions: Vec::new(),
+            registry: Vec::new(),
             required_space: None,
             binaries,
         }

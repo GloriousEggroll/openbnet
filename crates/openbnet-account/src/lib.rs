@@ -365,7 +365,7 @@ pub struct Account {
 
 /// Gets a token for a program from a connection that is open.
 #[derive(Clone)]
-struct TokenSource(Arc<dyn Fn(&str) -> Option<GameToken> + Send + Sync>);
+struct TokenSource(Arc<dyn Fn(&str) -> Option<Result<GameToken, String>> + Send + Sync>);
 
 impl std::fmt::Debug for TokenSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -383,7 +383,7 @@ impl LoginServer for Account {
         self.held_off.load(Ordering::Relaxed)
     }
 
-    fn open_token(&self, program: &str) -> Option<GameToken> {
+    fn open_token(&self, program: &str) -> Option<Result<GameToken, String>> {
         let open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         open.and_then(|source| source.0(program))
     }
@@ -399,6 +399,15 @@ impl LoginServer for Account {
         } else {
             client::Unused.tokens(login, programs, check)
         }
+    }
+}
+
+impl Error {
+    /// Whether the login server answered, and said no. Nothing is wrong with
+    /// the connection or the login then: some games have no account to sign
+    /// in to before the player has been in them.
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Error::LoginServer(message) if message.contains("refused with code"))
     }
 }
 
@@ -462,11 +471,12 @@ impl Account {
     /// Where to ask for tokens before signing in for one: the open
     /// [`Account::login_connection`], which the server ends when the client
     /// signs in on another. `source` gets a program's code, may wait, and
-    /// answers `None` when it has nothing to give. Holds for every copy of
-    /// this `Account`, until the next.
+    /// answers `None` when no connection is open: only then is another
+    /// opened. An error is why the open one gave none. Holds for every copy
+    /// of this `Account`, until the next.
     pub fn use_tokens_from(
         &self,
-        source: impl Fn(&str) -> Option<GameToken> + Send + Sync + 'static,
+        source: impl Fn(&str) -> Option<Result<GameToken, String>> + Send + Sync + 'static,
     ) {
         let mut open = self.open.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         *open = Some(TokenSource(Arc::new(source)));

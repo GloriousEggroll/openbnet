@@ -5,7 +5,7 @@
 //! to show.
 
 use std::collections::BTreeMap;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -184,10 +184,10 @@ pub struct Suggested {
     pub mutual: Vec<String>,
 }
 
-/// Where a token goes. Dropped without an answer when the
-/// connection has none to give.
+/// Where a token goes, or why there is none. Dropped without an answer while
+/// there is no connection.
 #[derive(Debug, Clone)]
-pub struct TokenReply(Sender<GameToken>);
+pub struct TokenReply(Sender<Result<GameToken, String>>);
 
 impl PartialEq for TokenReply {
     /// Every one is for a launch of its own.
@@ -199,13 +199,17 @@ impl PartialEq for TokenReply {
 /// How long one who needs a token waits for the connection, which may be busy.
 const TOKEN_WAIT: Duration = Duration::from_secs(15);
 
-/// Asks the open connection for a token for `program`. `None` if it has none
-/// to give: then [`Account`] signs in for one. Waits.
-pub fn game_token(link: &Sender<Request>, program: &str) -> Option<GameToken> {
+/// Asks the open connection for a token for `program`. `None` if none is
+/// open: then [`Account`] signs in for one. Waits.
+pub fn game_token(link: &Sender<Request>, program: &str) -> Option<Result<GameToken, String>> {
     let (reply, answer) = std::sync::mpsc::channel();
     let program = program.to_owned();
     link.send(Request::GameToken { program, reply: TokenReply(reply) }).ok()?;
-    answer.recv_timeout(TOKEN_WAIT).ok()
+    match answer.recv_timeout(TOKEN_WAIT) {
+        Ok(answer) => Some(answer),
+        Err(RecvTimeoutError::Timeout) => Some(Err("no answer".to_owned())),
+        Err(RecvTimeoutError::Disconnected) => None,
+    }
 }
 
 /// What the app asks of the connection.
@@ -502,7 +506,7 @@ fn run(
         // Waits, but listens: the user may sign out meanwhile.
         for _ in 0..wait {
             match requests.recv_timeout(Duration::from_secs(1)) {
-                Ok(Request::Stop) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                Ok(Request::Stop) | Err(RecvTimeoutError::Disconnected) => {
                     return;
                 }
                 Ok(Request::Publish(chosen)) => presence = chosen,
@@ -1213,9 +1217,14 @@ fn follow(
                 }
                 Ok(Request::GameToken { program, reply }) => match connection.game_token(&program) {
                     Ok(token) => {
-                        let _ = reply.0.send(token);
+                        let _ = reply.0.send(Ok(token));
                     }
-                    Err(error) => eprintln!("openbnet: no token from the open connection ({error})"),
+                    Err(error) => {
+                        eprintln!("openbnet: no login for {program} from the open connection: {error}");
+                        if connection.is_open() {
+                            let _ = reply.0.send(Err(error.to_string()));
+                        }
+                    }
                 },
                 Ok(Request::Suggestions) => {
                     let update = suggestions(connection, &social.friends.friends);
@@ -2646,11 +2655,14 @@ mod game_token_tests {
         let server = std::thread::spawn(move || {
             let Ok(Request::GameToken { program, reply }) = requests.recv() else { panic!() };
             assert_eq!(program, "Fen");
-            reply.0.send(GameToken::parse("US-0123456789abcdef").unwrap()).unwrap();
-            // The second is dropped unanswered, as while reconnecting.
+            reply.0.send(Ok(GameToken::parse("US-0123456789abcdef").unwrap())).unwrap();
+            let Ok(Request::GameToken { reply, .. }) = requests.recv() else { panic!() };
+            reply.0.send(Err("refused".to_owned())).unwrap();
+            // The third is dropped unanswered, as while reconnecting.
             drop(requests.recv());
         });
-        assert!(game_token(&link, "Fen").is_some());
+        assert!(matches!(game_token(&link, "Fen"), Some(Ok(_))));
+        assert_eq!(game_token(&link, "Fen"), Some(Err("refused".to_owned())));
         assert_eq!(game_token(&link, "Fen"), None);
         server.join().unwrap();
         // The thread has ended.

@@ -42,6 +42,10 @@ const AUTHENTICATION: u32 = 0x0DEC_FC01;
 const LOGON: u32 = 1;
 const VERIFY_WEB_CREDENTIALS: u32 = 7;
 const GENERATE_WEB_CREDENTIALS: u32 = 8;
+/// `bnet.protocol.authentication.v2.client.AuthenticationService`, which newer
+/// games are signed in by.
+const AUTHENTICATION_2: u32 = 0xC02F_8216;
+const GENERATE_AUTH_TOKEN: u32 = 3;
 const AUTHENTICATION_LISTENER: u32 = 0x7124_0E35;
 const ON_LOGON_COMPLETE: u32 = 5;
 const CHALLENGE_LISTENER: u32 = 0xBBDA_171F;
@@ -241,6 +245,16 @@ fn trouble(message: impl Into<String>) -> Error {
     Error::LoginServer(message.into())
 }
 
+/// The token in an answer. The error says no more than its form.
+fn token_in(answer: &[u8], program: &str) -> Result<GameToken, Error> {
+    let token = bytes_in(answer, 1).unwrap_or_default();
+    str::from_utf8(token).ok().and_then(GameToken::parse).ok_or_else(|| {
+        let is_text = token.iter().all(u8::is_ascii_graphic);
+        let form = if is_text { "characters" } else { "bytes that are not text" };
+        trouble(format!("no login for {program} in the answer: {} {form}", token.len()))
+    })
+}
+
 /// Whether the server of `region` can be reached and talks to openbnet.
 pub(crate) fn reach(region: &str) -> Result<(), Error> {
     Connection::open(region).map(|_| ())
@@ -326,27 +340,41 @@ impl Connection {
             .ok_or_else(|| trouble("no address"))?;
         let stream = TcpStream::connect_timeout(&address, TIMEOUT)
             .and_then(|stream| {
-                stream.set_read_timeout(Some(POLL))?;
+                // All of a greeting may take this long: one cut short cannot
+                // be taken up again.
+                stream.set_read_timeout(Some(TIMEOUT))?;
                 stream.set_write_timeout(Some(TIMEOUT))?;
-                Ok(stream)
+                Ok((stream.try_clone()?, stream))
             })
             .map_err(|error| trouble(error.to_string()))?;
+        let (same, stream) = stream;
         let (socket, _) = tungstenite::client_tls(request, stream)
             .map_err(|error| trouble(error.to_string()))?;
+        same.set_read_timeout(Some(POLL)).map_err(|error| trouble(error.to_string()))?;
         let pending = Default::default();
         let game_accounts = Vec::new();
         Ok(Connection { socket, next: 0, pending, last_sent: Instant::now(), open: true, game_accounts, goodbye: None })
     }
 
-    /// A token that signs the game `program` in.
+    /// A token that signs the game `program` in. Newer games, such as
+    /// Warcraft II: Remastered, are refused one by the first service and
+    /// have to be asked for at the second.
     pub fn game_token(&mut self, program: &str) -> Result<GameToken, Error> {
         let mut request = Vec::new();
         fixed32(&mut request, 1, fourcc(program));
-        let answer = self.call(AUTHENTICATION, GENERATE_WEB_CREDENTIALS, &request)?;
-        let token = bytes_in(&answer, 1).and_then(|token| str::from_utf8(token).ok());
-        token
-            .and_then(GameToken::parse)
-            .ok_or_else(|| trouble(format!("no login for {program} in the answer")))
+        match self.call(AUTHENTICATION, GENERATE_WEB_CREDENTIALS, &request) {
+            Ok(answer) => return token_in(&answer, program),
+            Err(error) if !error.is_refusal() || !self.open => return Err(error),
+            Err(_) => {}
+        }
+        let mut request = Vec::new();
+        number(&mut request, 1, fourcc(program).into());
+        let answer = self.call(AUTHENTICATION_2, GENERATE_AUTH_TOKEN, &request);
+        let answer = answer.map_err(|error| match error {
+            Error::LoginServer(message) => trouble(format!("{message}, by the newer service too")),
+            error => error,
+        })?;
+        token_in(&answer, program)
     }
 
     /// The next call from the server: one kept from earlier, or one that
@@ -643,6 +671,52 @@ mod tests {
     }
 
     #[test]
+    fn newer_games_are_asked_for_at_the_newer_service() {
+        let (mut connection, mut server) = on_this_computer(Duration::from_secs(5));
+        let asker = std::thread::spawn(move || {
+            [connection.game_token("W2R"), connection.game_token("W1R")]
+        });
+        let refuse = |token: u32| {
+            let mut header = Vec::new();
+            number(&mut header, 1, RESPONSE);
+            number(&mut header, 3, token.into());
+            number(&mut header, 6, 3);
+            let mut data = (header.len() as u16).to_be_bytes().to_vec();
+            data.extend(header);
+            Message::binary(data)
+        };
+        let older = Incoming::Call { service: AUTHENTICATION, method: GENERATE_WEB_CREDENTIALS };
+        let newer = Incoming::Call { service: AUTHENTICATION_2, method: GENERATE_AUTH_TOKEN };
+
+        let (asked, token) = read_by_server(&mut server);
+        assert!(asked == older);
+        server.send(refuse(token)).unwrap();
+        let data = server.read().unwrap().into_data();
+        let (asked, token, body) = read_frame(&data).unwrap();
+        assert!(asked == newer && number_in(body, 1) == Some(5_714_514));
+        let mut answer = Vec::new();
+        bytes(&mut answer, 1, b"US-0123456789abcdef");
+        server.send(Message::binary(answer_frame(token, &answer))).unwrap();
+
+        for wanted in [older, newer] {
+            let (asked, token) = read_by_server(&mut server);
+            assert!(asked == wanted);
+            server.send(refuse(token)).unwrap();
+        }
+        let [first, second] = asker.join().unwrap();
+        assert_eq!(first.unwrap().secret(), "US-0123456789abcdef");
+        assert!(second.unwrap_err().is_refusal(), "the game is started without a login");
+    }
+
+    #[test]
+    fn an_answer_without_a_usable_login_is_not_shown() {
+        let mut answer = Vec::new();
+        bytes(&mut answer, 1, b"secret!");
+        let error = token_in(&answer, "W2R").unwrap_err().to_string();
+        assert!(error.contains("7 characters") && !error.contains("secret"));
+    }
+
+    #[test]
     fn a_goodbye_closes_the_connection_for_good() {
         let (mut connection, mut server) = on_this_computer(Duration::from_secs(5));
         let mut goodbye = Vec::new();
@@ -652,6 +726,14 @@ mod tests {
         assert!(!connection.is_open());
         assert_eq!(connection.goodbye, Some(3020));
         assert!(connection.call(CONNECTION, CONNECT, &[]).is_err(), "stays closed");
+    }
+
+    #[test]
+    #[ignore = "uses the network, without an account"]
+    fn the_server_can_be_reached() {
+        for _ in 0..3 {
+            reach("us").unwrap();
+        }
     }
 
     #[test]

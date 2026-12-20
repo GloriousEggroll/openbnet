@@ -135,6 +135,14 @@ fn unescaped(text: &str) -> (String, &str) {
                     read.extend(code.and_then(char::from_u32));
                     rest = digits[end..].chars();
                 }
+                // What ends each of several texts, as `\0` or `\000`.
+                Some('0') => {
+                    let more = rest.as_str();
+                    let zeros = more.bytes().take(2).take_while(|digit| *digit == b'0').count();
+                    let written = if zeros == 2 { 2 } else { 0 };
+                    read.push('\0');
+                    rest = more[written..].chars();
+                }
                 Some(c) => read.push(c),
                 None => break,
             },
@@ -187,6 +195,7 @@ mod tests {
 "Other"=dword:00000001
 "InstallPath"="C:\\Spi\x00e9le\\A \"Game\""
 "Wide"=str(2):"D:\\x"
+"Many"=str(7):"2000\00001\0x.example\08\0Global\0"
 
 [Software\\Wow6432Node\\Example Co\\B] 1700000000
 "Last"="x"
@@ -200,6 +209,8 @@ mod tests {
         fs::write(dir.path().join("system.reg"), REGISTRY).unwrap();
         assert_eq!(read("Example Co\\A Game", "InstallPath"), ["C:\\Spiéle\\A \"Game\""]);
         assert_eq!(read("example co\\a game", "wide"), ["D:\\x"]);
+        let many = ["2000\x0001\0x.example\x008\0Global\0"];
+        assert_eq!(read("Example Co\\A Game", "Many"), many);
         assert!(read("Example Co\\A Game", "Last").is_empty());
         assert!(read("Example Co\\A Game", "Other").is_empty());
     }

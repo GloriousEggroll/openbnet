@@ -2,8 +2,8 @@
 //! Settings › Downloads › Download Limits: how fast games may be downloaded.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use openbnet_core::transport::Pace;
@@ -16,6 +16,9 @@ const SHARE: u64 = 512 << 10;
 const WINDOW: Duration = Duration::from_secs(8);
 /// The longest sleep in one go: limits change, and downloads are paused.
 const NAP: Duration = Duration::from_millis(100);
+/// How long the answers on their way have after a pause. What is not complete
+/// then is dropped: on a slow line the rest would take a minute.
+const REST: Duration = Duration::from_secs(2);
 
 /// A limit that all connections share. It can change at any time.
 #[derive(Default)]
@@ -59,7 +62,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// One download under a [`Limit`].
 pub struct Paced {
     limit: Arc<Limit>,
-    stopped: AtomicBool,
+    stopped: OnceLock<Instant>,
     received: AtomicU64,
     samples: Mutex<VecDeque<(Instant, u64)>>,
 }
@@ -68,19 +71,24 @@ impl Paced {
     pub fn new(limit: Arc<Limit>) -> Paced {
         Paced {
             limit,
-            stopped: AtomicBool::new(false),
+            stopped: OnceLock::new(),
             received: AtomicU64::new(0),
             samples: Mutex::default(),
         }
     }
 
     pub fn stop(&self) {
-        self.stopped.store(true, Ordering::Relaxed);
+        self.stop_at(Instant::now());
         self.limit.left.notify_all();
     }
 
     fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Relaxed)
+        self.stopped.get().is_some()
+    }
+
+    fn stop_at(&self, now: Instant) {
+        // Only the first counts.
+        let _ = self.stopped.set(now);
     }
 
     /// Bytes a second as they come, while there is a limit. A job counts
@@ -124,8 +132,8 @@ impl Pace for Paced {
         self.received.fetch_add(bytes as u64, Ordering::Relaxed);
         let rate = self.limit.get();
         let Some(until) = self.limit.book(bytes, Instant::now()) else {
-            // Without a limit the rest is soon there, and can be kept.
-            return true;
+            // Without a limit the rest may soon be there, and can be kept.
+            return self.stopped.get().is_none_or(|since| since.elapsed() < REST);
         };
         while self.limit.get() == rate {
             if self.is_stopped() {
@@ -191,6 +199,10 @@ mod tests {
         paced.begin();
         limit.set(None);
         assert!(paced.take(1 << 20), "what comes fast may as well come");
+        let paced = Paced::new(limit);
+        paced.stop_at(Instant::now() - REST);
+        paced.stop();
+        assert!(!paced.take(1), "but it is not waited for");
     }
 
     #[test]
@@ -241,5 +253,58 @@ mod tests {
         let start = Instant::now();
         assert!(slow.get_range(&archive, 0, 5_000_000).is_err());
         assert!(start.elapsed() < Duration::from_secs(3), "a pause does not wait for it");
+    }
+
+    /// Downloads a little over a gigabyte of `OPENBNET_PRODUCT` into
+    /// `OPENBNET_FOLDER`, in two runs; `OPENBNET_BYTES` is for each.
+    #[test]
+    #[ignore = "downloads from the publisher"]
+    fn a_game_of_huge_files_is_paused_and_goes_on() {
+        use openbnet_core::{ribbit::Region, transport::HttpTransport};
+        use openbnet_install::{Job, Order, State};
+        let order = Order {
+            product: std::env::var("OPENBNET_PRODUCT").unwrap(),
+            region: Region::Us,
+            root: std::env::var_os("OPENBNET_FOLDER").unwrap().into(),
+            locale: "enUS".into(),
+            languages: None,
+            packs: None,
+            ahead: false,
+        };
+        let memory = || {
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            status.lines().find(|line| line.starts_with("VmHWM")).unwrap().to_owned()
+        };
+        let step = std::env::var("OPENBNET_BYTES").map_or(700_000_000, |bytes| bytes.parse().unwrap());
+        let transport = HttpTransport::new();
+        for run in 1..=2u64 {
+            let pace = Arc::new(Paced::new(Arc::default()));
+            let start = Instant::now();
+            let job = Job::start(order.clone(), Arc::new(transport.paced(pace.clone())));
+            let mut first = None;
+            let reached = loop {
+                std::thread::sleep(Duration::from_millis(50));
+                let now = job.progress();
+                assert!(!now.state.is_over(), "{:?}", now.state);
+                if now.state == State::Downloading {
+                    let begun = first.get_or_insert_with(|| (start.elapsed(), now.downloaded));
+                    if now.downloaded > step * run {
+                        println!("run {run}: began at {begun:?}, {} after {:?}", now.downloaded, start.elapsed());
+                        break now.downloaded;
+                    }
+                }
+                assert!(start.elapsed() < Duration::from_secs(280), "{now:?}");
+            };
+            let start = Instant::now();
+            job.pause();
+            pace.stop();
+            while !job.progress().state.is_over() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            println!("   {:?} after {:?}, {} more, {}", job.progress().state, start.elapsed(),
+                job.progress().downloaded - reached, memory());
+            println!("   received {}", pace.received.load(Ordering::Relaxed));
+            assert_eq!(job.progress().state, State::Paused);
+        }
     }
 }

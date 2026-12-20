@@ -59,7 +59,7 @@ impl Entry {
 
     pub fn is_owned(&self, library: &Library) -> bool {
         if !self.is_outside() {
-            return library.owns(self.title.library_id);
+            return self.title.is_owned(|id| library.owns(id));
         }
         let Some(game) = &self.game else {
             return false;

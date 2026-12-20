@@ -41,7 +41,7 @@ pub(crate) trait LoginServer {
 
     /// A token for `program` without signing in, from a connection that is
     /// open already. `None` if there is none, or it has none to give.
-    fn open_token(&self, _program: &str) -> Option<GameToken> {
+    fn open_token(&self, _program: &str) -> Option<Result<GameToken, String>> {
         None
     }
 
@@ -128,8 +128,9 @@ pub(crate) fn token(
         return Ok(None);
     }
     let Some(login) = login(store)? else { return Ok(None) };
-    if let Some(token) = server.open_token(program) {
-        return Ok(Some(token));
+    // Signing in beside it would end that connection, and can cost the login.
+    if let Some(answer) = server.open_token(program) {
+        return answer.map(Some).map_err(Error::LoginServer);
     }
     if server.held_off() {
         return Err(Error::LoginServer("the account is in use somewhere else".to_owned()));
@@ -227,8 +228,11 @@ pub(crate) mod tests {
             self.held_off
         }
 
-        fn open_token(&self, program: &str) -> Option<GameToken> {
-            self.open.then(|| GameToken::new(format!("token-{program}")))
+        fn open_token(&self, program: &str) -> Option<Result<GameToken, String>> {
+            self.open.then(|| match program {
+                "refused" => Err("refused with code 3".to_owned()),
+                _ => Ok(GameToken::new(format!("token-{program}"))),
+            })
         }
 
         fn tokens(
@@ -303,6 +307,11 @@ pub(crate) mod tests {
         let page = "https://account.blizzard.com/overview";
         assert!(crate::signed_in_address(&store, &server, page).unwrap().is_some());
         ensure_session(&store, &FakeSite, &server, &mut vec![cookie("old")]).unwrap();
+        // Also not when the open one has none to give: that says nothing
+        // about the login.
+        assert!(token(&store, &server, "refused").unwrap_err().is_refusal());
+        assert!(!Error::LoginServer("no answer".to_owned()).is_refusal());
+        assert!(login(&store).unwrap().is_some());
         assert!(server.asked.borrow().is_empty(), "not signed in for any of them");
         // Signed out, the connection is not asked either.
         forget_login(&store).unwrap();

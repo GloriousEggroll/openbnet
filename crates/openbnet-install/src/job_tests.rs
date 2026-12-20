@@ -2,10 +2,11 @@
 //! Whole installs from a made-up server.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 use openbnet_core::ribbit::Region;
 use openbnet_tact::{blte, download, encoding, index, install};
+
+use std::fs::OpenOptions;
 
 use super::*;
 
@@ -15,8 +16,12 @@ const SERVER: &str = "https://cdn.example";
 struct Server {
     files: HashMap<String, Vec<u8>>,
     seen: Mutex<Vec<String>>,
-    /// Stops the job at the first request for an archive's contents.
+    /// Stops the job at a request for an archive's contents, after `lets`.
     stops: Option<Arc<Counters>>,
+    lets: usize,
+    /// How many of those there were, and their bytes.
+    parts: AtomicUsize,
+    sent: AtomicU64,
 }
 
 impl Transport for Server {
@@ -29,7 +34,9 @@ impl Transport for Server {
 
     fn get_range(&self, url: &str, from: u64, size: u64) -> openbnet_core::Result<Vec<u8>> {
         let all = self.get(url, u64::MAX)?;
-        if let Some(counters) = &self.stops {
+        self.sent.fetch_add(size, Ordering::Relaxed);
+        let before = self.parts.fetch_add(1, Ordering::Relaxed);
+        if let Some(counters) = self.stops.as_ref().filter(|_| before >= self.lets) {
             counters.stop();
         }
         Ok(all[from as usize..][..size as usize].to_vec())
@@ -282,6 +289,37 @@ fn a_paused_update_leaves_the_old_version_and_continues() {
 }
 
 #[test]
+fn a_big_object_goes_on_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let large = noise(240_000, 40);
+    let mut server = Server::default();
+    server.publish(&Build { files: Vec::new(), objects: vec![(large.clone(), true)], ..first() });
+    let counters = Arc::new(Counters::new());
+    server.stops = Some(Arc::clone(&counters));
+    server.lets = 40;
+    assert!(matches!(run(&order(root), &server, &counters), Err(Error::Stopped)));
+    let half = server.sent.swap(0, Ordering::Relaxed);
+    let look = counters.look();
+    assert!(half > 90_000 && look.downloaded > 90_000 && look.downloaded < look.download_total);
+    let data = root.join("Data/data");
+    assert!(!Store::open(&data).unwrap().contains(&key_of(&large)), "not before all is there");
+
+    // Something else has used a little of the room meanwhile.
+    let damaged = OpenOptions::new().write(true).open(data.join("data.000")).unwrap();
+    damaged.write_all_at(&[7; 100], 50_000).unwrap();
+    server.stops = None;
+    let counters = Counters::new();
+    run(&order(root), &server, &counters).unwrap();
+    let rest = server.sent.load(Ordering::Relaxed);
+    let whole = encoded(&large).len() as u64;
+    assert!(rest + half < whole + 40_000, "{half} and {rest} of {whole}");
+    assert_eq!(Store::open(&data).unwrap().read(&key_of(&large)).unwrap(), encoded(&large));
+    let look = counters.look();
+    assert_eq!((look.downloaded, look.written), (look.download_total, look.write_total));
+}
+
+#[test]
 fn a_build_ahead_of_its_release_changes_nothing_yet() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -479,4 +517,64 @@ fn the_real_packs_have_a_size() {
         println!("{product}: {} {:?} {sizes:?}", config.packs[0].title("deDE"), config.packs[0].tags);
         assert!(sizes[0] > 1 << 30);
     }
+}
+
+/// How large the objects of `OPENBNET_PRODUCTS` are that are in no archive.
+#[test]
+#[ignore = "asks the publisher"]
+fn the_real_loose_objects() {
+    let transport = openbnet_core::transport::HttpTransport::new();
+    let products = std::env::var("OPENBNET_PRODUCTS").unwrap_or_else(|_| "lazr".to_owned());
+    for product in products.split(',') {
+        let ribbit = Ribbit::new(&transport as &dyn Transport, Region::Us);
+        let (version, record) = (ribbit.version(product).unwrap(), ribbit.cdn(product).unwrap());
+        let config = fetch_product_config(&transport, &record, &version.product_config).unwrap();
+        let cdn = Cdn::new(&transport as &dyn Transport, record).unwrap();
+        let build = cdn.build_config(&Key::parse(&version.build_config, "BuildConfig").unwrap());
+        let build = build.unwrap();
+        let cdn_config = cdn.cdn_config(&Key::parse(&version.cdn_config, "CDNConfig").unwrap());
+        let encoding = cdn.encoding_table(&build).unwrap();
+        let tags = plan::tags(&config, Region::Us, &plan::locale(&config, "enUS"));
+        let query = TagQuery::parse(&tags);
+        let contents = plan::contents(&cdn, &build, &encoding, &config, &query, None).unwrap();
+        let files = contents.files.iter().map(|file| file.encoding);
+        let wanted = contents.objects.iter().map(|(key, _)| *key).chain(files).collect();
+        let counters = Counters::new();
+        let places = plan::places(&cdn, &cdn_config.unwrap(), &wanted, None, &counters).unwrap();
+        let unknown = wanted.iter().filter(|key| !places.contains_key(key)).count();
+        let loose = |place: &&Place| place.archive.is_none();
+        let mut sizes: Vec<u64> = places.values().filter(loose).map(|place| place.size).collect();
+        sizes.sort_unstable();
+        let over = |limit: u64| sizes.iter().filter(|size| **size > limit).count();
+        println!(
+            "{product}: {} wanted, {} loose with {} bytes, {unknown} in no index; over 16 MiB: \
+             {}, over 512 MiB: {}, over 1 GiB: {}; largest {:?}",
+            wanted.len(),
+            sizes.len(),
+            sizes.iter().sum::<u64>(),
+            over(16 << 20),
+            over(512 << 20),
+            over((1 << 30) - 510),
+            &sizes[sizes.len().saturating_sub(5)..],
+        );
+        if let Some((key, _)) = places.iter().filter(|(_, p)| p.archive.is_none()).max_by_key(|(_, p)| p.size) {
+            let base = cdn.record().server_bases()[0].clone();
+            let head = transport.get_range(&cdn.data_url(&base, key), 0, 8).unwrap();
+            println!("   header of the largest: {:?}", openbnet_tact::blte::header_size(&head));
+        }
+    }
+}
+
+/// Reads the big objects that are complete in `OPENBNET_FOLDER`.
+#[test]
+#[ignore = "needs an installation that is not finished"]
+fn the_real_big_objects_are_whole() {
+    let root = PathBuf::from(std::env::var_os("OPENBNET_FOLDER").unwrap());
+    let note: Note = serde_json::from_slice(&fs::read(root.join(NOTE)).unwrap()).unwrap();
+    let store = Store::open(&root.join("Data/data")).unwrap();
+    let keys = note.begun.keys().filter_map(|key| Key::from_hex(key));
+    let whole: Vec<Key> = keys.filter(|key| store.contains(key)).collect();
+    let sizes: Vec<usize> = whole.iter().map(|key| store.read(key).unwrap().len()).collect();
+    println!("{} begun, whole: {sizes:?}", note.begun.len());
+    assert!(sizes.iter().any(|size| *size > 512 << 20));
 }

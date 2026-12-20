@@ -118,16 +118,17 @@ impl Handoff {
 /// A license for a game whose game account is made when it is first
 /// played, so that the account has none yet: the code and region the
 /// official client signs it in with, from its own log. `region` is the
-/// client's (`US`), for the one game that goes by it.
+/// client's (`US`), for the games that go by it.
 pub fn unbound_license(product: &str, region: &str) -> Option<License> {
     let (program, region) = match product {
         "gryphon" => ("GRY", "GLOBAL"),
         "drtl" | "drtl2" => ("D1", "GLOBAL"),
         "war1" => ("W1", "GLOBAL"),
-        "w2bn" => ("W2", "GLOBAL"),
         "w1r" => ("W1R", "GLOBAL"),
         "w2r" => ("W2R", "GLOBAL"),
         "rtro" => ("RTRO", region),
+        // The test realm of Diablo II: Resurrected, for those who have it.
+        "osit" => ("OSI", region),
         _ => return None,
     };
     Some(License {
@@ -159,6 +160,8 @@ pub enum Found {
     /// The user has to sign in first.
     NoToken(PathBuf),
     Token(PathBuf, GameToken),
+    /// The login server has none for this game.
+    NotGiven,
     /// There is no telling, for example because the login server cannot be
     /// reached or the keyring stayed locked.
     Failed(String),
@@ -171,6 +174,7 @@ pub fn find(account: &Account, data_dir: &Path, handoff: Handoff) -> Found {
         Some(helper) => match account.game_token(&handoff.program()) {
             Ok(None) => Found::NoToken(helper),
             Ok(Some(token)) => Found::Token(helper, token),
+            Err(error) if error.is_refusal() => Found::NotGiven,
             Err(error) => Found::Failed(error.to_string()),
         },
     }
