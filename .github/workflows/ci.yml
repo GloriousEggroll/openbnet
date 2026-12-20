@@ -71,11 +71,12 @@ jobs:
     # not ship WPE WebKit 2.54+ (packaged separately per distro rather than
     # bundled into release binaries).
     runs-on: ubuntu-24.04
-    container: archlinux:latest
-    env:
-      # Docker containers on GitHub runners block WebKit's bubblewrap user/mount
-      # namespaces unless its sandbox is disabled for the test run.
-      WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+    container:
+      image: archlinux:latest
+      # Allow WPE WebKit's bubblewrap sandbox to create user/mount namespaces
+      # inside Docker (`openbnet-pane` intentionally strips the env override
+      # that disables the sandbox).
+      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined
     steps:
       - name: Install build dependencies
         run: |

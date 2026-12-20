@@ -171,7 +171,6 @@ deb-smoke:
     test -f /usr/libexec/openbnet/openbnet-gamelogin.exe
     ! ldd /usr/bin/openbattlenet /usr/libexec/openbnet/openbnet-voice /usr/libexec/openbnet/openbnet-webview | grep -q 'not found'
     desktop-file-validate /usr/share/applications/openbattlenet.desktop
-    {{ sudo }} apt-get remove -y openbattlenet
     {{ sudo }} apt-get purge -y openbattlenet
 
 # Binary tarball (without openbnet-webpane, which requires WPE WebKit 2.54+)
