@@ -326,13 +326,17 @@ impl Connection {
             .ok_or_else(|| trouble("no address"))?;
         let stream = TcpStream::connect_timeout(&address, TIMEOUT)
             .and_then(|stream| {
-                stream.set_read_timeout(Some(POLL))?;
+                // All of a greeting may take this long: one cut short cannot
+                // be taken up again.
+                stream.set_read_timeout(Some(TIMEOUT))?;
                 stream.set_write_timeout(Some(TIMEOUT))?;
-                Ok(stream)
+                Ok((stream.try_clone()?, stream))
             })
             .map_err(|error| trouble(error.to_string()))?;
+        let (same, stream) = stream;
         let (socket, _) = tungstenite::client_tls(request, stream)
             .map_err(|error| trouble(error.to_string()))?;
+        same.set_read_timeout(Some(POLL)).map_err(|error| trouble(error.to_string()))?;
         let pending = Default::default();
         let game_accounts = Vec::new();
         Ok(Connection { socket, next: 0, pending, last_sent: Instant::now(), open: true, game_accounts, goodbye: None })
@@ -652,6 +656,14 @@ mod tests {
         assert!(!connection.is_open());
         assert_eq!(connection.goodbye, Some(3020));
         assert!(connection.call(CONNECTION, CONNECT, &[]).is_err(), "stays closed");
+    }
+
+    #[test]
+    #[ignore = "uses the network, without an account"]
+    fn the_server_can_be_reached() {
+        for _ in 0..3 {
+            reach("us").unwrap();
+        }
     }
 
     #[test]

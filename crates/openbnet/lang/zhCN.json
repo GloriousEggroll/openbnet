@@ -167,6 +167,7 @@
   "Could not read that folder: {error}": "无法读取该文件夹：{error}",
   "Could not save settings to {path}: {error}": "无法将设置保存到 {path}：{error}",
   "Could not sign in": "无法登录",
+  "Battle.net gave no login for {name}, so you log in inside the game.": "Battle.net 未提供 {name} 的登录,请在游戏内登录。",
   "Could not sign in to {name}: {error}": "无法登录 {name}：{error}",
   "Could not sign out: {error}": "无法登出：{error}",
   "Could not start {name}: {message}": "无法启动 {name}：{message}",

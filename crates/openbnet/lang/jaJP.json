@@ -167,6 +167,7 @@
   "Could not read that folder: {error}": "そのフォルダーを読み取れませんでした：{error}",
   "Could not save settings to {path}: {error}": "設定を{path}に保存できませんでした：{error}",
   "Could not sign in": "ログインできませんでした",
+  "Battle.net gave no login for {name}, so you log in inside the game.": "Battle.netから{name}のログイン情報が得られなかったため、ゲーム内でログインしてください。",
   "Could not sign in to {name}: {error}": "{name}にログインできませんでした：{error}",
   "Could not sign out: {error}": "ログアウトできませんでした：{error}",
   "Could not start {name}: {message}": "{name}を起動できませんでした：{message}",

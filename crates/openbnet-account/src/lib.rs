@@ -402,6 +402,15 @@ impl LoginServer for Account {
     }
 }
 
+impl Error {
+    /// Whether the login server answered, and said no. Nothing is wrong with
+    /// the connection or the login then: some games have no account to sign
+    /// in to before the player has been in them.
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Error::LoginServer(message) if message.contains("refused with code"))
+    }
+}
+
 impl Account {
     /// Uses `<data_dir>/account`, and the desktop's keyring (Secret Service)
     /// for credentials; on a system without one, they are in owner-only

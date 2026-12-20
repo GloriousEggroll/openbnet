@@ -167,6 +167,7 @@
   "Could not read that folder: {error}": "Nie udało się odczytać tego folderu: {error}",
   "Could not save settings to {path}: {error}": "Nie udało się zapisać ustawień w {path}: {error}",
   "Could not sign in": "Nie udało się zalogować",
+  "Battle.net gave no login for {name}, so you log in inside the game.": "Battle.net nie udostępnił logowania do {name}, więc zaloguj się w grze.",
   "Could not sign in to {name}: {error}": "Nie udało się zalogować do gry {name}: {error}",
   "Could not sign out: {error}": "Nie udało się wylogować: {error}",
   "Could not start {name}: {message}": "Nie udało się uruchomić gry {name}: {message}",

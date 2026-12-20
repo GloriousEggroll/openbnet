@@ -167,6 +167,7 @@
   "Could not read that folder: {error}": "해당 폴더를 읽을 수 없습니다: {error}",
   "Could not save settings to {path}: {error}": "설정을 {path}에 저장할 수 없습니다: {error}",
   "Could not sign in": "로그인할 수 없습니다",
+  "Battle.net gave no login for {name}, so you log in inside the game.": "Battle.net에서 {name}의 로그인을 제공하지 않았으므로 게임 안에서 로그인하세요.",
   "Could not sign in to {name}: {error}": "{name}에 로그인할 수 없습니다: {error}",
   "Could not sign out: {error}": "로그아웃할 수 없습니다: {error}",
   "Could not start {name}: {message}": "{name}을(를) 시작할 수 없습니다: {message}",

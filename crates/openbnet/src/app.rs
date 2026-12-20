@@ -9193,6 +9193,11 @@ impl App {
                 let notice = about(&self.shelf, product, Tone::Error, text);
                 Task::batch([self.notify(notice), self.start(product, None)])
             }
+            Found::NotGiven => {
+                let text = t!("Battle.net gave no login for {name}, so you log in inside the game.", name = handoff.name());
+                let notice = about(&self.shelf, product, Tone::Normal, text);
+                Task::batch([self.notify(notice), self.start(product, None)])
+            }
             Found::Failed(error) => {
                 let name = handoff.name();
                 let text = t!("Could not sign in to {name}: {error}", name = name, error = error);
@@ -10542,6 +10547,16 @@ mod tests {
         assert_eq!(app.primary("wow").label, "Play");
         assert!(app.notices[0].contains("keyring is locked"));
         assert!(app.signs_in("wow"));
+    }
+
+    #[test]
+    fn a_game_without_a_login_starts_all_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        press_play(&mut app, Found::NotGiven);
+        assert!(app.game_sign_in.is_none(), "the user is signed in");
+        assert_eq!(app.starts, [("wow".to_owned(), None)]);
+        assert!(app.notices[0].contains("log in inside the game"));
     }
 
     #[test]

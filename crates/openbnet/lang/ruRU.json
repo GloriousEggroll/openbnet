@@ -167,6 +167,7 @@
   "Could not read that folder: {error}": "Не удалось прочитать эту папку: {error}",
   "Could not save settings to {path}: {error}": "Не удалось сохранить настройки в {path}: {error}",
   "Could not sign in": "Не удалось войти",
+  "Battle.net gave no login for {name}, so you log in inside the game.": "Battle.net не выдал вход для {name}, поэтому войдите в самой игре.",
   "Could not sign in to {name}: {error}": "Не удалось войти в игру {name}: {error}",
   "Could not sign out: {error}": "Не удалось выйти из учётной записи: {error}",
   "Could not start {name}: {message}": "Не удалось запустить игру {name}: {message}",

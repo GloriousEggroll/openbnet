@@ -309,7 +309,8 @@ pub(crate) mod tests {
         ensure_session(&store, &FakeSite, &server, &mut vec![cookie("old")]).unwrap();
         // Also not when the open one has none to give: that says nothing
         // about the login.
-        assert!(matches!(token(&store, &server, "refused"), Err(Error::LoginServer(_))));
+        assert!(token(&store, &server, "refused").unwrap_err().is_refusal());
+        assert!(!Error::LoginServer("no answer".to_owned()).is_refusal());
         assert!(login(&store).unwrap().is_some());
         assert!(server.asked.borrow().is_empty(), "not signed in for any of them");
         // Signed out, the connection is not asked either.

@@ -167,6 +167,7 @@
   "Could not read that folder: {error}": "อ่านโฟลเดอร์นั้นไม่ได้: {error}",
   "Could not save settings to {path}: {error}": "บันทึกการตั้งค่าไปที่ {path} ไม่ได้: {error}",
   "Could not sign in": "เข้าสู่ระบบไม่ได้",
+  "Battle.net gave no login for {name}, so you log in inside the game.": "Battle.net ไม่ได้ให้การเข้าสู่ระบบสำหรับ {name} โปรดเข้าสู่ระบบภายในเกม",
   "Could not sign in to {name}: {error}": "เข้าสู่ระบบ {name} ไม่ได้: {error}",
   "Could not sign out: {error}": "ออกจากระบบไม่ได้: {error}",
   "Could not start {name}: {message}": "เริ่ม {name} ไม่ได้: {message}",

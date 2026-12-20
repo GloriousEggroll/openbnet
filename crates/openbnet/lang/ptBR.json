@@ -167,6 +167,7 @@
   "Could not read that folder: {error}": "Não foi possível ler essa pasta: {error}",
   "Could not save settings to {path}: {error}": "Não foi possível salvar as configurações em {path}: {error}",
   "Could not sign in": "Não foi possível entrar",
+  "Battle.net gave no login for {name}, so you log in inside the game.": "O Battle.net não forneceu um login para {name}, então entre dentro do jogo.",
   "Could not sign in to {name}: {error}": "Não foi possível entrar em {name}: {error}",
   "Could not sign out: {error}": "Não foi possível sair da conta: {error}",
   "Could not start {name}: {message}": "Não foi possível iniciar {name}: {message}",

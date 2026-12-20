@@ -159,6 +159,8 @@ pub enum Found {
     /// The user has to sign in first.
     NoToken(PathBuf),
     Token(PathBuf, GameToken),
+    /// The login server has none for this game.
+    NotGiven,
     /// There is no telling, for example because the login server cannot be
     /// reached or the keyring stayed locked.
     Failed(String),
@@ -171,6 +173,7 @@ pub fn find(account: &Account, data_dir: &Path, handoff: Handoff) -> Found {
         Some(helper) => match account.game_token(&handoff.program()) {
             Ok(None) => Found::NoToken(helper),
             Ok(Some(token)) => Found::Token(helper, token),
+            Err(error) if error.is_refusal() => Found::NotGiven,
             Err(error) => Found::Failed(error.to_string()),
         },
     }
