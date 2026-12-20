@@ -256,7 +256,13 @@ pub(crate) mod tests {
     }
 
     impl Http for FakeHttp {
-        fn get(&self, url: &str, cookies: &mut Vec<Cookie>, _limit: u64) -> Result<Reply, Error> {
+        fn send(
+            &self,
+            url: &str,
+            _json: Option<&str>,
+            cookies: &mut Vec<Cookie>,
+            _limit: u64,
+        ) -> Result<Reply, Error> {
             self.requests.borrow_mut().push((
                 url.to_owned(),
                 cookies.iter().map(|c| c.name.clone()).collect(),

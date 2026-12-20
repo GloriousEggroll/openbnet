@@ -23,15 +23,16 @@ approved or endorsed by Blizzard Entertainment**.
   you choose it, after a warning.
 - **It never cheats, never automates play, and never changes a running game.**
 - **No part of it is approved by Blizzard.** With the services on, **your
-  account could be suspended or closed for using it.** With them off, less of
+  account could be suspended or banned for using it.** With them off, less of
   it reaches Blizzard, but it is still an unofficial program. See
   [The honest part](#the-honest-part).
 
 ## Two ways to use it
 
-### Services off — how it starts
+### Services off
 
-This is the setting until you change it.
+OpenBattlenet asks you when it starts for the first time, before you sign in.
+This is how it stays if you say no.
 
 - OpenBattlenet signs you in on **Blizzard's website**, the way a web browser
   does, and reads your library from your account page.
@@ -45,9 +46,9 @@ This is the setting until you change it.
 
 ### Services on — your choice
 
-You turn this on under **Settings › App**, with "Connect to Battle.net's social
-and login services". OpenBattlenet first shows you what it means and asks you
-to confirm. You may be asked to sign in again.
+You turn this on when OpenBattlenet asks at its first start, or later under
+**Settings › App**, with "Connect to Battle.net's social and login services".
+Either way it first shows you what it means and asks you to confirm. You may be asked to sign in again.
 
 - OpenBattlenet connects to **Battle.net's login server**, the way the official
   app does.
@@ -83,18 +84,186 @@ Both are stored in your desktop's keyring (GNOME Keyring, KDE Wallet and
 others). If you have no keyring, they are in files only your user can read.
 Signing out deletes them. More detail is in [PRIVACY.md](PRIVACY.md).
 
+## How games are started, and what auto-login adds
+
+**The short version:** with or without auto-login, the same unmodified game
+program is started the same way, through umu and Proton. Auto-login leaves a
+sign-in token where the game looks for one and adds one or two launch
+arguments. Nothing is injected into the game, and no game file is changed to
+sign you in.
+
+This is about the games that have auto-login. The classic Diablo II and Lord of
+Destruction do not; what setting them up does is [further
+down](#your-cd-key-for-the-classic-diablo-ii-games).
+
+### What is the same either way
+
+- **Every game runs through [umu](https://github.com/Open-Wine-Components/umu-launcher)
+  and Proton.** Proton is what lets Windows programs run on Linux, the same as
+  in Steam. OpenBattlenet has no other way of starting a game.
+- **The program is the game's own.** OpenBattlenet asks Blizzard's public
+  configuration for the game which program to start, such as `WoW.exe`, and
+  starts that file from the game's folder. It does not patch, wrap or replace
+  it. (For StarCraft II and Heroes of the Storm, Blizzard names its own small
+  starter program, which then starts the game.)
+- **The same configuration lists the game's launch arguments.** OpenBattlenet
+  passes them on as they are.
+- **Your own launch options** are added after those, if you entered any in the
+  game's settings.
+
+### What auto-login adds
+
+| | Without auto-login | With auto-login |
+| --- | --- | --- |
+| Started through umu and Proton | Yes | Yes |
+| Program that runs as the game | The game's own | The same one |
+| Blizzard's arguments for the game | Yes | Yes, the same |
+| Added for World of Warcraft | Nothing | `-launcherlogin -uid <version>` |
+| Added for other games | Nothing | `-uid <version>` |
+| Program that umu starts first | The game | `openbnet-gamelogin.exe`, which starts the game |
+| Sign-in token in the Proton prefix | No | Yes, until the game ends |
+| You sign in | In the game | Not needed |
+
+`<version>` is Blizzard's code for the version of the game, such as `wow`,
+`wow_classic` or `fenris` (Diablo IV). It only says which version this is. The
+official app adds these arguments too.
+
+Some examples, with Blizzard's configuration as it was on December 19, 2026:
+
+| Game | Without auto-login | With auto-login |
+| --- | --- | --- |
+| World of Warcraft | `WoW.exe` | `WoW.exe -launcherlogin -uid wow` |
+| Diablo IV | `Diablo IV.exe -nostreamline -sso -launch` | `Diablo IV.exe -nostreamline -sso -launch -uid fenris` |
+| Hearthstone | `Hearthstone.exe -launch` | `Hearthstone.exe -launch -uid hsb` |
+| Overwatch | `Overwatch.exe` | `Overwatch.exe -uid pro` |
+
+The token is **never** in the launch arguments, where other programs could see
+it.
+
+### Auto-login step by step
+
+1. You press Play. OpenBattlenet asks Battle.net's login server for a token
+   for this one start of this game.
+2. It writes the token and the launch arguments to a file only your user can
+   read, and has umu start `openbnet-gamelogin.exe`, a small program of ours
+   whose source is in `crates/openbnet-gamelogin`.
+3. That program reads the file and deletes it at once. It puts the token,
+   encrypted, into the **Windows registry of the game's Proton prefix**, under
+   `HKEY_CURRENT_USER\Software\Blizzard Entertainment\Battle.net\Launch
+   Options`, with a few plain settings beside it: the region, the game account,
+   the language and the time. This is where Blizzard's games look for the
+   official app's sign-in.
+4. It starts the game's own program as any program starts another, and waits.
+   It does not touch the game while that runs.
+5. When the game ends, it deletes the token.
+
+If OpenBattlenet cannot get a token, it says so and does not start the game. If
+the game does not accept the token, it shows its own sign-in screen. "Play
+without signing in", in the menu beside Play, skips all of it and starts the
+game directly.
+
+### What is not done
+
+- **No injection.** OpenBattlenet loads no library into the game and does not
+  read or write its memory. To know whether a game still runs, it looks at
+  Linux's list of processes and the program files they have open.
+- **No changed programs.** It never edits a game's program. It downloads games
+  from Blizzard's own servers and checks them against Blizzard's checksums.
+- **No changed files for signing in.** The token goes into the Proton prefix,
+  not into the game's folder.
+
+### What does get written
+
+- Installing, updating or removing a game writes the game's files, of course,
+  and Blizzard's own record of what is installed (`.build.info`).
+- Proton and umu bring their own versions of Windows' system files, and may
+  apply fixes of their own for a game to the prefix. Those are theirs, not
+  OpenBattlenet's.
+
+This describes what OpenBattlenet does. It is not a promise about how Blizzard
+sees it: the token comes over the connection that the license agreement does
+not allow, see [The honest part](#the-honest-part).
+
+## Your CD key for the classic Diablo II games
+
+This has nothing to do with auto-login, which Diablo II (2000) and Lord of
+Destruction do not have. It is about installing them, which needs a CD key.
+
+Blizzard's own retail installer asks for your CD key and writes it, encrypted,
+into the game's data files, where the game reads it. OpenBattlenet does the
+same thing during setup. The one difference is that you do not have to look the
+key up: OpenBattlenet reads it from your Battle.net account and fills it in for
+you, so that you need not visit the account page and type it in yourself. If it
+cannot be read from there, you are asked for it.
+
+- The key goes **only into the game's own files**. OpenBattlenet does not keep
+  it anywhere else, log it, show it or send it to anyone. The game itself sends
+  it to Battle.net when you sign in there.
+- As the installer does, setup also writes a player name ("Player") beside the
+  key, and the game's folder and video settings into the Windows registry of its
+  Proton prefix.
+- The game's program, `Diablo II.exe`, is Blizzard's and is not changed. It
+  starts through umu and Proton like every other game.
+
+## Downloads
+
+**Downloading and updating games is not tied to your account.** OpenBattlenet
+asks Blizzard's public version service what the current build of a game is, and
+then gets the files from Blizzard's public download servers, partly through
+companies that deliver them for Blizzard, such as Akamai. Both answer anyone,
+without signing in, and everyone gets the same files.
+
+| What the download servers see | Sent? |
+| --- | --- |
+| Your BattleTag, account id, sign-in or any token | Never |
+| Your internet address | Yes, as with every website |
+| The name and version of the program (`openbattlenet`) | Yes |
+| Which game, region and files are asked for | Yes |
+
+- It works **the same with the services on or off**, and never uses Battle.net's
+  login server.
+- **Your internet address is the one you also sign in from.** Blizzard could
+  connect the two in theory. We do not know whether it does.
+- What is in your library is read from your account page. That is separate from
+  downloading.
+- The classic Diablo II games come from a server that asks for a cookie. It is
+  the one in Blizzard's own public downloader, not yours. Your CD key is not
+  sent with the download.
+- **Automatic updates** and content that is downloaded before its release work
+  the same way. Settings › Downloads says which games update by themselves and
+  when, how fast, and whether OpenBattlenet looks for games on your computer
+  when it starts. What it finds there is not sent to anyone.
+
+Blizzard has not authorized downloading its games with another program either;
+see [the honest part](#the-honest-part).
+
 ## How it talks to Battle.net
 
 **With the services off**, OpenBattlenet talks to Blizzard's websites and
 download servers only: the account site for your library, the shop, the pages
 and pictures of games, and the servers that games are downloaded from.
 
+**Your library, prices and what you own** can only be read while signed in, so
+these requests are tied to your account, with the services on or off. They are
+made by WebKit, the same browser engine that shows you the sign-in page. Blizzard
+sees an ordinary WebKit browser that is signed in as you, and OpenBattlenet does
+not add its name. It only reads. It asks for the data without the rest of the
+page, when it starts, while you use it, and every few minutes to keep you signed
+in, so Blizzard could still notice that it is not a person with a browser.
+Without the sign-in window's program installed, OpenBattlenet asks by itself and
+gives its own name.
+
+**Pictures, news and pages about games** are the same for everyone and are asked
+for through WebKit too, without your sign-in. Version checks, the list of games
+and the games themselves are not what a browser loads: those OpenBattlenet asks
+for itself, as `openbattlenet` and without your account.
+
 **With the services on**, it also connects to Battle.net's login server and
 speaks its protocol. Blizzard has not published that protocol for others to
 use. That server has no entry for other clients, so OpenBattlenet signs in
 there **through the official app's entry** (the program code `App`, on
-Windows), while giving its own name and version, `openbattlenet`. It does not
-hide what it is, and Blizzard can tell.
+Windows), while giving its own name and version, `openbattlenet`. On this
+connection Blizzard can tell what it is.
 
 ## What it never does
 
@@ -106,10 +275,14 @@ These are promises you can check in the source code:
 - It **never sends your data to the developers** or to anyone but Blizzard and
   the services listed in [PRIVACY.md](PRIVACY.md). OpenBattlenet has no servers
   of its own.
-- It **never hides its name.** Its own requests say `openbattlenet`. It
-  contains none of Blizzard's keys or secrets. With the services on, it does
-  use the official app's entry on the login server, as described above.
-- It **never modifies a running game or automates play.** No cheats, no bots.
+- It **never claims to be a browser it is not.** What it asks with WebKit says
+  WebKit. What it asks by itself, such as downloads, says `openbattlenet`, and so
+  does its connection to the login server, though it uses the official app's
+  entry there, as described above.
+- It **contains none of Blizzard's keys or secrets.**
+- It **never modifies a running game or automates play.** No cheats, no bots,
+  nothing injected. See [how games are
+  started](#how-games-are-started-and-what-auto-login-adds).
 - It **never bypasses Blizzard's security**, and Blizzard's software was never
   disassembled to build it (see [SOURCES.md](SOURCES.md)).
 
@@ -130,8 +303,10 @@ We will not tell you your account is safe, because we cannot know that.
   account pages, and downloads and starts games with its own installer.
   Blizzard has not authorized that either. Less of it reaches Blizzard, but we
   cannot promise there is no risk.
-- **Blizzard can tell.** OpenBattlenet gives its own name, and there are other
-  differences too.
+- **Blizzard can tell.** With the services on, OpenBattlenet gives its own name
+  to the login server. Downloads give it too, from the same internet address. On
+  the website it looks like an ordinary WebKit browser, but there are other
+  differences, such as what it asks for and when.
 - **We do not know how Blizzard treats this in practice.** We have no agreement
   with Blizzard and no data on whether accounts have been acted against. Not
   having heard of a case would not mean there is none.
@@ -168,8 +343,8 @@ Voice chat is off until you turn it on. This is what to know before you do.
   gives its own name.
 - **We do not disguise it.** OpenBattlenet does not pretend to be the Windows
   app to Vivox.
-- **It has its own switch.** Voice chat is turned on under Settings, Voice Chat,
-  and also needs the services to be on. Only then is the Vivox library
+- **It has its own switch.** Voice chat is turned on at the first start or under
+  Settings, Voice Chat, and also needs the services to be on. Only then is the Vivox library
   downloaded, from Unity's server. It is not open source and is not part of
   OpenBattlenet. It is meant for games made with Unity, and we found nothing in
   Unity's terms that clearly allows other uses. Turning voice chat off deletes

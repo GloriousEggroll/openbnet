@@ -4,6 +4,7 @@
 //! group's channels; then the messages of what is open, with the box to
 //! write in at the bottom; and a group's members at the right.
 
+use crate::look::{self, Shade};
 use iced::widget::{
     Space, button, center, column, container, row, scrollable, stack, text,
     text_input,
@@ -24,46 +25,46 @@ use crate::{frame, theme};
 /// the rest were measured from screenshots, which a desktop that adjusts
 /// colours can shift.
 /// Official: `.group-list-pane`, `.group-info-pane` and `.chat`.
-pub(super) const RAIL: Color = Color::from_rgb8(0x11, 0x12, 0x18);
-const CHANNELS: Color = Color::from_rgb8(0x15, 0x17, 0x1e);
-pub(super) const BODY: Color = Color::from_rgb8(0x1a, 0x1c, 0x23);
-pub(super) const SELECTED: Color = Color::from_rgb8(0x27, 0x28, 0x31);
-const SELECTED_MARK: Color = Color::from_rgb8(0x87, 0xab, 0xed);
+pub(super) const RAIL: Shade = Shade::rgb(0x11, 0x12, 0x18);
+const CHANNELS: Shade = Shade::rgb(0x15, 0x17, 0x1e);
+pub(super) const BODY: Shade = Shade::rgb(0x1a, 0x1c, 0x23);
+pub(super) const SELECTED: Shade = Shade::rgb(0x27, 0x28, 0x31);
+const SELECTED_MARK: Shade = Shade::rgb(0x87, 0xab, 0xed);
 /// Under the header.
-pub(super) const RULE: Color = Color::from_rgb8(0x47, 0x49, 0x53);
+pub(super) const RULE: Shade = Shade::rgb(0x47, 0x49, 0x53);
 /// Beside the date.
-pub(super) const DAY_RULE: Color = Color::from_rgb8(0x33, 0x36, 0x40);
+pub(super) const DAY_RULE: Shade = Shade::rgb(0x33, 0x36, 0x40);
 /// Above the box to write in.
-const FOOT_RULE: Color = Color::from_rgb8(0x3e, 0x41, 0x4a);
+const FOOT_RULE: Shade = Shade::rgb(0x3e, 0x41, 0x4a);
 /// Official: others' messages are light grey, one's own light blue
 /// (`.self-message`), both with dark writing.
-const BUBBLE: Color = Color::from_rgb8(0xeb, 0xec, 0xef);
-const BUBBLE_TEXT: Color = Color::from_rgb8(0x1a, 0x1c, 0x23);
-const OWN_BUBBLE: Color = Color::from_rgb8(0x7a, 0xbf, 0xff);
-const OWN_BUBBLE_TEXT: Color = Color::from_rgb8(0x1a, 0x1c, 0x23);
-const SENDING: Color = Color::from_rgb8(0x8e, 0x91, 0x9a);
-pub(super) const NAME: Color = Color::from_rgb8(0xe9, 0xe9, 0xe9);
-pub(super) const TIME: Color = Color::from_rgb8(0xb3, 0xb3, 0xb9);
-const FIELD: Color = Color::from_rgb8(0x33, 0x36, 0x41);
-const FIELD_HOVER: Color = Color::from_rgb8(0x4a, 0x4c, 0x55);
+const BUBBLE: Shade = Shade::rgb(0xeb, 0xec, 0xef);
+const BUBBLE_TEXT: Shade = Shade::rgb(0x1a, 0x1c, 0x23);
+const OWN_BUBBLE: Shade = Shade::rgb(0x7a, 0xbf, 0xff);
+const OWN_BUBBLE_TEXT: Shade = Shade::rgb(0x1a, 0x1c, 0x23);
+const SENDING: Shade = Shade::rgb(0x8e, 0x91, 0x9a);
+pub(super) const NAME: Shade = Shade::rgb(0xe9, 0xe9, 0xe9);
+pub(super) const TIME: Shade = Shade::rgb(0xb3, 0xb3, 0xb9);
+const FIELD: Shade = Shade::rgb(0x33, 0x36, 0x41);
+const FIELD_HOVER: Shade = Shade::rgb(0x4a, 0x4c, 0x55);
 /// Around the box once it is clicked into.
-const FIELD_EDGE: Color = Color::from_rgb8(0xe6, 0xe7, 0xef);
-const PLACEHOLDER: Color = Color::from_rgb8(0xd9, 0xda, 0xdc);
-pub(super) const HEADING: Color = Color::from_rgb8(0xfa, 0xfa, 0xfa);
+const FIELD_EDGE: Shade = Shade::rgb(0xe6, 0xe7, 0xef);
+const PLACEHOLDER: Shade = Shade::rgb(0xd9, 0xda, 0xdc);
+pub(super) const HEADING: Shade = Shade::rgb(0xfa, 0xfa, 0xfa);
 
 /// Colours of a conversation in a window of its own.
 mod popout {
-    use iced::Color;
-    pub const HEADER: Color = Color::from_rgb8(0x35, 0x44, 0x5e);
-    pub const BODY: Color = Color::from_rgb8(0x23, 0x2b, 0x3b);
-    pub const RULE: Color = Color::from_rgb8(0x46, 0x54, 0x6e);
-    pub const FIELD: Color = Color::from_rgb8(0x15, 0x1f, 0x2d);
-    pub const FIELD_HOVER: Color = Color::from_rgb8(0x1d, 0x28, 0x38);
-    pub const FIELD_EDGE: Color = Color::from_rgb8(0xd0, 0xd4, 0xdc);
-    pub const NAME: Color = Color::from_rgb8(0xbd, 0xd3, 0xed);
-    pub const STATUS: Color = Color::from_rgb8(0xaf, 0xb8, 0xc6);
-    pub const TIME: Color = Color::from_rgb8(0x8a, 0x91, 0x9d);
-    pub const TEXT: Color = Color::from_rgb8(0xf3, 0xf3, 0xf3);
+    use crate::look::Shade;
+    pub const HEADER: Shade = Shade::rgb(0x35, 0x44, 0x5e);
+    pub const BODY: Shade = Shade::rgb(0x23, 0x2b, 0x3b);
+    pub const RULE: Shade = Shade::rgb(0x46, 0x54, 0x6e);
+    pub const FIELD: Shade = Shade::rgb(0x15, 0x1f, 0x2d);
+    pub const FIELD_HOVER: Shade = Shade::rgb(0x1d, 0x28, 0x38);
+    pub const FIELD_EDGE: Shade = Shade::rgb(0xd0, 0xd4, 0xdc);
+    pub const NAME: Shade = Shade::rgb(0xbd, 0xd3, 0xed);
+    pub const STATUS: Shade = Shade::rgb(0xaf, 0xb8, 0xc6);
+    pub const TIME: Shade = Shade::rgb(0x8a, 0x91, 0x9d);
+    pub const TEXT: Shade = Shade::rgb(0xf3, 0xf3, 0xf3);
 }
 
 pub const SIZE: iced::Size = iced::Size::new(760.0, 480.0);
@@ -153,12 +154,13 @@ pub fn window(app: &App) -> Element<'_, Message> {
     if chats.maximized { window.into() } else { frame::resizable(window, Message::ResizeChats) }
 }
 
-pub(super) fn fill(color: Color) -> impl Fn(&iced::Theme) -> container::Style {
+pub(super) fn fill(color: impl Into<Color>) -> impl Fn(&iced::Theme) -> container::Style {
+    let color = color.into();
     move |_| container::Style { background: Some(color.into()), ..container::Style::default() }
 }
 
 pub(super) fn rule<'a>() -> Element<'a, Message> {
-    line(RULE)
+    line(RULE.get())
 }
 
 fn line<'a>(color: Color) -> Element<'a, Message> {
@@ -166,7 +168,7 @@ fn line<'a>(color: Color) -> Element<'a, Message> {
 }
 
 /// The unread dot of the official `dot-orange.svg`.
-const UNREAD_DOT: Color = Color::from_rgb8(0xff, 0xb4, 0x40);
+const UNREAD_DOT: Shade = Shade::rgb(0xff, 0xb4, 0x40);
 
 /// A row of the rail, highlighted when it is open.
 pub(super) fn entry<'a>(
@@ -179,7 +181,7 @@ pub(super) fn entry<'a>(
     // Unread: the name white and bold (`.entity-list a.unread-message
     // .chat-item-name`), and a small orange dot at the left, beside the
     // picture (`.gicon-presence.unread`, 4 by 4, `dot-orange.svg` #FFB440).
-    let name_color = if unread { Color::WHITE } else { NAME };
+    let name_color = if unread { Color::WHITE } else { NAME.get() };
     // Cut off rather than wrapped, as in the official client.
     let line = |words: String, size: f32, font: iced::Font| {
         text(words)
@@ -237,7 +239,7 @@ pub(super) fn entry<'a>(
 }
 
 pub(super) fn group_picture<'a>(size: f32) -> Element<'a, Message> {
-    iced::widget::svg(iced::widget::svg::Handle::from_memory(GROUP_PICTURE.as_bytes()))
+    iced::widget::svg(iced::widget::svg::Handle::from_memory(look::drawing(GROUP_PICTURE).into_bytes()))
         .width(size)
         .height(size)
         .into()
@@ -355,7 +357,7 @@ fn rail(app: &App) -> Element<'_, Message> {
         let picture = if app.calling.is_in(room) {
             super::voice_chat::rail_picture(30.0, true)
         } else {
-            picture(app, conversation.peer, 30.0, badge, behind)
+            picture(app, conversation.peer, 30.0, badge, behind.get())
         };
         let name = open.then(|| (name, friend_line(app, conversation.peer)));
         let shown_name = conversation.battle_tag.split('#').next().unwrap_or_default();
@@ -437,7 +439,7 @@ fn conversation(app: &App, peer: u64) -> Element<'_, Message> {
         .into()
     };
     let header = row![
-        picture(app, peer, 40.0, Some(Badge::of_status(&status)), BODY),
+        picture(app, peer, 40.0, Some(Badge::of_status(&status)), BODY.get()),
         words.width(Fill),
         // Close together, as in the official client.
         row![
@@ -499,11 +501,11 @@ fn channel_menu<'a>(group: &Group, (club, channel): (u64, u64)) -> Element<'a, M
 
 /// Official: `.suggested-members-banner-wrapper`, `#148eff1f` edged in
 /// `#148eff3d`; under the pointer `#148eff3d` edged in `--blz-blue-500`.
-const BANNER: Color = Color::from_rgba8(0x14, 0x8e, 0xff, 0x1f as f32 / 255.0);
-const BANNER_EDGE: Color = Color::from_rgba8(0x14, 0x8e, 0xff, 0x3d as f32 / 255.0);
-const BANNER_HOVER_EDGE: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
+const BANNER: Shade = Shade::rgba(0x14, 0x8e, 0xff, 0x1f as f32 / 255.0);
+const BANNER_EDGE: Shade = Shade::rgba(0x14, 0x8e, 0xff, 0x3d as f32 / 255.0);
+const BANNER_HOVER_EDGE: Shade = Shade::rgb(0x14, 0x8e, 0xff);
 /// Official: `.suggested-members-link`, `--blz-white-opacity-72`.
-const BANNER_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const BANNER_TEXT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 
 /// "<member> has recommended a group invite for your review": opens
 /// Group Settings › Members › Suggested.
@@ -516,7 +518,7 @@ fn suggestions_banner<'a>(words: String, group: u64) -> Element<'a, Message> {
             button::Style {
                 background: Some(if hovered { BANNER_EDGE } else { BANNER }.into()),
                 border: iced::Border {
-                    color: if hovered { BANNER_HOVER_EDGE } else { BANNER_EDGE },
+                    color: if hovered { BANNER_HOVER_EDGE.get() } else { BANNER_EDGE.get() },
                     width: 1.0,
                     radius: 4.0.into(),
                 },
@@ -613,14 +615,14 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
         let unread = channel.unread && !selected;
         let name = text(&channel.name).size(13).width(Fill);
         let name = if unread { name.font(bold()).color(Color::WHITE) } else { name };
-        let hash = text("#").size(13).color(if unread { Color::WHITE } else { theme::TEXT_SOFT });
+        let hash = text("#").size(13).color(if unread { Color::WHITE } else { theme::TEXT_SOFT.get() });
         let hash = if unread { hash.font(bold()) } else { hash };
         // Under the name those who are in voice, whether or not the account
         // is; the headset at the right lies over the row, see below.
         let speaks_here = app.calling.is_in(room);
         let space = speaks_here.then(|| Space::new().width(16));
         let label = row![hash, name, space].spacing(6).align_y(Alignment::Center);
-        let company = super::voice_chat::company(app, room, CHANNELS);
+        let company = super::voice_chat::company(app, room, CHANNELS.get());
         let lines = app.in_voice(room).len() + usize::from(app.calling.is_in(room));
         // Seven pictures fit beside each other.
         let height = 26.0 + company.is_some().then(|| lines.div_ceil(7) as f32 * 20.0).unwrap_or(0.0);
@@ -736,7 +738,7 @@ fn group_view<'a>(app: &'a App, group: &'a Group, open: u64) -> Element<'a, Mess
         .map(|about| {
             text(super::group_settings::ellipsized(about, DESCRIPTION_CHARS))
                 .size(12)
-                .color(Color::from_rgba8(0xff, 0xff, 0xff, 0x7a as f32 / 255.0))
+                .color(Shade::rgba(0xff, 0xff, 0xff, 0x7a as f32 / 255.0))
                 .wrapping(text::Wrapping::None)
         });
     let title = column![text(name).size(15).font(semibold()), about].width(Fill);
@@ -790,7 +792,7 @@ pub(super) fn member_column<'a>(app: &'a App, group: &'a Group, open: u64) -> El
         let blocked = Some(member.account) != own && is_blocked(app, member.account);
         let badge = if shown_online(app, member) { Badge::Online } else { Badge::Offline };
         let picture =
-            super::voice_chat::picture(app, room, member.account, 24.0, Some(badge), BODY);
+            super::voice_chat::picture(app, room, member.account, 24.0, Some(badge), BODY.get());
         // A right click opens the menu on them.
         if !named {
             let anchor = container(picture).center_x(Fill);
@@ -910,43 +912,11 @@ fn day(time: u64) -> String {
 
 /// "12:57 AM", in the computer's time zone if it can be had.
 fn clock(time: u64) -> String {
-    let local = time as i64 + offset();
-    let minutes = local.rem_euclid(86_400) / 60;
-    let (hour, minute) = (minutes / 60, minutes % 60);
-    let half = if hour < 12 { t!("AM") } else { t!("PM") };
-    let whole = format!("{hour:02}");
-    let hour = match hour % 12 {
-        0 => 12,
-        hour => hour,
-    };
-    // Other languages may use `{whole}`, the hour of the whole day.
-    t!(
-        "{hour}:{minute} {half}",
-        hour = hour,
-        minute = format!("{minute:02}"),
-        half = half,
-        whole = whole
-    )
-}
-
-/// The local time zone's distance from UTC in seconds, from `date`.
-fn offset() -> i64 {
-    static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
-    *OFFSET.get_or_init(|| {
-        let output = std::process::Command::new("date").arg("+%z").output();
-        let zone = output.ok().and_then(|output| String::from_utf8(output.stdout).ok());
-        let zone = zone.unwrap_or_default();
-        let zone = zone.trim();
-        let sign = if zone.starts_with('-') { -1 } else { 1 };
-        let digits: String = zone.chars().filter(char::is_ascii_digit).collect();
-        let hours: i64 = digits.get(0..2).and_then(|h| h.parse().ok()).unwrap_or(0);
-        let minutes: i64 = digits.get(2..4).and_then(|m| m.parse().ok()).unwrap_or(0);
-        sign * (hours * 3600 + minutes * 60)
-    })
+    crate::clock::name(crate::clock::minutes(time))
 }
 
 fn local_day(time: u64) -> String {
-    day((time as i64 + offset()).max(0) as u64)
+    day((time as i64 + crate::clock::offset()).max(0) as u64)
 }
 
 /// The chat window, or a conversation in a window of its own: the latter
@@ -977,7 +947,7 @@ pub(super) fn messages(app: &App, room: Room, look: Look) -> Element<'_, Message
                 if popped { (popout::RULE, popout::TIME) } else { (DAY_RULE, TIME) };
             let date = text(local_day(line.time)).size(11).color(date_color);
             list = list.push(
-                row![line_of(rule_color), date, line_of(rule_color)]
+                row![line_of(rule_color.get()), date, line_of(rule_color.get())]
                     .spacing(10)
                     .align_y(Alignment::Center)
                     .padding([8, 0]),
@@ -992,14 +962,14 @@ pub(super) fn messages(app: &App, room: Room, look: Look) -> Element<'_, Message
         let said = if blocked { t!("(Blocked message)") } else { line.text.as_str() };
         let words: Element<'_, Message> = if popped {
             let color = if line.sending { SENDING } else { popout::TEXT };
-            with_emoji(said, color)
+            with_emoji(said, color.get())
         } else {
             let (back, color) = match (line.sending, line.own) {
                 (true, _) => (FOOT_RULE, SENDING),
                 (false, true) => (OWN_BUBBLE, OWN_BUBBLE_TEXT),
                 (false, false) => (BUBBLE, BUBBLE_TEXT),
             };
-            container(with_emoji(said, color))
+            container(with_emoji(said, color.get()))
                 .padding([5, 10])
                 .style(move |_| container::Style {
                     background: Some(back.into()),
@@ -1022,7 +992,7 @@ pub(super) fn messages(app: &App, room: Room, look: Look) -> Element<'_, Message
             let face: Element<'_, Message> = if blocked {
                 super::icons::chat_no_portrait(32.0)
             } else {
-                picture(app, line.author, 32.0, None, BODY)
+                picture(app, line.author, 32.0, None, BODY.get())
             };
             // Each its own place, so that one menu opens.
             let (name, face) = match member_of(line.author) {
@@ -1096,7 +1066,8 @@ mod picker {
     use iced::widget::{
         Space, button, center, column, container, row, scrollable, stack, text, text_input,
     };
-    use iced::{Alignment, Color, Element, Fill, Padding, border};
+    use crate::look::Shade;
+    use iced::{Alignment, Element, Fill, Padding, border};
 
     use super::super::icons::{Icon, icon};
     use super::super::bold;
@@ -1105,11 +1076,11 @@ mod picker {
     use crate::emoji::{self, GROUPS, TONES};
     use crate::theme;
 
-    const BACK: Color = Color::from_rgb8(0x1f, 0x22, 0x2d);
-    const EDGE: Color = Color::from_rgb8(0x32, 0x35, 0x3f);
-    const SEARCH_EDGE: Color = Color::from_rgb8(0x4a, 0x4d, 0x57);
-    const TABS: Color = Color::from_rgb8(0x17, 0x19, 0x21);
-    const CHOSEN: Color = Color::from_rgb8(0x00, 0x8c, 0xff);
+    const BACK: Shade = Shade::rgb(0x1f, 0x22, 0x2d);
+    const EDGE: Shade = Shade::rgb(0x32, 0x35, 0x3f);
+    const SEARCH_EDGE: Shade = Shade::rgb(0x4a, 0x4d, 0x57);
+    const TABS: Shade = Shade::rgb(0x17, 0x19, 0x21);
+    const CHOSEN: Shade = Shade::rgb(0x00, 0x8c, 0xff);
     const COLUMNS: usize = 9;
     const CELL: f32 = 28.0;
     const HEADING: f32 = 30.0;
@@ -1190,7 +1161,7 @@ mod picker {
                 let mut style = theme::friend_filter(theme, status);
                 style.background = BACK.into();
                 style.border = border::rounded(3).color(SEARCH_EDGE).width(1);
-                style.value = theme::TEXT;
+                style.value = theme::TEXT.get();
                 style
             });
         let search = stack![
@@ -1344,8 +1315,8 @@ pub fn emoji_group_offset(picker: &crate::chat::Picker, group: Option<usize>) ->
 
 /// The GIF button while its list is open: `gif-activated.svg`, and
 /// `gif-activated-hover.svg` under the pointer.
-const GIF_OPEN: Color = Color::from_rgb8(0xff, 0xb4, 0x00);
-const GIF_OPEN_HOVER: Color = Color::from_rgb8(0xff, 0xc3, 0x34);
+const GIF_OPEN: Shade = Shade::rgb(0xff, 0xb4, 0x00);
+const GIF_OPEN_HOVER: Shade = Shade::rgb(0xff, 0xc3, 0x34);
 
 /// The box to write in, with the GIF and emoji buttons inside it at the
 /// right, the GIF chosen for it in it, and the list of GIFs above it while
@@ -1374,8 +1345,8 @@ pub(super) fn composer(app: &App, room: Room, look: Look) -> Element<'_, Message
             let mut style = theme::friend_filter(theme, status);
             let hovered = matches!(status, text_input::Status::Hovered);
             let focused = matches!(status, text_input::Status::Focused { .. });
-            style.placeholder = PLACEHOLDER;
-            style.value = theme::TEXT;
+            style.placeholder = PLACEHOLDER.get();
+            style.value = theme::TEXT.get();
             if boxed_in {
                 // The box around it, with the GIF, has the colours.
                 style.background = Color::TRANSPARENT.into();
@@ -1407,9 +1378,9 @@ pub(super) fn composer(app: &App, room: Room, look: Look) -> Element<'_, Message
             .height(16)
             .style(|_, status| iced::widget::svg::Style {
                 color: Some(if matches!(status, iced::widget::svg::Status::Hovered) {
-                    GIF_OPEN_HOVER
+                    GIF_OPEN_HOVER.get()
                 } else {
-                    GIF_OPEN
+                    GIF_OPEN.get()
                 }),
             })
             .into()
@@ -1473,10 +1444,10 @@ pub(super) fn composer(app: &App, room: Room, look: Look) -> Element<'_, Message
     parts = parts.push(boxed);
     if popped {
         container(parts.padding(12))
-            .style(fill(popout::HEADER))
+            .style(fill(popout::HEADER.get()))
             .into()
     } else {
-        column![container(line(FOOT_RULE)).padding([0, 16]), container(parts).padding(16)].into()
+        column![container(line(FOOT_RULE.get())).padding([0, 16]), container(parts).padding(16)].into()
     }
 }
 
@@ -1511,7 +1482,7 @@ pub fn popout(app: &App, popout: crate::chat::Popout) -> Element<'_, Message> {
     if let Some(line) = friend_line(app, peer) {
         words = words.push(text(line).size(11).color(popout::STATUS));
     }
-    let header = row![picture(app, peer, 40.0, Some(Badge::of_status(&status)), popout::HEADER), words]
+    let header = row![picture(app, peer, 40.0, Some(Badge::of_status(&status)), popout::HEADER.get()), words]
         .spacing(10)
         .align_y(Alignment::Center);
     // Behind it, as in the official client, the picture large and faint.
@@ -1532,11 +1503,11 @@ pub fn popout(app: &App, popout: crate::chat::Popout) -> Element<'_, Message> {
         .width(Fill)
         .height(74)
         .clip(true)
-        .style(fill(popout::HEADER));
+        .style(fill(popout::HEADER.get()));
     let room = Room::Whisper(peer);
     let content = column![
         header,
-        line(popout::RULE),
+        line(popout::RULE.get()),
         messages(app, room, Look::Popout),
         composer(app, room, Look::Popout),
     ];

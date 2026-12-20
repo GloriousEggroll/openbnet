@@ -2,6 +2,7 @@
 //! Launcher state and its update logic.
 
 pub mod calling;
+pub mod downloading;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -32,6 +33,7 @@ use crate::events;
 use crate::friends;
 use crate::chat;
 use crate::link;
+use crate::look::{self, Layout};
 use openbnet_social::notifications;
 use crate::frame::Edge;
 use crate::handoff::{self, Found, Handoff, Login};
@@ -52,6 +54,7 @@ use crate::strip::{self, Step};
 use crate::theme;
 use crate::updates::{self, Queue};
 use crate::web::{self, Then, Web, WebEvent};
+use crate::web_transport::WebTransport;
 use openbnet_pane::Wish;
 
 /// Where openbnet keeps its files.
@@ -138,6 +141,10 @@ impl AccountPage {
         )
     }
 }
+
+/// How long the start waits for the login server at most. After that the
+/// client opens without its answer.
+const LOGIN_WAIT: Duration = Duration::from_secs(15);
 
 /// The account's overview: where a page about the account starts before its
 /// region is known.
@@ -303,10 +310,13 @@ pub struct ReportDialog {
 pub enum SettingsPage {
     #[default]
     App,
+    Downloads,
     GameSettings,
     FriendsChat,
     VoiceChat,
     Notifications,
+    /// What openbnet means for the account; not in the official client.
+    Safety,
     /// The privacy policy; not in the official client.
     Privacy,
     About,
@@ -316,6 +326,7 @@ pub enum SettingsPage {
 /// of a game by its title or its product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingList {
+    Layout,
     Language,
     OnLaunch,
     OnClose,
@@ -328,6 +339,7 @@ pub enum SettingList {
 /// A change under Settings › App.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientOption {
+    Layout(Layout),
     Language(&'static str),
     OnLaunch(OnLaunch),
     Countdown(bool),
@@ -351,12 +363,14 @@ pub struct InstalledGame {
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 7] = [
+    pub const ALL: [SettingsPage; 9] = [
         SettingsPage::App,
+        SettingsPage::Downloads,
         SettingsPage::GameSettings,
         SettingsPage::FriendsChat,
         SettingsPage::VoiceChat,
         SettingsPage::Notifications,
+        SettingsPage::Safety,
         SettingsPage::Privacy,
         SettingsPage::About,
     ];
@@ -364,10 +378,12 @@ impl SettingsPage {
     pub fn name(self) -> &'static str {
         match self {
             SettingsPage::App => t!("App"),
+            SettingsPage::Downloads => t!("Downloads"),
             SettingsPage::GameSettings => t!("Game Settings"),
             SettingsPage::FriendsChat => t!("Friends & Chat"),
             SettingsPage::VoiceChat => t!("Voice Chat"),
             SettingsPage::Notifications => t!("Notifications"),
+            SettingsPage::Safety => t!("Safety"),
             SettingsPage::Privacy => t!("Privacy"),
             SettingsPage::About => t!("About"),
         }
@@ -606,6 +622,7 @@ pub enum Message {
     OpenBlizzCon,
     /// "Take Tour" in the menu, and the buttons of its cards.
     Tour(crate::tour::Action),
+    Setup(crate::setup::Event),
     /// The address for that, or the page's own when there is none.
     SignedInAddress(String),
     /// The profile as saved, after the library was fetched.
@@ -613,6 +630,8 @@ pub enum Message {
     CopyBattleTag,
     /// Folds the friends panel away, or brings it back.
     ToggleSocial,
+    /// Folds the bar at the left to its icons, or opens it.
+    ToggleSide,
     FoldGroup(friends::Group),
     FriendFilter(String),
     /// The pointer came over or left a friend (`row`) or the card about them.
@@ -695,8 +714,9 @@ pub enum Message {
     ResizeSentRequests(Edge),
     /// Takes a conversation off the chat list; a new message brings it back.
     CloseChat(u64),
-    /// openbnet was started again: the running one shows itself.
-    ShowAgain,
+    /// openbnet was started again: the running one shows itself, and starts
+    /// the game of a desktop icon.
+    ShowAgain(Option<String>),
     /// Opens the conversation with this friend in a window of its own.
     PopOutChat(u64),
     ResizePopout(u64, Edge),
@@ -736,6 +756,8 @@ pub enum Message {
     ToggleIconLinks,
     /// What a card, a banner button or a link does.
     Follow(Target),
+    /// A link in the account safety guide, as it is written there.
+    SafetyLink(String),
     /// The publisher's page showing, in the browser.
     WebInBrowser,
     /// From the pane with this number; see [`Web`].
@@ -1151,6 +1173,9 @@ pub enum Message {
     /// "Additional command line arguments" of the title, on or off.
     UseLaunchOptions(&'static str, bool),
     ClientOption(ClientOption),
+    Downloading(downloading::Event),
+    /// Settings › Downloads, from the download manager.
+    OpenDownloadSettings,
     /// Folds the game's section under Settings › Game Settings, or opens it.
     ToggleGameSettings(&'static str),
     /// "Expand All" and "Collapse All".
@@ -1192,6 +1217,8 @@ pub enum Message {
     /// "Sign in" in the client, after the session ended, and in the login
     /// window, where it could not be checked.
     SignInAgain,
+    /// The login server took too long to say whether it takes the login.
+    LoginWaited,
     LibraryRefreshed(Result<Library, AccountError>),
     SignOut,
     SessionDeleted(Result<(), String>),
@@ -1250,6 +1277,8 @@ pub struct App {
     pub settings: Settings,
     pub paths: Paths,
     pub(crate) transport: HttpTransport,
+    /// For pictures, news and pages.
+    pub(crate) web_transport: WebTransport,
     /// The GIFs in memory, for the chats.
     pub gifs: crate::giphy::Store,
     pub page: Page,
@@ -1305,6 +1334,19 @@ pub struct App {
     /// Play was pressed before the library, which says how to sign in to the
     /// game, was there.
     play_later: Option<&'static str>,
+    /// To be started when the download in its folder has stopped, and whether
+    /// it is to be signed in.
+    play_after: Option<(&'static str, bool)>,
+    /// What a desktop icon was clicked for, until it can be started.
+    asked_to_play: Option<String>,
+    /// The user went on with a download while playing.
+    loads_in_game: bool,
+    /// Builds offered ahead of their release, by product code.
+    ahead: HashMap<String, String>,
+    /// "Scan for Games", over the settings.
+    pub scan_dialog: Option<downloading::ScanDialog>,
+    /// This start has looked for games already.
+    scanned: bool,
     #[cfg(test)]
     starts: Vec<(String, Option<Login>)>,
     #[cfg(test)]
@@ -1317,6 +1359,12 @@ pub struct App {
     client_window: Option<window::Id>,
     notes: Option<Notes>,
     login_window: Option<window::Id>,
+    /// The questions of the first start, while they are asked, and their
+    /// window.
+    pub setup: Option<crate::setup::Setup>,
+    setup_window: Option<window::Id>,
+    /// What [`Message::AccountLoaded`] brought meanwhile.
+    loaded_early: Option<Result<SavedAccount, String>>,
     /// Whether the client window is.
     pub maximized: bool,
     pub menu: Option<Menu>,
@@ -1341,6 +1389,8 @@ pub struct App {
     /// The tour of the window, while it shows.
     pub tour: Option<crate::tour::Tour>,
     pub settings_page: SettingsPage,
+    /// The account safety guide, for Settings › Safety.
+    pub safety_guide: Vec<crate::view::safety::Part>,
     /// What Settings › Voice Chat shows that is not saved.
     pub voice: crate::voice::Voice,
     /// Voice chat.
@@ -1358,6 +1408,9 @@ pub struct App {
     /// The services are on, but the login server has no login of this
     /// account that it takes: signing in again makes one.
     pub friends_need_sign_in: bool,
+    /// openbnet starts, and the client opens once the login server has said
+    /// whether it takes the stored login.
+    login_wait: bool,
     /// The account signed in somewhere else, which ended the connection:
     /// openbnet stays offline until the user goes online.
     pub signed_in_elsewhere: bool,
@@ -1513,12 +1566,17 @@ impl App {
             Account::new(&paths.data_dir)
         };
         store.use_services(settings.client.online_services);
-        let content = Content::new(&paths.cache_dir.join("content"));
+        look::set(settings.client.layout);
+        let transport = HttpTransport::new();
+        let web_transport = WebTransport::new(transport.clone());
+        let cache = paths.cache_dir.join("content");
+        let content = Content::with_transport(&cache, Arc::new(web_transport.clone()));
         let downloads = Downloads::restore(&settings.downloads);
         App {
             settings,
             paths,
-            transport: HttpTransport::new(),
+            transport,
+            web_transport,
             gifs: crate::giphy::Store::default(),
             page: Page::Home,
             shelf,
@@ -1552,6 +1610,12 @@ impl App {
             has_helper: None,
             game_sign_in: None,
             play_later: None,
+            play_after: None,
+            asked_to_play: None,
+            loads_in_game: false,
+            ahead: HashMap::new(),
+            scan_dialog: None,
+            scanned: false,
             #[cfg(test)]
             starts: Vec::new(),
             #[cfg(test)]
@@ -1562,6 +1626,9 @@ impl App {
             client_window: None,
             notes: None,
             login_window: None,
+            setup: None,
+            setup_window: None,
+            loaded_early: None,
             maximized: false,
             menu: None,
             settings_open: false,
@@ -1575,6 +1642,7 @@ impl App {
             first_open: true,
             tour: None,
             settings_page: SettingsPage::default(),
+            safety_guide: crate::view::safety::guide(),
             voice: crate::voice::Voice::default(),
             calling: calling::Calling::default(),
             #[cfg(test)]
@@ -1583,6 +1651,7 @@ impl App {
             reset_asked: false,
             services_asked: false,
             friends_need_sign_in: false,
+            login_wait: false,
             signed_in_elsewhere: false,
             elsewhere_asked: false,
             saved_shown: None,
@@ -1641,6 +1710,8 @@ impl App {
         let paths = Paths::discover();
         let mut app = App::new(Settings::load(&paths.settings), paths);
         app.start_hidden = std::env::args().any(|argument| argument == "--minimized");
+        app.asked_to_play = crate::instance::wanted();
+        app.apply_limits();
         // It may have been switched off in the desktop's own settings.
         app.settings.client.autostart = crate::autostart::is_enabled();
 
@@ -1688,12 +1759,55 @@ impl App {
         } else {
             helper
         };
-        (app, Task::batch([check, umu, account, protons, helper]))
+        let setup = if app.settings.set_up { Task::none() } else { app.ask_setup() };
+        (app, Task::batch([check, umu, account, protons, helper, setup]))
+    }
+
+    /// Asks the questions of the first start. Nobody signs in before they
+    /// are answered.
+    fn ask_setup(&mut self) -> Task<Message> {
+        self.setup = Some(crate::setup::Setup::new(&self.settings));
+        self.look_for_network();
+        let size = crate::view::SETUP_SIZE;
+        let (id, open) = window::open(own_window(size, size, false));
+        self.setup_window = Some(id);
+        open.discard()
+    }
+
+    fn setup_event(&mut self, event: crate::setup::Event) -> Task<Message> {
+        use crate::setup::Event;
+        if event == Event::Safety {
+            return open_in_browser(crate::setup::SAFETY.to_owned());
+        }
+        let Some(setup) = &mut self.setup else { return Task::none() };
+        let done = setup.update(event, self.calling.offline);
+        // The window shows what the choice looks like.
+        look::set(setup.layout);
+        if done { self.finish_setup() } else { Task::none() }
+    }
+
+    /// Keeps the answers, and starts as ever.
+    fn finish_setup(&mut self) -> Task<Message> {
+        let Some(setup) = self.setup.take() else { return Task::none() };
+        self.menu = None;
+        self.settings.set_up = true;
+        self.settings.client.layout = setup.layout;
+        self.settings.client.online_services = setup.services() == Some(true);
+        let mut tasks = vec![
+            self.apply_services(),
+            self.voice_from_setup(setup.voice() == Some(true)),
+            self.save(),
+        ];
+        tasks.extend(self.setup_window.take().map(close_window));
+        if let Some(result) = self.loaded_early.take() {
+            tasks.push(self.update(Message::AccountLoaded(result)));
+        }
+        Task::batch(tasks)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
-            crate::instance::asks().map(|()| Message::ShowAgain),
+            crate::instance::asks().map(Message::ShowAgain),
             window::close_events().map(Message::WindowClosed),
             window::close_requests().map(Message::CloseRequested),
             tray_events(),
@@ -1712,6 +1826,9 @@ impl App {
         ];
         if self.client_window.is_some() {
             all.push(iced::time::every(Duration::from_secs(60)).map(|_| Message::Tick));
+        } else if self.hidden {
+            let timer = iced::time::every(Duration::from_secs(60));
+            all.push(timer.map(|_| Message::Downloading(downloading::Event::Check)));
         }
         // The invite links' time left counts down.
         let counting = match &self.chats.dialog {
@@ -1754,7 +1871,8 @@ impl App {
         }
         let voice_shown = self.settings_open && self.settings_page == SettingsPage::VoiceChat;
         all.push(self.voice.subscription(&self.settings.voice, voice_shown));
-        all.push(self.calling.subscription(&self.settings.voice, voice_shown));
+        let voice_asked = self.setup.as_ref().is_some_and(|s| s.step == crate::setup::Step::Voice);
+        all.push(self.calling.subscription(&self.settings.voice, voice_shown || voice_asked));
         if let Some(wanted) = self.shortcuts(voice_shown) {
             all.push(Subscription::run_with(wanted, crate::shortcuts::run));
         }
@@ -1762,7 +1880,9 @@ impl App {
     }
 
     pub fn title(&self, id: window::Id) -> String {
-        if Some(id) == self.login_window {
+        if Some(id) == self.setup_window {
+            t!("Welcome to OpenBattlenet").to_owned()
+        } else if Some(id) == self.login_window {
             t!("Sign in · OpenBattlenet").to_owned()
         } else if let Some(notes) = self.notes.as_ref().filter(|notes| notes.window == id) {
             t!("Patch Notes for {name} · OpenBattlenet", name = notes.name)
@@ -1791,6 +1911,8 @@ impl App {
     pub fn view(&self, id: window::Id) -> iced::Element<'_, Message> {
         if Some(id) == self.client_window {
             crate::view::client(self)
+        } else if let (true, Some(setup)) = (Some(id) == self.setup_window, &self.setup) {
+            crate::view::setup(self, setup)
         } else if let (true, Some(login)) = (Some(id) == self.login_window, self.flow.login()) {
             crate::view::login(self, login)
         } else if let Some(notes) = self.notes.as_ref().filter(|notes| notes.window == id) {
@@ -2151,9 +2273,14 @@ impl App {
         if launching != Launching::Idle {
             return button;
         }
-        let entry = self.downloads.get(product);
+        // What comes ahead of its release does not change the game.
+        let entry = self.downloads.get(product).filter(|entry| !entry.is_ahead());
         let button = match entry.map(|entry| (entry.kind(), entry.stage())) {
             None => button,
+            // The old version works until it is time.
+            Some(_) if entry.is_some_and(|entry| self.waits_for_hours(entry).is_some()) => {
+                Primary { label: t!("Play"), press: Some(Press::Play) }
+            }
             Some((kind, stage)) if stage.is_active() => {
                 Primary { label: kind.doing(), press: None }
             }
@@ -2172,7 +2299,7 @@ impl App {
         };
         let is_blocked = match button.press {
             _ if self.other_classic(product).is_some() => true,
-            Some(Press::Play) => self.changing(product).is_some(),
+            Some(Press::Play) => self.blocking(product).is_some(),
             Some(Press::Install) => {
                 !self.may_have(product) || self.lacks_for(product).is_some()
             }
@@ -2187,6 +2314,14 @@ impl App {
             Some(Installed::Present { root, .. }) => self.downloads.at_work_in(root),
             _ => None,
         }
+    }
+
+    /// The same, if the game cannot be started until that has ended.
+    fn blocking(&self, product: &str) -> Option<&str> {
+        let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
+            return None;
+        };
+        self.changing(product).filter(|_| !self.downloads.may_make_way(root))
     }
 
     /// The game that the one with a CD key adds to, if it is not installed.
@@ -2237,7 +2372,7 @@ impl App {
         if self.downloads.get(product).is_some_and(|entry| entry.stage().is_active()) {
             return None;
         }
-        if let Some(other) = self.changing(product) {
+        if let Some(other) = self.blocking(product) {
             let name = self.shelf.product_name(other);
             return Some(t!("Files in the game's folder are being changed for {name}.", name = name));
         }
@@ -2284,12 +2419,19 @@ impl App {
     /// download.
     pub fn waits_for_game(&self, entry: &crate::downloads::Entry) -> bool {
         entry.stage() == Stage::Queued
-            && self.folders_in_use().iter().any(|folder| folder == entry.root())
+            && (self.holds_for_game()
+                || self.folders_in_use().iter().any(|folder| folder == entry.root()))
     }
 
     /// Radius of the client window's corners.
     pub fn corner(&self) -> f32 {
         if self.maximized { 0.0 } else { theme::CORNER }
+    }
+
+    /// The same where the page is, which openbnet's own layout has beside
+    /// its side bar.
+    pub fn page_corner(&self) -> f32 {
+        if look::is_own() { 0.0 } else { self.corner() }
     }
 
     pub fn presentation(&self, product: &str) -> Option<&Presentation> {
@@ -2449,7 +2591,7 @@ impl App {
             }
         };
         push(self.logo(), Slot::Logo);
-        push(self.art(), Slot::Background);
+        push(self.art(), look::pick(Slot::Band, Slot::Background));
         push(&self.rating().map(news::symbol), Slot::Rating);
         let links = self.shown().map_or(&[][..], |shown| &shown.links);
         for link in links {
@@ -2583,7 +2725,7 @@ impl App {
         if self.hidden {
             return self.show_client();
         }
-        match self.client_window.or(self.login_window) {
+        match self.client_window.or(self.login_window).or(self.setup_window) {
             Some(id) => Task::batch([window::minimize(id, false), window::gain_focus(id)]),
             None => Task::none(),
         }
@@ -2718,6 +2860,12 @@ impl App {
         self.menu = None;
         let client = &mut self.settings.client;
         match option {
+            ClientOption::Layout(layout) => {
+                client.layout = layout;
+                look::set(layout);
+                // Each has the game's art in its own way.
+                return Task::batch([self.saved_changes(), self.load_pictures()]);
+            }
             ClientOption::Language(code) => {
                 if client.language() == code {
                     return Task::none();
@@ -2765,7 +2913,8 @@ impl App {
         self.cancel_game_sign_in();
         self.friends_need_sign_in = false;
         self.disconnect();
-        Task::none()
+        // Nothing is going to answer any more.
+        self.login_answered(Ok(()))
     }
 
     /// Everything under Settings › App but the language, as the official
@@ -2773,8 +2922,9 @@ impl App {
     fn reset_client_options(&mut self) -> Task<Message> {
         let language = self.settings.client.language.take();
         self.settings.client = crate::settings::ClientSettings { language, ..Default::default() };
+        look::set(self.settings.client.layout);
         // The services are off again too, as at first.
-        Task::batch([self.apply_services(), self.save_autostart()])
+        Task::batch([self.apply_services(), self.save_autostart(), self.load_pictures()])
     }
 
     fn save_autostart(&mut self) -> Task<Message> {
@@ -2797,6 +2947,10 @@ impl App {
             return Task::none();
         }
         openbnet_core::locale::set(self.settings.client.language());
+        // Nothing is loaded before the questions of the first start.
+        if self.setup.is_some() {
+            return Task::none();
+        }
         self.presentations = None;
         self.catalog = Fetch::default();
         self.pages.clear();
@@ -2917,6 +3071,11 @@ impl App {
                 let tag = self.account.as_ref().map(|account| model::display_name(&account.profile));
                 tag.map_or_else(Task::none, |tag| iced::clipboard::write(tag.to_owned()))
             }
+            Message::ToggleSide => {
+                self.menu = None;
+                self.settings.side_collapsed = !self.settings.side_collapsed;
+                self.save()
+            }
             Message::ToggleSocial => {
                 self.menu = None;
                 self.settings.social_collapsed = !self.settings.social_collapsed;
@@ -3001,9 +3160,15 @@ impl App {
                 Task::none()
             }
             Message::Social(link::Update::VoiceLost) => self.voice_lost(),
+            Message::Social(link::Update::SignedIn | link::Update::Unreachable)
+            | Message::LoginWaited => self.login_answered(Ok(())),
             Message::Social(link::Update::SignedOut) => {
                 self.link = None;
                 self.end_voice();
+                // At the start, signing in comes before the client.
+                if self.login_wait {
+                    return self.login_answered(Err(AccountError::SignedOut));
+                }
                 // The panel says how to get one.
                 self.friends_need_sign_in = self.settings.client.online_services;
                 Task::none()
@@ -3203,15 +3368,15 @@ impl App {
             }
             Message::Social(link::Update::Avatars(accounts)) => {
                 self.avatars.set_accounts(accounts);
-                self.avatars.load(&self.paths.cache_dir, &self.transport)
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::AvatarManifest(result) => {
                 self.avatars.manifest_loaded(result);
-                self.avatars.load(&self.paths.cache_dir, &self.transport)
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::AvatarLoaded { id, result } => {
                 self.avatars.picture_loaded(id, result);
-                self.avatars.load(&self.paths.cache_dir, &self.transport)
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::Social(link::Update::StatusTexts(file)) => {
                 self.status_texts.found(file);
@@ -3662,7 +3827,11 @@ impl App {
                 }
                 Task::none()
             }
-            Message::ShowAgain => self.show_again(),
+            Message::ShowAgain(play) => {
+                let show = self.show_again();
+                let play = play.map_or_else(Task::none, |product| self.ask_to_play(product));
+                Task::batch([show, play])
+            }
             Message::ToggleEmoji(room) => {
                 self.chats.emoji = (self.chats.emoji != Some(room)).then_some(room);
                 if self.chats.emoji.is_some() {
@@ -4090,10 +4259,12 @@ impl App {
             } => {
                 let lookup = (product, region);
                 self.lookups.finish(&lookup);
+                let mut ahead = None;
                 match result {
                     Ok(version) => {
                         let live = version.map_or(Live::Unpublished, Live::Ready);
-                        self.live.insert(lookup, live);
+                        self.live.insert(lookup.clone(), live);
+                        ahead = Some(lookup.0);
                     }
                     Err(error) => {
                         eprintln!("openbnet: could not look up {}: {error}", lookup.0);
@@ -4104,7 +4275,11 @@ impl App {
                         }
                     }
                 }
-                self.start_lookups()
+                let ahead = match ahead {
+                    Some(product) if !self.has_update(&product) => self.look_ahead(&product),
+                    _ => Task::none(),
+                };
+                Task::batch([self.start_lookups(), self.auto_update(), ahead])
             }
             Message::Locate => self.locate(self.product()),
             Message::LocateProduct(product) => self.locate(product),
@@ -4147,9 +4322,14 @@ impl App {
                     self.forget_updates(),
                     self.fill_favorites(),
                     self.look_up_new(),
+                    self.play_asked(),
                 ])
             }
             Message::Play(product) => self.play(product),
+            Message::PlayWithoutLogin(product) if self.changing(product).is_some() => {
+                self.make_way(product, false);
+                Task::none()
+            }
             Message::PlayWithoutLogin(product) => self.start(product, None),
             Message::HelperChecked(has_helper) => {
                 self.has_helper = Some(has_helper);
@@ -4165,6 +4345,7 @@ impl App {
             Message::GameSignedIn(result) => self.game_signed_in(result),
             Message::Update(product) => {
                 self.queue_update(product);
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::Install(product) => self.open_install(product),
@@ -4206,6 +4387,7 @@ impl App {
                 let saved =
                     Saved::new(dialog.product, dialog.folder, dialog.locale, Kind::Install);
                 self.downloads.add(Saved { packs: dialog.packs.tags(), ..saved });
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::ChoosePack(index, wanted) => {
@@ -4267,6 +4449,7 @@ impl App {
             }
             Message::ResumeDownload(product) => {
                 self.downloads.resume(product);
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::MoveDownloadUp(product) => {
@@ -4284,6 +4467,7 @@ impl App {
                 for product in self.updates() {
                     self.queue_update(product);
                 }
+                self.load_in_game();
                 self.turn_downloads(true)
             }
             Message::TurnDownloads => self.turn_downloads(false),
@@ -4342,6 +4526,7 @@ impl App {
             Message::ResetSettings => {
                 match self.settings_page {
                     SettingsPage::App => return self.reset_client_options(),
+                    SettingsPage::Downloads => return self.reset_downloading(),
                     // It has no such button.
                     SettingsPage::GameSettings => return Task::none(),
                     SettingsPage::FriendsChat => self.settings.social = Default::default(),
@@ -4353,7 +4538,9 @@ impl App {
                     SettingsPage::VoiceChat => {
                         return self.update(Message::Voice(crate::voice::Event::AskReset));
                     }
-                    SettingsPage::Privacy | SettingsPage::About => return Task::none(),
+                    SettingsPage::Safety | SettingsPage::Privacy | SettingsPage::About => {
+                        return Task::none();
+                    }
                 }
                 self.save()
             }
@@ -6107,6 +6294,8 @@ impl App {
                 self.update(Message::Tour(action))
             }
             Message::Tour(action) => self.tour_action(action),
+            Message::Setup(event) => self.setup_event(event),
+            Message::SafetyLink(link) => open_in_browser(crate::view::safety::address(&link)),
             Message::OpenBlizzCon => self.open_blizzcon(),
             Message::Call(event) => self.call(event),
             Message::Voice(event) => {
@@ -6126,6 +6315,7 @@ impl App {
                 // The dialog on top first.
                 if std::mem::take(&mut self.elsewhere_asked)
                     || self.report.take().is_some()
+                    || self.scan_dialog.take().is_some()
                     || std::mem::take(&mut self.reset_asked)
                     || std::mem::take(&mut self.services_asked)
                     || self.calling.asked.take().is_some()
@@ -6196,6 +6386,12 @@ impl App {
                 self.save()
             }
             Message::ClientOption(option) => self.client_option(option),
+            Message::Downloading(event) => self.downloading(event),
+            Message::OpenDownloadSettings => {
+                self.menu = None;
+                self.settings_page = SettingsPage::Downloads;
+                self.update(Message::OpenSettings)
+            }
             Message::ToggleGameSettings(product) => {
                 if !self.games_open.remove(product) {
                     self.games_open.insert(product);
@@ -6248,6 +6444,10 @@ impl App {
                 self.closing = None;
                 Task::none()
             }
+            Message::AccountLoaded(result) if self.setup.is_some() => {
+                self.loaded_early = Some(result);
+                Task::none()
+            }
             Message::AccountLoaded(result) => {
                 let saved = result.unwrap_or_else(|error| {
                     eprintln!("openbnet: could not read the saved account: {error}");
@@ -6268,6 +6468,15 @@ impl App {
             Message::SessionChecked(result) => {
                 if result.is_ok() {
                     self.last_renewal = Some(unix_now());
+                    // Friends, chat and the games need a login of their own,
+                    // which may have ended although the site's has not. The
+                    // connection that tells is the one the client then uses.
+                    if self.flow.login() == Some(&model::Login::Checking) && self.may_connect() {
+                        self.login_wait = true;
+                        let late = async { tokio::time::sleep(LOGIN_WAIT).await };
+                        let late = Task::perform(late, |()| Message::LoginWaited);
+                        return Task::batch([self.connect(), late]);
+                    }
                 }
                 self.handle(Event::Checked(result))
             }
@@ -6362,6 +6571,9 @@ impl App {
                 } else if self.login_window == Some(id) {
                     self.login_window = None;
                     Window::Login
+                } else if self.setup_window == Some(id) {
+                    // Without answers it does not start.
+                    return iced::exit();
                 } else if self.window(Window::Notes) == Some(id) {
                     self.notes = None;
                     return Task::none();
@@ -6491,10 +6703,7 @@ impl App {
                 if updates::due(self.last_renewal, now, updates::KEEP_ALIVE_EVERY) {
                     tasks.push(self.renew_session(now));
                 }
-                if updates::due(self.last_check, now, updates::CHECK_EVERY) {
-                    tasks.push(self.read_installs());
-                    tasks.push(self.check_updates());
-                }
+                tasks.push(self.downloading(downloading::Event::Check));
                 Task::batch(tasks)
             }
         }
@@ -6504,6 +6713,7 @@ impl App {
         match which {
             Window::Client => self.client_window,
             Window::Login => self.login_window,
+            Window::Setup => self.setup_window,
             Window::Notes => self.notes.as_ref().map(|notes| notes.window),
             Window::Chats => self.chats.window,
             Window::Popout(peer) => self.chats.popout(peer).map(|popout| popout.window),
@@ -6578,6 +6788,9 @@ impl App {
     }
 
     fn handle(&mut self, event: Event) -> Task<Message> {
+        if self.setup.is_some() && event == Event::Quit {
+            return iced::exit();
+        }
         let actions = self.flow.handle(event);
         self.perform(actions)
     }
@@ -6604,7 +6817,8 @@ impl App {
                     let tray = Task::perform(backend::blocking(|| Ok(wait_for_tray())), |there| {
                         Message::TrayChecked(there.unwrap_or(false))
                     });
-                    return Task::batch([page, self.connect(), self.refresh_library(), tray]);
+                    let downloads = self.begin_downloads();
+                    return Task::batch([page, self.connect(), self.refresh_library(), tray, downloads]);
                 }
                 let open = self.open_client_window();
                 // Undocked last time: the friends list in its window again.
@@ -6615,9 +6829,11 @@ impl App {
                 };
                 let social = Task::batch([self.connect(), friends]);
                 let refresh = self.refresh_library();
+                let downloads = self.begin_downloads();
                 let toasts = Task::batch(self.toasts.iter().map(close_later));
                 Task::batch([
                     page,
+                    downloads,
                     toasts,
                     open,
                     refresh,
@@ -6640,7 +6856,7 @@ impl App {
                 self.key_dialog = None;
                 self.modify = None;
                 self.remove = None;
-                self.downloads.pause_all();
+                self.downloads.rest();
                 let saved = self.save_downloads();
                 let windows = self
                     .client_window
@@ -6756,6 +6972,14 @@ impl App {
             self.ask_link(link::Request::Voice(true));
         }
         Task::run(updates, Message::Social)
+    }
+
+    /// Goes on with the start, if it waited for the login server.
+    fn login_answered(&mut self, result: Result<(), AccountError>) -> Task<Message> {
+        if !std::mem::take(&mut self.login_wait) {
+            return Task::none();
+        }
+        self.handle(Event::Checked(result))
     }
 
     /// Forgets that the account signed in somewhere else.
@@ -8221,6 +8445,7 @@ impl App {
                     }
                     let product = found.product.to_owned();
                     self.settings.installs.insert(product.clone(), root.clone());
+                    self.settings.left_out.remove(&product);
                     let state = Installed::Present {
                         root: root.clone(),
                         version: found.version,
@@ -8269,13 +8494,24 @@ impl App {
         self.save()
     }
 
+    /// What downloads by itself once the client is there.
+    fn begin_downloads(&mut self) -> Task<Message> {
+        self.downloads.wake();
+        Task::batch([self.scan(false), self.auto_update(), self.play_asked()])
+    }
+
     /// Looks at the queue, and starts what is next. `changed`: the user
     /// changed something about it.
     fn turn_downloads(&mut self, changed: bool) -> Task<Message> {
         let used = self.folders_in_use();
         let is_free = |folder: &std::path::Path| used.iter().all(|used| used != folder);
-        let ended = self.downloads.turn(self.settings.region, &self.transport, is_free);
-        let mut tasks = Vec::new();
+        self.hold_downloads();
+        let (holds, is_time) = (self.holds_for_game(), self.is_time());
+        let may_run = |entry: &crate::downloads::Entry| {
+            !holds && (is_time || !entry.is_auto()) && is_free(entry.root())
+        };
+        let ended = self.downloads.turn(self.settings.region, &self.transport, may_run);
+        let mut tasks = vec![self.play_after_download()];
         if changed || !ended.is_empty() {
             tasks.push(self.save_downloads());
         }
@@ -8284,6 +8520,7 @@ impl App {
                 Ended::Done(saved) if classic::find(&saved.product).is_some() => {
                     self.installer_ready(saved)
                 }
+                Ended::Done(saved) if saved.ahead.is_some() => self.loaded_ahead(saved),
                 Ended::Done(saved) => {
                     let place = vec![(saved.product.clone(), saved.root.clone())];
                     Task::perform(
@@ -8316,6 +8553,11 @@ impl App {
             Kind::Update if saved.languages.is_some() => t!("Its language was changed.").to_owned(),
             Kind::Update => t!("Updated to version {version}.", version = version),
         };
+        // What was there of the next build went with the old one.
+        self.settings.downloaded_ahead.remove(&saved.product);
+        if saved.kind == Kind::Install {
+            self.make_icons(&saved.product);
+        }
         self.adopt(&saved.product, saved.root, installed, text)
     }
 
@@ -8328,6 +8570,7 @@ impl App {
         text: String,
     ) -> Task<Message> {
         self.settings.installs.insert(product.to_owned(), root);
+        self.settings.left_out.remove(product);
         self.installs.insert(product.to_owned(), installed);
         self.game_languages.remove(product);
         Task::batch([
@@ -8427,6 +8670,7 @@ impl App {
             Ok(installed) => {
                 if let Installed::Present { root, .. } = &installed {
                     let (root, text) = (root.clone(), t!("Installed and ready to play.").to_owned());
+                    self.make_icons(product);
                     return self.adopt(product, root, installed, text);
                 }
                 t!("the files are not as expected").to_owned()
@@ -8501,6 +8745,9 @@ impl App {
         let Some(saved) = self.downloads.cancel(product) else {
             return Task::none();
         };
+        if saved.kind == Kind::Update {
+            self.skip_update(&saved);
+        }
         let told = if saved.kind == Kind::Install {
             // The expansion's is in the game's folder, which has to stay.
             let folder = match classic::find(product) {
@@ -8699,6 +8946,7 @@ impl App {
             return Task::none();
         }
         if !dialog.delete {
+            self.settings.left_out.insert(product.to_owned(), dialog.root);
             return self.take_off(product, &[product], None);
         }
         // Keeps everything else away from the folder.
@@ -8747,6 +8995,9 @@ impl App {
     fn take_off(&mut self, product: &str, gone: &[&str], left: Option<PathBuf>) -> Task<Message> {
         for product in gone {
             self.settings.installs.remove(*product);
+            self.settings.downloaded_ahead.remove(*product);
+            self.settings.skipped_updates.remove(*product);
+            self.remove_icons(product);
             self.settings.installers.remove(*product);
             self.installs.remove(*product);
             self.game_languages.remove(*product);
@@ -8797,10 +9048,10 @@ impl App {
         given.unwrap_or_else(|| dialog.product.to_owned())
     }
 
-    /// `~/Games/Battle.net/<game>`, unless another version has that folder.
+    /// The game's own folder in [`App::games_folder`], unless another version
+    /// has that folder.
     fn default_folder(&self, product: &str) -> PathBuf {
-        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_owned());
-        let games = home.unwrap_or_else(|| self.paths.data_dir.clone()).join("Games/Battle.net");
+        let games = self.games_folder();
         let name = self.folder_name();
         let folder = games.join(&name);
         let installed = self.settings.installs.iter();
@@ -8852,6 +9103,7 @@ impl App {
 
     fn play(&mut self, product: &'static str) -> Task<Message> {
         if self.changing(product).is_some() {
+            self.make_way(product, true);
             return Task::none();
         }
         // The token that signs a game in is the login server's: without
@@ -10413,6 +10665,53 @@ mod tests {
     }
 
     #[test]
+    fn the_client_opens_once_the_login_server_took_the_login() {
+        let start = |services: bool| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = app(dir.path());
+            app.settings.client.online_services = services;
+            app.client_window = None;
+            let profile = Some(someone("Example#1"));
+            send(&mut app, Message::AccountLoaded(Ok(SavedAccount { profile, library: None })));
+            send(&mut app, Message::SessionChecked(Ok(())));
+            (dir, app)
+        };
+        assert!(start(false).1.client_window.is_some(), "nothing to wait for");
+
+        // Refused: the sign-in page, and the client never opened.
+        let (_dir, mut app) = start(true);
+        assert!(app.client_window.is_none() && app.login_window.is_some());
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(app.client_window.is_none() && app.login_window.is_none());
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+        send(&mut app, Message::LoginWaited);
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+        // Signed in to the site only, as the login server was out of reach:
+        // the panel says so, rather than asking again and again.
+        let result = Ok(someone("Example#1"));
+        send(&mut app, Message::SignInFinished { surface: Surface::Window, result });
+        assert!(app.client_window.is_some());
+        send(&mut app, Message::Social(link::Update::SignedOut));
+        assert!(app.client_window.is_some() && app.friends_need_sign_in);
+
+        // Taken, or no answer, which says nothing about the login.
+        for answer in [
+            Message::Social(link::Update::SignedIn),
+            Message::Social(link::Update::Unreachable),
+            Message::LoginWaited,
+        ] {
+            let (_dir, mut app) = start(true);
+            send(&mut app, answer);
+            assert!(app.client_window.is_some() && app.login_window.is_none());
+        }
+        // Switched off in the settings of the login window meanwhile.
+        let (_dir, mut app) = start(true);
+        app.settings.client.online_services = false;
+        let _ = app.apply_services();
+        assert!(app.client_window.is_some());
+    }
+
+    #[test]
     fn games_openbnet_cannot_sign_in_start_as_before() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
@@ -10542,6 +10841,9 @@ mod tests {
         send(app, Message::AccountLoaded(Ok(saved)));
         assert!(app.client_window.is_none() && app.login_window.is_some());
         send(app, Message::SessionChecked(Ok(())));
+        if app.settings.client.online_services {
+            send(app, Message::Social(link::Update::SignedIn));
+        }
         assert!(app.client_window.is_some() && app.login_window.is_none());
         assert!(app.account.as_ref().unwrap().refreshing);
     }
@@ -11639,6 +11941,84 @@ mod notify_tests {
         assert!(app.notification_more.is_none());
         assert!(matches!(app.chats.dialog, Some(chat::Dialog::Notifications { group: 5, .. })));
         assert!(card(&app, 7).is_some(), "it stays until dismissed");
+    }
+
+    #[test]
+    fn nobody_signs_in_before_the_first_questions_are_answered() {
+        use crate::setup::Event as Ask;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.client_window = None;
+        assert!(!app.settings.set_up);
+        let _ = app.ask_setup();
+        let window = app.setup_window.unwrap();
+        let saved = SavedAccount { profile: Some(Profile { account_id: None, battle_tag: Some("Example#1".to_owned()) }), library: None };
+        send(&mut app, Message::AccountLoaded(Ok(saved)));
+        assert_eq!(app.flow.phase, model::Phase::Starting);
+        assert!(app.login_window.is_none() && app.account.is_none());
+
+        for event in [Ask::Next, Ask::Services(true), Ask::ServicesUnderstood(true), Ask::Next] {
+            send(&mut app, Message::Setup(event));
+        }
+        send(&mut app, Message::Setup(Ask::Voice(true)));
+        send(&mut app, Message::Setup(Ask::VoiceUnderstood(true)));
+        send(&mut app, Message::Setup(Ask::Next));
+        send(&mut app, Message::Setup(Ask::Layout(Layout::Official)));
+        assert!(!look::is_own(), "shown at once");
+        // Nothing is kept yet.
+        assert!(!app.store.uses_services() && !app.settings.client.online_services);
+        assert!(!app.settings.set_up && app.calling.loading.is_none());
+
+        send(&mut app, Message::Setup(Ask::Next));
+        assert!(app.setup.is_none() && app.setup_window.is_none());
+        assert!(app.store.uses_services() && app.calling.loading.is_some());
+        assert!(app.login_window.is_some() && app.account.is_some(), "it goes on by itself");
+        let kept = Settings::load(&app.paths.settings);
+        assert!(kept.set_up && kept.client.online_services);
+        assert_eq!(kept.client.layout, Layout::Official);
+        assert!(!kept.voice.enabled, "not before its library is here");
+        send(&mut app, Message::Call(calling::Event::Installed(Ok(()))));
+        assert!(Settings::load(&app.paths.settings).voice.enabled);
+        // That window's end is no news any more.
+        send(&mut app, Message::WindowClosed(window));
+        assert_ne!(app.flow.phase, model::Phase::Exiting);
+    }
+
+    #[test]
+    fn what_was_on_is_switched_off_by_the_first_questions() {
+        use crate::setup::Event as Ask;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.settings.client.online_services = true;
+        app.settings.voice.enabled = true;
+        app.store.use_services(true);
+        let _ = app.ask_setup();
+        for event in [Ask::Services(false), Ask::ServicesUnderstood(true), Ask::Next, Ask::Next] {
+            send(&mut app, Message::Setup(event));
+        }
+        send(&mut app, Message::Setup(Ask::Next));
+        assert!(app.setup.is_none() && !app.store.uses_services());
+        let kept = Settings::load(&app.paths.settings);
+        assert!(kept.set_up && !kept.client.online_services && !kept.voice.enabled);
+    }
+
+    #[test]
+    fn the_layout_changes_at_once_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        assert!(look::is_own());
+        send(&mut app, Message::ClientOption(ClientOption::Layout(Layout::Official)));
+        assert!(!look::is_own());
+        assert_eq!(app.settings.client.layout, Layout::Official);
+        // With the next start too.
+        look::set(Layout::OpenBattlenet);
+        let saved = Settings::load(&app.paths.settings);
+        assert_eq!(saved.client.layout, Layout::Official);
+        let _ = App::new(saved, app.paths.clone());
+        assert!(!look::is_own());
+        send(&mut app, Message::OpenAppSettings);
+        send(&mut app, Message::ResetSettings);
+        assert!(look::is_own());
     }
 
     #[test]

@@ -4,11 +4,15 @@
 use iced::widget::svg;
 use iced::{Color, Element};
 
+use crate::look;
 use crate::app::Message;
 use crate::{hover, theme};
 
 #[derive(Debug, Clone, Copy)]
 pub enum Icon {
+    House,
+    /// A bag: the shop.
+    Bag,
     ChevronDown,
     ChevronUp,
     ChevronLeft,
@@ -119,6 +123,8 @@ pub enum Icon {
     Speaker,
     SpeakerOff,
     SpeakerLoud,
+    /// A shield with a tick: the account safety guide.
+    Shield,
     /// A padlock: the privacy policy.
     Lock,
 }
@@ -126,10 +132,13 @@ pub enum Icon {
 /// On a 16 by 16 grid. The colour is replaced when drawing.
 fn shape(icon: Icon) -> &'static str {
     match icon {
+        Icon::Shield => r#"<path d="M8 1.8l5 1.9v4c0 3.200-2.100 5.400-5 6.500-2.900-1.100-5-3.300-5-6.500v-4z"/><path d="M5.800 8l1.600 1.600 3-3.200"/>"#,
         Icon::Lock => r#"<rect x="3" y="7" width="10" height="7" rx="1.2"/><path d="M5.2 7V4.8a2.8 2.8 0 0 1 5.6 0V7"/>"#,
         Icon::ChevronDown => r#"<path d="M4 6l4 4 4-4"/>"#,
         Icon::ChevronUp => r#"<path d="M4 10l4-4 4 4"/>"#,
         Icon::ChevronLeft => r#"<path d="M10 4l-4 4 4 4"/>"#,
+        Icon::House => r#"<path stroke-width="1.5" d="M2.2 7.6L8 2.5l5.8 5.1M3.8 6.6v6.9h8.4V6.6M6.6 13.5V9.6h2.8v3.9"/>"#,
+        Icon::Bag => r#"<path stroke-width="1.5" d="M3.2 5.5h9.6l.7 8H2.5zM5.6 7.4V4.6a2.4 2.4 0 0 1 4.8 0v2.8"/>"#,
         Icon::ChevronRight => r#"<path d="M6 4l4 4-4 4"/>"#,
         Icon::Pause => r#"<path stroke-width="2.4" d="M5.5 3.5v9M10.5 3.5v9"/>"#,
         Icon::Play => r#"<path fill="white" d="M5 3.5v9l7-4.5z"/>"#,
@@ -501,7 +510,13 @@ fn whole(shapes: &str) -> String {
 }
 
 /// `icon` in `color`, and in `lit` while the pointer is on it.
-pub fn lit_icon<'a>(icon: Icon, size: u32, color: Color, lit: Color) -> Element<'a, Message> {
+pub fn lit_icon<'a>(
+    icon: Icon,
+    size: u32,
+    color: impl Into<Color>,
+    lit: impl Into<Color>,
+) -> Element<'a, Message> {
+    let (color, lit) = (color.into(), lit.into());
     let drawing = format!(
         concat!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" "#,
@@ -519,7 +534,8 @@ pub fn lit_icon<'a>(icon: Icon, size: u32, color: Color, lit: Color) -> Element<
         .into()
 }
 
-pub fn icon<'a>(icon: Icon, size: u32, color: Color) -> Element<'a, Message> {
+pub fn icon<'a>(icon: Icon, size: u32, color: impl Into<Color>) -> Element<'a, Message> {
+    let color = color.into();
     let drawing = format!(
         concat!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" "#,
@@ -588,7 +604,7 @@ pub fn chat_no_portrait<'a>(size: f32) -> Element<'a, Message> {
 
 /// The same, see-through by `opacity`.
 pub fn faint_chat_no_portrait<'a>(size: f32, opacity: f32) -> Element<'a, Message> {
-    svg(svg::Handle::from_memory(CHAT_NO_PORTRAIT.as_bytes()))
+    svg(svg::Handle::from_memory(look::drawing(CHAT_NO_PORTRAIT).into_bytes()))
         .width(size)
         .height(size)
         .opacity(opacity)
@@ -617,7 +633,7 @@ const CHAT_NO_PORTRAIT: &str = concat!(
 
 /// A small ring that turns by itself.
 pub fn turning<'a>(size: u32) -> Element<'a, Message> {
-    crate::moving::turning(size as f32, theme::TEXT_SOFT).into()
+    crate::moving::turning(size as f32, theme::TEXT_SOFT.get()).into()
 }
 
 /// How far the stripes are from each other.
@@ -643,8 +659,8 @@ pub fn stripes<'a>(width: f32, height: f32) -> Element<'a, Message> {
         ),
         w = width,
         h = height,
-        dark = color(theme::STRIPE_DARK),
-        light = color(theme::STRIPE_LIGHT),
+        dark = color(theme::STRIPE_DARK.get()),
+        light = color(theme::STRIPE_LIGHT.get()),
         path = path,
     );
     svg(svg::Handle::from_memory(drawing.into_bytes())).width(width).height(height).into()
@@ -661,8 +677,8 @@ pub fn card_arrow<'a>() -> Element<'a, Message> {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8">"#,
             r#"<path fill="{}" stroke="{}" d="M0 7.5L8 .5l8 7"/></svg>"#,
         ),
-        hex(theme::PAGE),
-        hex(theme::MENU_LINE),
+        hex(theme::PAGE.get()),
+        hex(theme::MENU_LINE.get()),
     );
     svg(svg::Handle::from_memory(drawing.into_bytes()))
         .width(hover::ARROW.width)

@@ -200,6 +200,7 @@ fn order(root: &Path) -> Order {
         locale: "enUS".into(),
         languages: None,
         packs: None,
+        ahead: false,
     }
 }
 
@@ -278,6 +279,50 @@ fn a_paused_update_leaves_the_old_version_and_continues() {
     assert_eq!(read(root, "Demo.exe"), noise(710, 7));
     let look = counters.look();
     assert_eq!((look.download_total, look.downloaded), (total, total));
+}
+
+#[test]
+fn a_build_ahead_of_its_release_changes_nothing_yet() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut server = Server::default();
+    server.publish(&first());
+    let ahead = Order { ahead: true, ..order(root) };
+    assert!(run(&ahead, &server, &Counters::new()).is_err(), "nothing is offered");
+    run(&order(root), &server, &Counters::new()).unwrap();
+
+    let base = "https://us.version.battle.net/v2/products/demo";
+    let now = server.files[&format!("{base}/versions")].clone();
+    let heading = now.split_inclusive(|byte| *byte == b'\n').next().unwrap().to_vec();
+    server.files.insert(format!("{base}/bgdl"), heading);
+    let counters = Counters::new();
+    run(&ahead, &server, &counters).unwrap();
+    assert_eq!(counters.look().download_total, 0, "an empty table");
+    server.files.insert(format!("{base}/bgdl"), now.clone());
+    run(&ahead, &server, &counters).unwrap();
+    assert_eq!(counters.look().download_total, 0, "what is installed");
+
+    server.publish(&second());
+    let next = server.files.insert(format!("{base}/versions"), now).unwrap();
+    server.files.insert(format!("{base}/bgdl"), next.clone());
+    run(&ahead, &server, &counters).unwrap();
+    let look = counters.look();
+    assert!(look.download_total > 0);
+    assert_eq!(look.downloaded, look.download_total);
+    assert_eq!(installed(root).as_deref(), Some("1.0"));
+    assert_eq!(read(root, "Demo.exe"), noise(700, 1));
+    let store = Store::open(&root.join("Data/data")).unwrap();
+    assert!(store.contains(&key_of(&noise(850, 8))) && store.contains(&key_of(&noise(800, 5))));
+    drop(store);
+
+    // Released: there is hardly anything left to load.
+    server.files.insert(format!("{base}/versions"), next);
+    let counters = Counters::new();
+    server.stops = Some(Arc::new(Counters::new()));
+    run(&order(root), &server, &counters).unwrap();
+    assert!(!server.stops.unwrap().is_stopped(), "no contents were asked for again");
+    assert_eq!(installed(root).as_deref(), Some("2.0"));
+    assert_eq!(read(root, "Demo.exe"), noise(710, 7));
 }
 
 #[test]

@@ -5,6 +5,7 @@
 use openbnet_core::install::Languages;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use openbnet_core::install::Unfinished;
@@ -14,6 +15,7 @@ use openbnet_install::{Job, Order, Progress, State};
 use serde::{Deserialize, Serialize};
 
 use crate::app::unix_now;
+use crate::limits::{Limit, Paced};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -56,6 +58,12 @@ pub struct Saved {
     /// When openbnet last worked on it, in seconds since 1970.
     #[serde(default)]
     pub worked: u64,
+    /// The build that is downloaded ahead of its release, if it is that.
+    #[serde(default)]
+    pub ahead: Option<String>,
+    /// openbnet began it by itself, and goes on with it the next time.
+    #[serde(default)]
+    pub auto: bool,
 }
 
 impl Saved {
@@ -72,6 +80,8 @@ impl Saved {
             written: 0,
             write_total: 0,
             worked: 0,
+            ahead: None,
+            auto: false,
         }
     }
 }
@@ -111,6 +121,37 @@ impl Work for Job {
     }
 }
 
+/// A job under one of the user's limits.
+struct Limited {
+    job: Job,
+    pace: Arc<Paced>,
+}
+
+impl Work for Limited {
+    fn progress(&self) -> Progress {
+        let mut progress = self.job.progress();
+        let speed = self.pace.speed().filter(|_| progress.state == State::Downloading);
+        if let Some(speed) = speed {
+            progress.download_rate = speed;
+            let left = progress.download_total.saturating_sub(progress.downloaded);
+            progress.seconds_left = if left == 0 { Some(0) } else { left.checked_div(speed) };
+        }
+        progress
+    }
+
+    fn pause(&self) {
+        // In this order: what is cut short then counts as stopped.
+        self.job.pause();
+        self.pace.stop();
+    }
+}
+
+impl Drop for Limited {
+    fn drop(&mut self) {
+        self.pause();
+    }
+}
+
 pub struct Entry {
     saved: Saved,
     /// The user wants it to go on.
@@ -119,6 +160,8 @@ pub struct Entry {
     /// The official client began it. openbnet has not touched it yet.
     foreign: bool,
     job: Option<Box<dyn Work>>,
+    /// What the job does is not what is wanted any more: another follows.
+    again: bool,
     /// The latest look at the job. Its sizes stay when a new job does not
     /// know them yet.
     pub progress: Progress,
@@ -136,7 +179,7 @@ impl Entry {
             write_rate: 0,
             seconds_left: None,
         };
-        Entry { saved, wanted, error: None, foreign: false, job: None, progress }
+        Entry { saved, wanted, error: None, foreign: false, job: None, again: false, progress }
     }
 
     pub fn product(&self) -> &str {
@@ -154,6 +197,22 @@ impl Entry {
     /// The languages this changes the game to, if it does.
     pub fn languages(&self) -> Option<&Languages> {
         self.saved.languages.as_ref()
+    }
+
+    /// Whether it is for a build that is not released yet. The game can be
+    /// played and is the latest.
+    pub fn is_ahead(&self) -> bool {
+        self.saved.ahead.is_some()
+    }
+
+    /// Whether openbnet began it by itself.
+    pub fn is_auto(&self) -> bool {
+        self.saved.auto
+    }
+
+    /// What it is doing, for the view.
+    pub fn doing(&self) -> &'static str {
+        if self.is_ahead() { t!("Downloading pre-release content") } else { self.kind().doing() }
     }
 
     /// Whether the official client began it, and openbnet did nothing yet.
@@ -202,10 +261,20 @@ impl Entry {
         self.wanted = true;
         self.error = None;
         self.foreign = false;
+        // The user's from now on: it keeps to no hours.
+        self.saved.auto = false;
+    }
+
+    /// Stops its job for now. It goes on by itself.
+    fn hold(&self) {
+        if let Some(job) = &self.job {
+            job.pause();
+        }
     }
 
     fn pause(&mut self) {
         self.wanted = false;
+        self.saved.auto = false;
         if let Some(job) = &self.job {
             job.pause();
         }
@@ -223,6 +292,9 @@ pub enum Outcome {
 #[derive(Default)]
 pub struct Downloads {
     entries: Vec<Entry>,
+    /// For installs and updates, and for what comes ahead of its release.
+    limit: Arc<Limit>,
+    ahead_limit: Arc<Limit>,
     #[cfg(test)]
     pub fakes: Vec<(Order, tests::Fake)>,
 }
@@ -234,6 +306,12 @@ impl Downloads {
             entries: saved.iter().map(|saved| Entry::new(saved.clone(), false)).collect(),
             ..Downloads::default()
         }
+    }
+
+    /// How fast games may be downloaded, in bytes a second.
+    pub fn limit(&self, updates: Option<u64>, ahead: Option<u64>) {
+        self.limit.set(updates);
+        self.ahead_limit.set(ahead);
     }
 
     pub fn saved(&self) -> Vec<Saved> {
@@ -276,10 +354,53 @@ impl Downloads {
         self.entries.iter().find(busy).map(|entry| entry.saved.product.as_str())
     }
 
+    /// Whether what is being done in `root` can make way for a game: the
+    /// game's own files are not touched by it.
+    pub fn may_make_way(&self, root: &Path) -> bool {
+        let busy = |entry: &&Entry| entry.job.is_some() && entry.saved.root == root;
+        self.entries.iter().filter(busy).all(Entry::is_ahead)
+    }
+
+    /// Stops what is at work in `root`, or everywhere, for as long as that
+    /// is in use.
+    pub fn hold(&self, root: Option<&Path>) {
+        let there = |entry: &&Entry| root.is_none_or(|root| entry.saved.root == root);
+        self.entries.iter().filter(there).for_each(Entry::hold);
+    }
+
+    /// Stops those that openbnet began by itself, outside their hours.
+    pub fn hold_auto(&self) {
+        self.entries.iter().filter(|entry| entry.saved.auto).for_each(Entry::hold);
+    }
+
+    /// Stops all before openbnet ends or the user signs out. Those that
+    /// openbnet began by itself go on after [`Downloads::wake`].
+    pub fn rest(&mut self) {
+        for entry in &mut self.entries {
+            let auto = entry.saved.auto && entry.wanted;
+            entry.pause();
+            entry.saved.auto = auto;
+        }
+    }
+
+    pub fn wake(&mut self) {
+        for entry in self.entries.iter_mut().filter(|entry| entry.saved.auto) {
+            entry.wanted = true;
+        }
+    }
+
     /// Puts one at the end of the queue. One that is there goes on.
     pub fn add(&mut self, saved: Saved) {
         if let Some(entry) = self.get_mut(&saved.product) {
+            let auto = saved.auto;
             entry.go_on();
+            entry.saved.auto = auto;
+            // Released meanwhile: the update finds what came ahead of it.
+            if entry.is_ahead() && saved.ahead.is_none() {
+                entry.again = entry.job.is_some();
+                entry.hold();
+                entry.saved = saved;
+            }
             return;
         }
         self.entries.push(Entry::new(saved, true));
@@ -390,19 +511,20 @@ impl Downloads {
             entry.saved.kind == Kind::Install
                 || entry.saved.languages.is_some()
                 || entry.saved.packs.is_some()
+                || entry.is_ahead()
                 || entry.job.is_some()
                 || !needless(&entry.saved.product)
         });
         self.entries.len() != before
     }
 
-    /// Looks at the jobs, and starts the next when none is left. `is_free`
-    /// says whether nothing uses a folder.
+    /// Looks at the jobs, and starts the next when none is left. `may_run`
+    /// says whether nothing uses its folder, and whether it is time for it.
     pub fn turn(
         &mut self,
         region: Region,
         transport: &HttpTransport,
-        is_free: impl Fn(&Path) -> bool,
+        may_run: impl Fn(&Entry) -> bool,
     ) -> Vec<Outcome> {
         let mut outcomes = Vec::new();
         self.entries.retain_mut(|entry| {
@@ -411,6 +533,9 @@ impl Downloads {
                 return true;
             }
             entry.job = None;
+            if std::mem::take(&mut entry.again) {
+                return true;
+            }
             match &entry.progress.state {
                 State::Done => {
                     outcomes.push(Outcome::Done(entry.saved.clone()));
@@ -428,9 +553,11 @@ impl Downloads {
             }
         });
         if self.entries.iter().all(|entry| entry.job.is_none()) {
-            let next = |entry: &Entry| entry.wanted && is_free(&entry.saved.root);
+            let next = |entry: &Entry| entry.wanted && may_run(entry);
             if let Some(index) = self.entries.iter().position(next) {
                 let saved = &self.entries[index].saved;
+                let limit = if saved.ahead.is_some() { &self.ahead_limit } else { &self.limit };
+                let limit = limit.clone();
                 let order = Order {
                     product: saved.product.clone(),
                     region,
@@ -438,8 +565,9 @@ impl Downloads {
                     locale: saved.locale.clone(),
                     languages: saved.languages.clone(),
                     packs: saved.packs.clone(),
+                    ahead: saved.ahead.is_some(),
                 };
-                let job = self.begin(order, transport);
+                let job = self.begin(order, transport, limit);
                 self.entries[index].job = Some(job);
                 self.entries[index].look();
             }
@@ -448,12 +576,14 @@ impl Downloads {
     }
 
     #[cfg(not(test))]
-    fn begin(&mut self, order: Order, transport: &HttpTransport) -> Box<dyn Work> {
-        Box::new(Job::start(order, std::sync::Arc::new(transport.clone())))
+    fn begin(&mut self, order: Order, transport: &HttpTransport, limit: Arc<Limit>) -> Box<dyn Work> {
+        let pace = Arc::new(Paced::new(limit));
+        let job = Job::start(order, Arc::new(transport.paced(pace.clone())));
+        Box::new(Limited { job, pace })
     }
 
     #[cfg(test)]
-    fn begin(&mut self, order: Order, _: &HttpTransport) -> Box<dyn Work> {
+    fn begin(&mut self, order: Order, _: &HttpTransport, _: Arc<Limit>) -> Box<dyn Work> {
         let fake = tests::Fake::default();
         self.fakes.push((order, fake.clone()));
         Box::new(fake)
@@ -490,7 +620,7 @@ pub fn time_left(seconds: u64) -> String {
 
 #[cfg(test)]
 pub mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use super::*;
 
@@ -554,6 +684,58 @@ pub mod tests {
 
     fn stages(queue: &Downloads) -> Vec<(&str, Stage)> {
         queue.entries.iter().map(|entry| (entry.product(), entry.stage())).collect()
+    }
+
+    #[test]
+    fn what_comes_ahead_gives_way_to_the_update() {
+        let mut queue = Downloads::default();
+        let root = PathBuf::from("/games/a");
+        let ahead = Saved { ahead: Some("ab".to_owned()), auto: true, ..saved("a", Kind::Update) };
+        queue.add(ahead);
+        turn(&mut queue);
+        let job = queue.fakes[0].1.clone();
+        assert!(queue.fakes[0].0.ahead && queue.may_make_way(&root));
+        assert!(!queue.forget(|_| true), "the game is the latest all the while");
+        queue.add(saved("a", Kind::Update));
+        assert!(job.is_told_to_stop());
+        // It may come to its end all the same, which is not the update's.
+        job.state(State::Done);
+        assert_eq!(turn(&mut queue), []);
+        assert_eq!(queue.fakes.len(), 2);
+        assert!(!queue.fakes[1].0.ahead && !queue.may_make_way(&root));
+        queue.fakes[1].1.state(State::Done);
+        assert_eq!(turn(&mut queue), [Outcome::Done(Saved { worked: 60, ..saved("a", Kind::Update) })]);
+    }
+
+    #[test]
+    fn what_openbnet_began_goes_on_the_next_time() {
+        let mut queue = Downloads::default();
+        for product in ["a", "b", "c"] {
+            queue.add(Saved { auto: product != "c", ..saved(product, Kind::Update) });
+        }
+        turn(&mut queue);
+        queue.pause("b");
+        queue.rest();
+        assert!(queue.fakes[0].1.is_told_to_stop() && !queue.is_loading());
+        let mut queue = Downloads::restore(&queue.saved());
+        assert!(!queue.is_busy());
+        queue.wake();
+        let active = |queue: &Downloads| -> Vec<bool> {
+            queue.entries.iter().map(|entry| entry.stage().is_active()).collect()
+        };
+        assert_eq!(active(&queue), [true, false, false]);
+        // Held, it waits without being the user's to start.
+        turn(&mut queue);
+        queue.hold_auto();
+        let job = queue.fakes[0].1.clone();
+        assert!(job.is_told_to_stop());
+        job.state(State::Paused);
+        let none = queue.turn(Region::Us, &HttpTransport::new(), |entry| !entry.is_auto());
+        assert!(none.is_empty() && queue.fakes.len() == 1);
+        assert_eq!(queue.entries[0].stage(), Stage::Queued);
+        // Until they say so.
+        queue.resume("a");
+        assert!(!queue.entries[0].is_auto());
     }
 
     #[test]
@@ -673,7 +855,7 @@ pub mod tests {
         queue.add(saved("a", Kind::Update));
         queue.add(saved("b", Kind::Update));
         let a = PathBuf::from("/games/a");
-        queue.turn(Region::Us, &HttpTransport::new(), |root| root != a);
+        queue.turn(Region::Us, &HttpTransport::new(), |entry| entry.root() != a);
         assert_eq!(stages(&queue), [("a", Stage::Queued), ("b", Stage::Preparing)]);
         assert_eq!(queue.at_work_in(Path::new("/games/b")), Some("b"));
         assert_eq!(queue.at_work_in(&a), None);

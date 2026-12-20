@@ -17,6 +17,7 @@ use crate::app::{AddFriend, AddFriendResult, App, Message};
 use crate::link::Suggested;
 use crate::frame;
 use crate::model::Window;
+use crate::look::Shade;
 use crate::theme;
 
 pub const SIZE: Size = Size::new(320.0, 430.0);
@@ -27,22 +28,22 @@ pub const FILTER: &str = "add-friend-filter";
 
 /// Colours of the official window.
 /// Official: a dark styled dialog's background, `--blz-grey-600`.
-const BODY: Color = theme::PAGE;
+const BODY: Shade = theme::PAGE;
 /// Official: the edges of the tabs of the Add Friend dialog, white at 12%
 /// over the window.
-const RULE: Color = Color::from_rgb8(0x31, 0x33, 0x39);
+const RULE: Shade = Shade::rgb(0x31, 0x33, 0x39);
 /// Official: the chosen tab's underline, `--blz-blue-500`.
-const UNDERLINE: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
+const UNDERLINE: Shade = Shade::rgb(0x14, 0x8e, 0xff);
 /// Official: the result of a friend request, rgba(84, 168, 0, 12%) over the
 /// window, with `--blz-green-500` writing.
-const SENT_BACK: Color = Color::from_rgb8(0x1d, 0x28, 0x1a);
-const SENT_TEXT: Color = Color::from_rgb8(0x6c, 0xdb, 0x00);
-const SENT_NAME: Color = Color::from_rgb8(0xc4, 0xcf, 0xd6);
+const SENT_BACK: Shade = Shade::rgb(0x1d, 0x28, 0x1a);
+const SENT_TEXT: Shade = Shade::rgb(0x6c, 0xdb, 0x00);
+const SENT_NAME: Shade = Shade::rgb(0xc4, 0xcf, 0xd6);
 /// Official: the same as an error, rgba(255, 180, 0, 12%) over the window,
 /// with `--blz-yellow-500` writing.
-const REFUSED_BACK: Color = Color::from_rgb8(0x31, 0x2a, 0x1a);
-const REFUSED_TEXT: Color = Color::from_rgb8(0xff, 0xb4, 0x00);
-const PANEL: Color = Color::from_rgb8(0x26, 0x29, 0x34);
+const REFUSED_BACK: Shade = Shade::rgb(0x31, 0x2a, 0x1a);
+const REFUSED_TEXT: Shade = Shade::rgb(0xff, 0xb4, 0x00);
+const PANEL: Shade = Shade::rgb(0x26, 0x29, 0x34);
 
 pub fn window<'a>(app: &'a App, add: &'a AddFriend) -> Element<'a, Message> {
     let which = Window::AddFriend;
@@ -312,9 +313,9 @@ fn confirmation<'a>(app: &'a App, add: &'a AddFriend) -> Element<'a, Message> {
     .spacing(10);
     let panel = container(panel).width(270).padding([12, 14]).style(|_| container::Style {
         background: Some(PANEL.into()),
-        border: iced::Border { color: RULE, width: 1.0, radius: 3.0.into() },
+        border: iced::Border { color: RULE.get(), width: 1.0, radius: 3.0.into() },
         shadow: iced::Shadow {
-            color: Color::from_rgba8(0, 0, 0, 0.5),
+            color: Shade::rgba(0, 0, 0, 0.5).get(),
             offset: iced::Vector::new(0.0, 4.0),
             blur_radius: 12.0,
         },
@@ -340,10 +341,10 @@ fn result<'a>(add: &'a AddFriend) -> Element<'a, Message> {
             let line = row![icon(Icon::Check, 12, SENT_TEXT), words]
             .spacing(8)
             .align_y(Alignment::Center);
-            (SENT_BACK, line.into())
+            (SENT_BACK.get(), line.into())
         }
         AddFriendResult::Refused(why) => (
-            REFUSED_BACK,
+            REFUSED_BACK.get(),
             row![
                 icon(Icon::Warning, 12, REFUSED_TEXT),
                 text(why.as_str()).size(11).color(REFUSED_TEXT),

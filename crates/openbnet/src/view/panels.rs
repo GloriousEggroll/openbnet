@@ -2,6 +2,7 @@
 //! The panels under the icons at the right end of the top bar: the download
 //! manager, what's new, and notifications.
 
+use crate::look::Shade;
 use iced::widget::{
     Space, button, center, column, container, hover, row, scrollable, space, stack, text,
     tooltip,
@@ -113,7 +114,7 @@ fn opener<'a>(
         }
     };
     // Each plays once when the pointer comes over it, like the official client's.
-    let hovered = |drawing| played(drawing, 15.0, theme::TEXT, Duration::from_millis(900)).into();
+    let hovered = |drawing| played(drawing, 15.0, theme::TEXT.get(), Duration::from_millis(900)).into();
     let symbol = match menu {
         Menu::Downloads if app.downloads.is_loading() => arrow(15, true),
         Menu::Downloads => hovered(icons::download),
@@ -188,7 +189,7 @@ fn downloads(app: &App) -> Element<'_, Message> {
         .height(20)
         .padding(0)
         .style(theme::window_button)
-        .on_press(Message::OpenSettings);
+        .on_press(Message::OpenDownloadSettings);
     let settings = tip(settings, Some(t!("Settings").to_owned()), tooltip::Position::Bottom);
     let cards = app.downloads.entries().iter().filter_map(|entry| {
         let (_, variant) = app.shelf.title_for_product(entry.product())?;
@@ -303,7 +304,7 @@ fn news_card<'a>(app: &'a App, entry: &'a HomeCard) -> Element<'a, Message> {
     let action = card.action.as_ref().filter(|action| app.shelf.is_usable(&action.target));
     let action = action.map(|action| {
         let leaves = news::leaves(&action.target)
-            .then(|| icon(Icon::External, 11, theme::TEXT));
+            .then(|| icon(Icon::External, 11, theme::ON_ACCENT));
         let label = text(&action.label).size(12).font(bold()).wrapping(text::Wrapping::None);
         button(row![label, leaves].spacing(7).align_y(Alignment::Center))
             .padding([5, 16])
@@ -417,9 +418,9 @@ fn notice<'a>(app: &'a App, shown: &'a Notification, now: u64) -> Element<'a, Me
     } else if let Id::Channel { group, .. } = id
         && let Some(found) = app.chats.group(group)
     {
-        super::multichat::stacked(app, found, 28.0, 20.0, theme::NOTICE)
+        super::multichat::stacked(app, found, 28.0, 20.0, theme::NOTICE.get())
     } else if matches!(id, Id::GroupInvite(_)) {
-        container(center(icon(Icon::People, 16, theme::TEXT)))
+        container(center(icon(Icon::People, 16, theme::ON_ACCENT)))
             .width(26)
             .height(26)
             .style(|_| container::Style {
@@ -485,7 +486,7 @@ fn channel_words<'a>(
 }
 
 /// `.notification-card .content-section .highlight{font-weight:700;color:#add8ff}`.
-const HIGHLIGHT: iced::Color = iced::Color::from_rgb8(0xad, 0xd8, 0xff);
+const HIGHLIGHT: Shade = Shade::rgb(0xad, 0xd8, 0xff);
 
 /// Who a notification is from: a BattleTag without its number, as the
 /// official client shows it, or a real name.

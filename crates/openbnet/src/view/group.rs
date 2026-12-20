@@ -16,23 +16,24 @@ use super::bold;
 use crate::app::{App, Message};
 use crate::chat::{Dialog, Group, InviteLink, LinkPick};
 use crate::popup::{Width, popup};
+use crate::look::{self, Shade};
 use crate::theme;
 
 /// The one field a dialog puts the cursor in when it opens.
 pub const DIALOG_FIELD: &str = "chat-dialog-field";
 
 /// Behind the dialogs, and their boxes.
-pub(super) const DIALOG: Color = Color::from_rgb8(0x24, 0x26, 0x30);
-pub(super) const BOX: Color = Color::from_rgb8(0x31, 0x33, 0x3d);
-pub(super) const BOX_HOVER: Color = Color::from_rgb8(0x3a, 0x3c, 0x47);
-pub(super) const TAB_LINE: Color = Color::from_rgb8(0x3b, 0x3e, 0x48);
-const CHOSEN: Color = Color::from_rgb8(0x3a, 0x3d, 0x48);
+pub(super) const DIALOG: Shade = Shade::rgb(0x24, 0x26, 0x30);
+pub(super) const BOX: Shade = Shade::rgb(0x31, 0x33, 0x3d);
+pub(super) const BOX_HOVER: Shade = Shade::rgb(0x3a, 0x3c, 0x47);
+pub(super) const TAB_LINE: Shade = Shade::rgb(0x3b, 0x3e, 0x48);
+const CHOSEN: Shade = Shade::rgb(0x3a, 0x3d, 0x48);
 /// Official: `.checkmark`, `--blz-green-500`.
-pub(super) const CHECK: Color = Color::from_rgb8(0x6c, 0xdb, 0x00);
+pub(super) const CHECK: Shade = Shade::rgb(0x6c, 0xdb, 0x00);
 /// Official: `.invite-list .friend-name`, `--blz-white-opacity-72`; when
 /// it cannot be chosen `--blz-white-opacity-48`.
-const NAME_SHOWN: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
-const NAME_DISABLED: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.48);
+const NAME_SHOWN: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
+const NAME_DISABLED: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.48);
 
 /// People and two speech bubbles, one smiling.
 const GROUPS_ART: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140">
@@ -64,7 +65,7 @@ const CHATS_ART: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
 </svg>"##;
 
 fn art<'a>(svg_text: &'static str, size: f32) -> Element<'a, Message> {
-    svg(svg::Handle::from_memory(svg_text.as_bytes())).width(size).height(size).into()
+    svg(svg::Handle::from_memory(look::drawing(svg_text).into_bytes())).width(size).height(size).into()
 }
 
 /// What the window shows when no chat or group is open: what each is, and a
@@ -195,9 +196,9 @@ fn close_cross<'a>() -> Element<'a, Message> {
 fn panel(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(DIALOG.into()),
-        border: iced::Border { color: theme::LINE, width: 1.0, radius: 4.0.into() },
+        border: iced::Border { color: theme::LINE.get(), width: 1.0, radius: 4.0.into() },
         shadow: iced::Shadow {
-            color: Color::from_rgba8(0, 0, 0, 0.5),
+            color: Shade::rgba(0, 0, 0, 0.5).get(),
             offset: iced::Vector::new(0.0, 6.0),
             blur_radius: 16.0,
         },
@@ -216,14 +217,14 @@ fn over_window<'a>(dialog: Element<'a, Message>) -> Element<'a, Message> {
 /// an outer one of black, 13px text at #ffffffb8, `padding: 4px 20px`.
 pub(super) fn refusal(words: &str) -> Element<'_, Message> {
     let inner = container(
-        text(words).size(12).color(Color::from_rgba8(0xff, 0xff, 0xff, 0xb8 as f32 / 255.0)),
+        text(words).size(12).color(Shade::rgba(0xff, 0xff, 0xff, 0xb8 as f32 / 255.0)),
     )
     .width(Fill)
     .padding([4, 20])
     .style(|_| container::Style {
-        background: Some(Color::from_rgb8(0x42, 0x00, 0x00).into()),
+        background: Some(Shade::rgb(0x42, 0x00, 0x00).into()),
         border: iced::Border {
-            color: Color::from_rgb8(0x55, 0x1e, 0x21),
+            color: Shade::rgb(0x55, 0x1e, 0x21).get(),
             width: 1.0,
             radius: 0.0.into(),
         },
@@ -234,7 +235,7 @@ pub(super) fn refusal(words: &str) -> Element<'_, Message> {
         .style(|_| container::Style {
             background: Some(Color::BLACK.into()),
             shadow: iced::Shadow {
-                color: Color::from_rgba8(0, 0, 0, 0.75),
+                color: Shade::rgba(0, 0, 0, 0.75).get(),
                 offset: iced::Vector::new(0.0, 5.0),
                 blur_radius: 10.0,
             },
@@ -314,11 +315,11 @@ pub(super) fn box_field(_: &iced::Theme, status: text_input::Status) -> text_inp
     };
     text_input::Style {
         background: back.into(),
-        border: iced::Border { color: edge, width: 1.0, radius: 2.0.into() },
-        icon: theme::TEXT_SOFT,
-        placeholder: theme::TEXT_SOFT,
-        value: theme::TEXT,
-        selection: theme::ACCENT,
+        border: iced::Border { color: edge.get(), width: 1.0, radius: 2.0.into() },
+        icon: theme::TEXT_SOFT.get(),
+        placeholder: theme::TEXT_SOFT.get(),
+        value: theme::TEXT.get(),
+        selection: theme::ACCENT.get(),
     }
 }
 
@@ -337,15 +338,15 @@ pub(super) fn description<'a>(app: &'a App, placeholder: &'a str) -> Element<'a,
             },
             border: iced::Border {
                 color: match status {
-                    text_editor::Status::Focused { .. } => theme::TEXT,
-                    _ => BOX,
+                    text_editor::Status::Focused { .. } => theme::TEXT.get(),
+                    _ => BOX.get(),
                 },
                 width: 1.0,
                 radius: 2.0.into(),
             },
-            placeholder: theme::TEXT_SOFT,
-            value: theme::TEXT,
-            selection: theme::ACCENT,
+            placeholder: theme::TEXT_SOFT.get(),
+            value: theme::TEXT.get(),
+            selection: theme::ACCENT.get(),
         })
         .into()
 }
@@ -397,7 +398,7 @@ pub(super) fn dropdown<'a>(
             .padding(2)
             .style(|_| container::Style {
                 background: Some(BOX.into()),
-                border: iced::Border { color: TAB_LINE, width: 1.0, radius: 2.0.into() },
+                border: iced::Border { color: TAB_LINE.get(), width: 1.0, radius: 2.0.into() },
                 ..container::Style::default()
             })
             .into()
@@ -503,15 +504,15 @@ fn writing_box<'a>(app: &'a App, placeholder: &'a str) -> Element<'a, Message> {
             },
             border: iced::Border {
                 color: match status {
-                    text_editor::Status::Focused { .. } => theme::TEXT,
-                    _ => BOX,
+                    text_editor::Status::Focused { .. } => theme::TEXT.get(),
+                    _ => BOX.get(),
                 },
                 width: 1.0,
                 radius: 2.0.into(),
             },
-            placeholder: theme::TEXT_SOFT,
-            value: theme::TEXT,
-            selection: theme::ACCENT,
+            placeholder: theme::TEXT_SOFT.get(),
+            value: theme::TEXT.get(),
+            selection: theme::ACCENT.get(),
         });
     // The smiley sits in the box's corner, as in the official client.
     let smiley = container(icon(Icon::Smiley, 14, theme::TEXT))
@@ -653,7 +654,7 @@ fn create<'a>(
         .spacing(14)
         .into()
     } else {
-        let picture = container(center(icon(Icon::People, 56, theme::TEXT)))
+        let picture = container(center(icon(Icon::People, 56, theme::ON_ACCENT)))
             .width(100)
             .height(100)
             .style(|_| container::Style {
@@ -946,9 +947,9 @@ fn create_channel<'a>(
 }
 
 /// Official: `.SuggestMemberBody .filterListItem--battleTag`, `#ffffffb8`.
-const SUGGEST_NAME: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0xb8 as f32 / 255.0);
+const SUGGEST_NAME: Shade = Shade::rgba(0xff, 0xff, 0xff, 0xb8 as f32 / 255.0);
 /// Official: `.suggest-note-modal .bTag`, `@blue-light`, `#82c5ff`.
-const SUGGESTED_NAME: Color = Color::from_rgb8(0x82, 0xc5, 0xff);
+const SUGGESTED_NAME: Shade = Shade::rgb(0x82, 0xc5, 0xff);
 /// How big "Suggest a Member" is, as the official one: its list with the
 /// filter `.SuggestableMembers` `height: 388px`. Less in a shorter window,
 /// where the list gives way.
@@ -1047,15 +1048,15 @@ fn suggest_note<'a>(app: &'a App, name: &'a str, busy: bool, error: Option<&'a s
             },
             border: iced::Border {
                 color: match status {
-                    text_editor::Status::Focused { .. } => theme::TEXT,
-                    _ => BOX,
+                    text_editor::Status::Focused { .. } => theme::TEXT.get(),
+                    _ => BOX.get(),
                 },
                 width: 1.0,
                 radius: 2.0.into(),
             },
-            placeholder: theme::TEXT_SOFT,
-            value: theme::TEXT,
-            selection: theme::ACCENT,
+            placeholder: theme::TEXT_SOFT.get(),
+            value: theme::TEXT.get(),
+            selection: theme::ACCENT.get(),
         });
     // The smiley in the box's corner, the count at its foot.
     let smiley = container(icon(Icon::Smiley, 14, theme::TEXT)).align_right(Fill).padding([7, 8]);

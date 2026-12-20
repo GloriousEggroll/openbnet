@@ -29,6 +29,7 @@ copyrighted assets. Settings → About says the same inside the program:
 | Account avatars of friends and of the account | Downloaded from Blizzard's public avatar CDN while openbnet runs; without one, a figure drawn for openbnet |
 | Home, Shop, events and patch notes | Blizzard's own web pages, shown inside openbnet |
 | openbnet's logo and interface icons | Drawn for openbnet |
+| Pictures of the two layouts at the first start | Drawn by openbnet itself, with made-up scenery |
 
 Downloaded pictures are kept in a cache on the user's computer. They are not
 in this repository or in a release. Games that openbnet installs are likewise
@@ -77,7 +78,7 @@ with or endorsed by them.
 - **OpenBlizz** (Apache-2.0) was read for scope, approach and behaviour. No
   code was copied or translated.
 - **umu-launcher** (GPL-3.0) is included unmodified, with its licence.
-- **iced_winit** (MIT) is included with one small addition, described in
+- **iced_winit** (MIT) is included with two small changes, described in
   `vendor/README.md`.
 - Other libraries are ordinary Rust dependencies, listed in `Cargo.lock`.
 
@@ -138,11 +139,17 @@ analysed.
 
 ## What openbnet does on its own behalf
 
-- It names itself. Its own requests say `openbattlenet/<version>`, the name
-  it is registered under with Blizzard's developer site, and its web
-  pages "openbnet (client for Battle.net)". It does not pretend to be the
-  official client. The shop hides its top bar for anything with "Battle.net"
-  in the name, which is part of the reason for the wording.
+- Its own requests (versions, the catalog's files, downloads) say
+  `openbattlenet/<version>`, the name it is registered under with Blizzard's
+  developer site. It does not pretend to be the official client.
+- What it asks the account site and the shop about the account, the pages it
+  shows, and public pictures, news and page data go through WebKit and have WebKit's own user agent, with nothing
+  added. `openbnet-webview --requests` makes those requests from an empty page
+  of the site; `crates/openbnet-account/src/http.rs` and
+  `crates/openbnet/src/web_transport.rs`, which lists the hosts, use it. Without that
+  program openbnet asks by itself, under its own name: a browser's name is only
+  on what a browser engine sent. The shop leaves out its top bar for names with
+  "Battle.net" in them; a style rule hides it now.
 - It connects to the login server only when the user has switched that on
   (Settings › App, "Connect to Battle.net's social and login services"),
   after being shown that Blizzard's license agreement does not allow programs

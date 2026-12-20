@@ -16,9 +16,10 @@ use std::time::{Duration, SystemTime};
 use iced::Task;
 use iced::widget::image::Handle;
 use image::imageops::FilterType;
-use openbnet_core::transport::{HttpTransport, Transport};
+use openbnet_core::transport::Transport;
 use serde::Deserialize;
 
+use crate::web_transport::WebTransport;
 use crate::app::Message;
 use crate::backend;
 
@@ -322,7 +323,7 @@ impl Avatars {
 
     /// Starts loading what is wanted and not loaded yet. Call it again
     /// whenever something has finished.
-    pub fn load(&mut self, cache: &Path, transport: &HttpTransport) -> Task<Message> {
+    pub fn load(&mut self, cache: &Path, transport: &WebTransport) -> Task<Message> {
         let due = self.due(crate::app::unix_now());
         let dir = cache_dir(cache);
         if due.manifest {

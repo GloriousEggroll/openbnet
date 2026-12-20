@@ -15,6 +15,7 @@ use crate::app::{App, Message};
 use crate::model::MenuEntry;
 use crate::popup::{Width, popup};
 use crate::shortcuts::Keys;
+use crate::look::Shade;
 use crate::theme;
 use crate::voice::{Binding, Event, Input, List, SEGMENTS, Transmission, VoiceSettings};
 
@@ -28,21 +29,21 @@ const SYSTEM_DEFAULT: &str = mark!("System Default Device");
 const NO_MICROPHONE: &str = mark!("None (Disable Microphone)");
 /// Official `Phoenix--VoiceSettingsWidget #keyChordLabel`: its border, on
 /// hover and focus, and while it waits for a key.
-const KEY_LINE: Color = Color::from_rgb8(0x4d, 0x4e, 0x54);
-const KEY_LINE_HOVER: Color = Color::from_rgb8(0x69, 0x6b, 0x6f);
-const KEY_LINE_LISTENING: Color = Color::from_rgb8(0x3f, 0x41, 0x47);
+const KEY_LINE: Shade = Shade::rgb(0x4d, 0x4e, 0x54);
+const KEY_LINE_HOVER: Shade = Shade::rgb(0x69, 0x6b, 0x6f);
+const KEY_LINE_LISTENING: Shade = Shade::rgb(0x3f, 0x41, 0x47);
 /// The meter's pills, as the official client's pictures colour them
 /// (`resources/controls/darktheme/power_meter_pill_*.svg`, 8 by 20 with
 /// corners of 2): unlit `inactive` #292B33; lit by sound too quiet to be
 /// speech `disabled` #5A5D70; lit by speech `active` #148EFF.
-const METER_OFF: Color = Color::from_rgb8(0x29, 0x2b, 0x33);
-const METER_QUIET: Color = Color::from_rgb8(0x5a, 0x5d, 0x70);
-const METER_SPEECH: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
+const METER_OFF: Shade = Shade::rgb(0x29, 0x2b, 0x33);
+const METER_QUIET: Shade = Shade::rgb(0x5a, 0x5d, 0x70);
+const METER_SPEECH: Shade = Shade::rgb(0x14, 0x8e, 0xff);
 /// The slider: the part up to the handle is `--blz-blue-500` (as
 /// `theme::ACCENT_HOVER`), the rest the key button's border colour, and the
 /// handle the official `slider-thumb:active` `#b3d7ff`.
-const SLIDER_REST: Color = KEY_LINE;
-const SLIDER_HANDLE: Color = Color::from_rgb8(0xb3, 0xd7, 0xff);
+const SLIDER_REST: Shade = KEY_LINE;
+const SLIDER_HANDLE: Shade = Shade::rgb(0xb3, 0xd7, 0xff);
 
 /// The page.
 pub fn page(app: &App) -> Element<'_, Message> {
@@ -156,16 +157,16 @@ pub fn question(app: &App) -> Option<Element<'_, Message>> {
     .padding(Padding::new(20.0).top(14).right(8));
     let card = container(card).width(330).style(|_| container::Style {
         background: Some(theme::PANEL_RAISED.into()),
-        border: Border { color: theme::LINE, width: 1.0, radius: 4.0.into() },
+        border: Border { color: theme::LINE.get(), width: 1.0, radius: 4.0.into() },
         shadow: Shadow {
-            color: Color::from_rgba8(0, 0, 0, 0.48),
+            color: Shade::rgba(0, 0, 0, 0.48).get(),
             offset: Vector::new(0.0, 6.0),
             blur_radius: 16.0,
         },
         ..container::Style::default()
     });
     let scrim = container(space()).width(Fill).height(Fill).style(|_| container::Style {
-        background: Some(Color::from_rgba8(0, 0, 0, 0.35).into()),
+        background: Some(Shade::rgba(0, 0, 0, 0.35).into()),
         border: iced::border::rounded(4),
         ..container::Style::default()
     });
@@ -381,8 +382,8 @@ fn key_control(app: &App, binding: Binding) -> Element<'_, Message> {
             };
             button::Style {
                 background: None,
-                text_color: theme::TEXT,
-                border: Border { color: line, width, radius: 4.0.into() },
+                text_color: theme::TEXT.get(),
+                border: Border { color: line.get(), width, radius: 4.0.into() },
                 shadow: Shadow::default(),
                 snap: true,
             }

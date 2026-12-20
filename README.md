@@ -125,7 +125,7 @@ sign-in window, `openbnet-webpane`, which renders the shop's pages for the
 launcher, and `openbnet-voice`, which runs the voice library. Keep them in the same directory.
 
 A fifth, `openbnet-gamelogin.exe`, signs games in. It is a small Windows
-program, because only one can write to the registry of a game's prefix, and
+program, because only one can write to the Windows registry of a game's prefix, and
 has to be built separately:
 
 ```sh
@@ -191,6 +191,11 @@ logged in" is ticked: it binds to the page's own "Keep me logged in" when the
 page shows one, and only adds its own below the password when the page has
 none. Once you are signed in, it reads the view's cookies. The view keeps
 nothing on disk.
+
+The same program, without a window, then asks the account site and the shop
+what the account has: each time openbnet needs to know, it starts for a moment
+and sends WebKit's own requests. Only where it is not installed does openbnet
+ask by itself, as `openbattlenet/<version>`.
 
 Without "Keep me logged in", openbnet asks you to sign in again the next time
 it starts.
@@ -262,7 +267,8 @@ While it is off, which it is at first:
 
 Switching it on may ask you to sign in again, because the login that server
 takes comes from the client's sign-in page: the friends panel then has a
-"Sign in again" button. Switching it off ends the connection at once; a login
+"Sign in again" button. When openbnet starts and that server no longer takes
+the login, the sign-in page comes up before the client. Switching it off ends the connection at once; a login
 kept from before stays in the keyring, unused, until you log out. "Reset to
 Defaults" on that page switches it off too.
 
@@ -273,7 +279,7 @@ account risks either way.
 
 With [Battle.net's services](#battlenets-services) on, World of Warcraft
 starts signed in, on the license chosen on its page, and so
-does Diablo IV. Signing in to openbnet is enough. Blizzard's sign-in page
+do Diablo IV and Blizzard's other games, except the classic ones. Signing in to openbnet is enough. Blizzard's sign-in page
 ends with a token for the client, and openbnet keeps it. For every launch
 Blizzard's login server hands out another one for the game that works once,
 over the connection that friends and chat use. Only without that connection
@@ -286,7 +292,7 @@ desktop's keyring or, without one, in a file only you can read:
 `~/.local/share/openbnet/account/game-tokens.json`. Logging out deletes it.
 A game's token is passed to `openbnet-gamelogin.exe` in a file only you can
 read, which that program deletes. It puts the token, encrypted, into the
-registry of the game's prefix, where the game looks for it, starts the game,
+Windows registry of the game's prefix, where the game looks for it, starts the game,
 and removes the token again when the game ends.
 
 Where the login server (`us.actual.battle.net`, port 1119) cannot be reached,
@@ -296,7 +302,43 @@ shows its own login screen. `~/.local/share/openbnet/logs/sign-in.log` has the s
 sign-in, without anything secret.
 
 "Play without signing in", in the menu beside Play, leaves it to the game's
-own login screen. Other games always show theirs.
+own login screen. What exactly signing in adds to a game's start, with the
+launch arguments, is in [docs/ACCOUNT-SAFETY.md](docs/ACCOUNT-SAFETY.md); the
+client shows it under Settings → Safety.
+
+## The first start
+
+Before anybody signs in, openbnet asks three things, in a window of its own:
+whether to use Battle.net's services, whether to use voice chat, and which
+layout to show. The first two come with what they may mean for the account,
+and need a tick that this was understood; neither is chosen beforehand.
+Closing the window ends openbnet, and it asks again at the next start. Who used
+openbnet before it asked is asked once too, with what is on already chosen.
+Everything can be changed in the settings.
+
+The pictures of the layouts (`crates/openbnet/assets/layout-*.webp`) are drawn
+by openbnet with scenery of its own, see `previews` in
+`src/view/snapshot_tests.rs`.
+
+## Two looks
+
+Settings → App → LAYOUT chooses how the client looks, at once:
+
+- **Use OpenBattlenet layout**, which it has unless you choose otherwise: the
+  pages and the favorites in a bar down the left side, a game's art in a band
+  across its page with Play in a bar under it, in deep blue with the bright
+  blue of its icon.
+- **Use official layout**, after the official client: tabs and favorites
+  across the top, a game's controls at the bottom left, in grey navy and a
+  darker blue.
+
+The button at the bottom of the left bar folds it to its icons, as the one under
+the friends does with them.
+
+The friends list is at the right in both, and the chats window is arranged
+alike. `src/look.rs` has the choice and the
+colours: those of the second are written down, and the first has the same ones
+tinted like the icon, with some of its own.
 
 ## Languages
 
@@ -350,7 +392,7 @@ and starts out with the same language. The download is deleted once the game
 is installed.
 
 They have no updates here and no sign-in: `Diablo II.exe` starts as it is.
-Before the first start, the game's folder is written to the registry of its
+Before the first start, the game's folder is written to the Windows registry of its
 Wine prefix, as Blizzard's installer does. A copy that you already have can be added with "Locate the game".
 
 ## Finding your way
@@ -362,12 +404,14 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   from openbnet only. Your own games are sorted by it at first, all others in
   Blizzard's order ("Featured").
 - **Install** on a game's page asks for the folder and the language. The
-  folder is `~/Games/Battle.net/<game>` unless you change it. A folder
+  folder is `~/Games/Battle.net/<game>` unless you change it, there or for all
+  games in Settings → Downloads. A folder
   picked with "Change…" gets one for the game inside it. The **Download
   Manager** at the top right shows what is installed, updated and waiting.
   The arrow on a waiting game moves it up in the queue. At the top it starts at
   once, and the game that was loading waits and goes on after it.
-  Closing the client pauses everything; it goes on when you say so. An update
+  Closing the client pauses everything. Updates that openbnet started by itself
+  go on the next time, the others when you say so. An update
   that the official client has paused shows as paused here too, and either
   client can go on with what the other has begun. Close the one before you
   open the other. A game
@@ -378,6 +422,20 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   A click on a game asks the shop whether you have it now.
   After a visit to the shop, openbnet looks at your account again, and once
   more a minute or two later, so that what you bought shows.
+- **Settings → Downloads** has the choices of the official client's page:
+  - The default install folder, and **Scan for Games**, which looks for games in
+    your home folder, in Wine, Lutris, Bottles and Steam prefixes and on other
+    drives. It does so at each start too, unless you turn that off.
+  - Icons on the desktop and in the application menu for games you install. They
+    run `openbattlenet --play <product>`. The official client can make them for
+    all users, which needs an administrator here and is left out.
+  - Automatic updates: never, for games played in the last 30 days (from
+    openbnet), those with the content that Blizzard offers ahead of a release,
+    or a choice for each game. **This is on at first**, as in the official
+    client. Content ahead of its release is only downloaded. The game stays
+    playable, and the update on release day finds its files there.
+  - Whether downloads pause while you play, speed limits, and the hours in which
+    automatic updates may run.
 - **Modify Install** in the gear beside Play, and in Settings → Game Settings,
   changes an installed game's languages and optional parts, as the official
   client does. Which parts there are is the publisher's list: today the
@@ -393,9 +451,10 @@ Wine prefix, as Blizzard's installer does. A copy that you already have can be a
   does the Wine prefix. For World of Warcraft the list
   has its settings (`WTF`). Versions that share a folder leave each other alone;
   Diablo II and Lord of Destruction are deleted together.
-- **Favorites** are the icons below the tabs. The bar starts out with your
+- **Favorites** are in the bar at the left, or in the official layout the icons
+  below the tabs. The bar starts out with your
   games and is yours from then on: "+" adds one, a right click removes one,
-  and icons can be dragged into another order.
+  and they can be dragged into another order.
 - **Home**, **Shop** and **Battle.net Anniversary** are web pages. They show inside the
   window, signed in if openbnet is, and stay on Blizzard's sites: other links
   open in your browser. The view stores nothing on disk and is closed at

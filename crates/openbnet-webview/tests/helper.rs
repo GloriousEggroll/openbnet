@@ -77,6 +77,16 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<String>>) {
         "/to-grant" => (302, vec!["Location: http://localhost:0/?ST=EXAMPLE"], String::new()),
         // 192.0.2.0/24 is reserved for documentation: nothing answers there.
         "/to-remote" => (302, vec!["Location: http://192.0.2.1/x"], String::new()),
+        // What was sent: who asks, how, and with which cookies.
+        "/api/echo" | "/echo" => (200, vec!["Set-Cookie: fresh=three; Path=/"], head.to_string()),
+        // Goes on loading, and then leaves by itself.
+        "/busy" => page(
+            "<img src='http://192.0.2.1/x'><img src='/never'>\
+             <script>setTimeout(() => location.replace('/scripted'))</script>",
+        ),
+        "/never" => return thread::sleep(Duration::from_secs(20)),
+        "/bytes" => (200, Vec::new(), "\u{e9}\0\n".to_owned()),
+        "/to-echo" => (302, vec!["Location: /echo"], String::new()),
         _ => (404, Vec::new(), "not found".to_owned()),
     };
     let mut reply = format!(
@@ -104,8 +114,12 @@ struct Helper {
 
 impl Helper {
     fn start(url: &str) -> Helper {
+        Helper::with(&["--url", url, "--hidden"])
+    }
+
+    fn with(args: &[&str]) -> Helper {
         let mut child = Command::new(env!("CARGO_BIN_EXE_openbnet-webview"))
-            .args(["--url", url, "--hidden"])
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -145,9 +159,14 @@ impl Helper {
     }
 
     fn ask(&mut self, cmd: &str) -> Value {
+        self.tell(json!({"cmd": cmd}))
+    }
+
+    fn tell(&mut self, mut command: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
-        self.write(&json!({"id": id, "cmd": cmd}).to_string());
+        command["id"] = id.into();
+        self.write(&command.to_string());
         let reply = self.line(REPLY).expect("reply");
         assert_eq!(reply["id"], id, "{reply}");
         reply
@@ -343,4 +362,100 @@ fn bad_arguments_print_usage() {
         assert!(out.stdout.is_empty());
         assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"), "{args:?}");
     }
+}
+
+/// The requests are a WebKit page's own, with the cookies it was given.
+#[test]
+fn requests_without_a_window() {
+    let server = Server::start();
+    let mut helper = Helper::with(&["--requests"]);
+    let cookie = |name: &str| {
+        json!({"name": name, "value": "one", "domain": "127.0.0.1", "path": "/",
+               "secure": false, "http_only": true, "expires": null})
+    };
+    let names = |helper: &mut Helper| {
+        let reply = helper.ask("cookies");
+        let cookies = reply["cookies"].as_array().unwrap().iter();
+        let mut names: Vec<_> =
+            cookies.map(|cookie| cookie["name"].as_str().unwrap().to_owned()).collect();
+        names.sort();
+        names
+    };
+    let body = |reply: &Value| {
+        assert_eq!(reply["answer"]["status"], 200, "{reply}");
+        reply["answer"]["body"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(helper.tell(json!({"cmd": "fill", "cookies": [cookie("old")]}))["filled"], true);
+    helper.tell(json!({"cmd": "fill", "cookies": [cookie("sid")]}));
+    assert_eq!(names(&mut helper), ["sid"]);
+
+    let reply = helper.tell(json!({"cmd": "visit", "url": server.url("/to-echo")}));
+    let visit = body(&reply);
+    assert!(visit.starts_with("GET /echo ") && visit.contains("sid=one"), "{visit}");
+    assert_eq!(names(&mut helper), ["fresh", "sid"]);
+
+    let echo = server.url("/api/echo");
+    let fetch = body(&helper.tell(json!({"cmd": "fetch", "url": &echo})));
+    assert!(fetch.starts_with("GET /api/echo ") && fetch.contains("fresh=three"), "{fetch}");
+    for asked in [&visit, &fetch] {
+        assert!(asked.contains("AppleWebKit") && !asked.contains("openb"), "{asked}");
+    }
+    let post = body(&helper.tell(json!({"cmd": "fetch", "url": &echo, "json": "{}"})));
+    assert!(post.starts_with("POST ") && post.contains("application/json"), "{post}");
+
+    // A page that is busy when it is left does not get in the way.
+    for _ in 0..5 {
+        body(&helper.tell(json!({"cmd": "visit", "url": server.url("/busy")})));
+        body(&helper.tell(json!({"cmd": "fetch", "url": &echo})));
+    }
+
+    let missing = helper.tell(json!({"cmd": "fetch", "url": server.url("/none")}));
+    assert_eq!(missing["answer"]["status"], 404);
+    let long = helper.tell(json!({"cmd": "visit", "url": server.url("/echo"), "limit": 9}));
+    assert!(long["error"].is_string(), "{long}");
+    for url in ["file:///etc/hostname", "http://192.0.2.1/"] {
+        for cmd in ["visit", "fetch"] {
+            let refused = helper.tell(json!({"cmd": cmd, "url": url}));
+            assert!(refused["error"].is_string(), "{refused}");
+        }
+    }
+}
+
+#[test]
+fn the_sign_in_window_takes_no_requests() {
+    let server = Server::start();
+    let mut helper = Helper::start(&server.url("/stay"));
+    let reply = helper.tell(json!({"cmd": "visit", "url": server.url("/done")}));
+    assert!(reply["error"].is_string(), "{reply}");
+}
+
+/// Several at a time, of more than one site, and of what is not text.
+#[test]
+fn raw_requests_run_side_by_side() {
+    let servers = [Server::start(), Server::start()];
+    let mut helper = Helper::with(&["--requests"]);
+    for id in 100..120 {
+        let path = if id % 5 == 0 { "/none" } else { "/bytes" };
+        let url = servers[id % 2].url(path);
+        helper.write(&json!({"id": id, "cmd": "fetch", "url": url, "raw": true}).to_string());
+    }
+    let mut seen = Vec::new();
+    for _ in 100..120 {
+        let reply = helper.line(REPLY).unwrap();
+        let id = reply["id"].as_u64().unwrap();
+        let (status, body) = (&reply["answer"]["status"], &reply["answer"]["body"]);
+        if id % 5 == 0 {
+            assert_eq!(status, 404, "{reply}");
+        } else {
+            // 0xC3 0xA9 0x00 0x0A
+            assert!(status == 200 && body == "w6kACg==", "{reply}");
+        }
+        seen.push(id);
+    }
+    seen.sort();
+    assert_eq!(seen, (100..120).collect::<Vec<_>>());
+    let page = helper.tell(json!({"cmd": "visit", "url": servers[0].url("/bytes"), "raw": true}));
+    assert_eq!(page["answer"]["body"], "w6kACg==", "{page}");
+    let refused = helper.tell(json!({"cmd": "fetch", "url": "file:///etc/hostname", "raw": true}));
+    assert!(refused["error"].is_string(), "{refused}");
 }

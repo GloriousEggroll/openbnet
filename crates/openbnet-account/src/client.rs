@@ -253,7 +253,13 @@ pub(crate) mod tests {
     struct FakeSite;
 
     impl Http for FakeSite {
-        fn get(&self, url: &str, cookies: &mut Vec<Cookie>, _: u64) -> Result<Reply, Error> {
+        fn send(
+            &self,
+            url: &str,
+            _: Option<&str>,
+            cookies: &mut Vec<Cookie>,
+            _: u64,
+        ) -> Result<Reply, Error> {
             if url.starts_with(SSO_URL) {
                 assert!(url.contains("?token=token-App&ref=https%3A%2F%2Faccount.battle.net%2F"));
                 assert!(cookies.is_empty(), "the old session is of no use");
@@ -389,7 +395,7 @@ pub(crate) mod tests {
                 Online.tokens(&login, &[PROGRAM, "WoW", "Fen"], &mut no_check).unwrap();
             assert_eq!(found.tokens.len(), 3);
             let mut cookies = Vec::new();
-            let http = &crate::http::UreqHttp;
+            let http = &crate::http::Web::default();
             let state = open_site(http, &found.tokens.remove(0), &mut cookies).unwrap();
             assert!(state.account_id.is_some() && state.account_id == found.account);
         }

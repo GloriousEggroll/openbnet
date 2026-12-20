@@ -240,6 +240,17 @@ fn classic_state(classic: &Classic, root: PathBuf) -> Installed {
     }
 }
 
+/// The build of `product` that can be downloaded ahead of its release, if the
+/// publisher offers one that is newer than the latest.
+pub fn build_ahead(transport: &HttpTransport, product: &str, region: Region) -> Option<String> {
+    let ribbit = Ribbit::new(transport.clone(), region);
+    // Most products do not have the table, which is an error here.
+    let ahead = ribbit.background(product).ok().flatten()?;
+    let latest = ribbit.version(product).ok()?;
+    (ahead.build_id > latest.build_id && ahead.build_config != latest.build_config)
+        .then_some(ahead.build_config)
+}
+
 /// What the publisher says about installing `product`.
 pub fn install_facts(
     transport: &HttpTransport,

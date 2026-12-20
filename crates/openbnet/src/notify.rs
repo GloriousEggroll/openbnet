@@ -268,7 +268,8 @@ fn body(notice: &Notice, markup: bool, button: bool) -> String {
 
 type Pixels = (u32, u32, Vec<u8>);
 
-fn pixels(picture: &Picture) -> Option<Pixels> {
+/// A picture as RGBA.
+pub fn pixels(picture: &Picture) -> Option<Pixels> {
     match picture {
         Picture::Raster {
             handle: image::Handle::Rgba {

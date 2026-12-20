@@ -7,7 +7,7 @@ use std::io::Cursor;
 
 use iced::widget::{image as iced_image, svg};
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, ImageReader, Limits};
+use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
 use openbnet_content::{Image, ImageRef};
 
 use crate::notify;
@@ -21,6 +21,9 @@ pub enum Slot {
     Logo,
     /// The art behind the game page.
     Background,
+    /// The part of the same art with the one it is about, for the band across
+    /// the page in openbnet's own layout ([`cut_out`]).
+    Band,
     Banner,
     BannerLogo,
     /// On a card below the banner.
@@ -43,6 +46,7 @@ impl Slot {
             Slot::Icon => (72, 72),
             Slot::Logo => (460, 320),
             Slot::Background => (1200, 1400),
+            Slot::Band => (1000, 560),
             Slot::Banner => (1600, 560),
             Slot::BannerLogo => (400, 220),
             Slot::Card => (960, 540),
@@ -128,6 +132,7 @@ pub fn decode(image: Image, slot: Slot) -> Result<Picture, String> {
         Image::Raster(bytes) => bytes,
     };
     let decoded = decode_raster(&bytes).map_err(|error| error.to_string())?;
+    let decoded = if slot == Slot::Band { cut_out(decoded.into_rgba8()).into() } else { decoded };
     let (width, height) = scaled(decoded.width(), decoded.height(), slot);
     let pixels = if (width, height) == (decoded.width(), decoded.height()) {
         decoded.into_rgba8()
@@ -142,6 +147,45 @@ pub fn decode(image: Image, slot: Slot) -> Result<Picture, String> {
         width,
         height,
     })
+}
+
+/// How much of upright art shows in the band, and where that begins. The
+/// publisher's leaves room above the heads, which are a fifth down or lower,
+/// and bodies end at two thirds.
+const BAND_PART: f64 = 0.46;
+const BAND_START: f64 = 0.17;
+
+/// Art for the band: upright art cut to the part with the one it is about,
+/// without the dark colour it fades into, which is that of the official
+/// client's page, and brighter, as it is made to be behind other things.
+fn cut_out(art: RgbaImage) -> RgbaImage {
+    let (width, height) = art.dimensions();
+    // What it fades into, in the corner that never shows anything.
+    let page = art.get_pixel(width.saturating_sub(4).min(width - 1), height.saturating_sub(4).min(height - 1)).0;
+    let away = |pixel: [u8; 4]| (0..3).map(|i| pixel[i].abs_diff(page[i])).max().unwrap_or(0);
+    let mut art = if height > width {
+        // Some art fills its picture up to the top.
+        let seen = (0..width).filter(|x| away(art.get_pixel(*x, height / 50).0) > 24).count();
+        let start = if seen * 4 > width as usize { 0.0 } else { BAND_START };
+        let part = |share: f64| (f64::from(height) * share).round() as u32;
+        image::imageops::crop_imm(&art, 0, part(start), width, part(BAND_PART).max(1)).to_image()
+    } else {
+        art
+    };
+    let smooth = |from: f32, to: f32, at: f32| {
+        let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    for (x, _, pixel) in art.enumerate_pixels_mut() {
+        let there = smooth(3.0, 26.0, f32::from(away(pixel.0)));
+        // Not all of it ends by itself.
+        let ends = 1.0 - smooth(0.7, 1.0, x as f32 / width as f32);
+        for part in &mut pixel.0[..3] {
+            *part = (f32::from(*part) * 1.45).min(255.0) as u8;
+        }
+        pixel.0[3] = (f32::from(pixel.0[3]) * there * ends) as u8;
+    }
+    art
 }
 
 /// An SVG drawn in the size of its slot, once and here: some take long, and
@@ -334,6 +378,31 @@ mod tests {
         assert_eq!(scaled(144, 288, Slot::Icon), (36, 72));
         assert_eq!(scaled(30, 20, Slot::Card), (30, 20));
         assert_eq!(scaled(100_000, 1, Slot::Icon), (72, 1));
+    }
+
+    #[test]
+    fn the_band_shows_the_heads_and_not_the_page_they_fade_into() {
+        let page = image::Rgba([22, 24, 31, 255]);
+        let figure = image::Rgba([120, 60, 40, 255]);
+        let mut art = RgbaImage::from_pixel(300, 400, page);
+        // From a fifth down to 60 %.
+        for (x, y) in (90..230).flat_map(|y| (20..150).map(move |x| (x, y))) {
+            art.put_pixel(x, y, figure);
+        }
+        let cut = cut_out(art.clone());
+        assert_eq!(cut.dimensions(), (300, 184));
+        // All of it is there, brighter, with nothing around it.
+        assert_eq!(cut.get_pixel(60, 90 - 68).0, [174, 87, 58, 255]);
+        assert_eq!(cut.get_pixel(60, 10).0[3], 0);
+        assert_eq!(cut.get_pixel(60, 229 - 68).0[3], 255);
+        assert_eq!(cut.get_pixel(280, 100).0[3], 0);
+        // Art up to the top is shown from there, and wide art whole.
+        for (x, y) in (0..90).flat_map(|y| (0..300).map(move |x| (x, y))) {
+            art.put_pixel(x, y, figure);
+        }
+        assert_eq!(cut_out(art).get_pixel(60, 0).0[3], 255);
+        assert_eq!(cut_out(RgbaImage::from_pixel(40, 20, page)).dimensions(), (40, 20));
+        cut_out(RgbaImage::from_pixel(1, 1, page));
     }
 
     #[test]

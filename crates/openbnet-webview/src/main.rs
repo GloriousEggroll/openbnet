@@ -9,6 +9,7 @@
 mod chrome;
 mod policy;
 mod protocol;
+mod requests;
 
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, Write};
@@ -36,6 +37,8 @@ thread_local! {
     /// The last address that carried a login token. Pages pass through it
     /// too quickly for the launcher's polling to be sure to see it.
     static GRANT: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Whether this is the view without a window, which does as it is told.
+    static REQUESTS: Cell<bool> = const { Cell::new(false) };
     /// The state of "Keep me logged in".
     static REMEMBER: Cell<bool> = const { Cell::new(true) };
 }
@@ -161,6 +164,15 @@ fn main() -> ExitCode {
 
     let main_loop = glib::MainLoop::new(None, false);
     let view = build_view(&args.title);
+    if args.requests {
+        requests::watch(&view);
+        UI.with(|ui| *ui.borrow_mut() = Some(Ui { view, main_loop: main_loop.clone() }));
+        REQUESTS.with(|requests| requests.set(true));
+        send(&protocol::ready(&engine()));
+        std::thread::spawn(read_commands);
+        main_loop.run();
+        return ExitCode::SUCCESS;
+    }
     // The official client draws its login without regard to the desktop's
     // scale, and so does openbnet with all pages.
     let scaled = gdk::Display::default()
@@ -339,6 +351,34 @@ fn handle(input: Result<(u64, Cmd), Rejected>) {
         Cmd::Close => {
             send(&protocol::closed(id));
             quit();
+        }
+        // Nothing but the user moves the sign-in window.
+        _ if !REQUESTS.with(Cell::get) => {
+            send(&protocol::error(Some(id), "not without --requests"));
+        }
+        cmd => {
+            glib::spawn_future_local(async move {
+                let reply = match cmd {
+                    Cmd::Fill(cookies) => {
+                        requests::fill(&view, cookies).await.map(|()| protocol::filled(id))
+                    }
+                    Cmd::Visit { url, limit, raw } => requests::visit(&view, &url, limit, raw)
+                        .await
+                        .map(|answer| protocol::answer(id, &answer)),
+                    Cmd::Fetch { url, limit, raw: true, .. } => {
+                        requests::fetch_raw(&view, &url, limit)
+                            .await
+                            .map(|answer| protocol::answer(id, &answer))
+                    }
+                    Cmd::Fetch { url, json, limit, raw: false } => {
+                        requests::fetch(&view, &url, json.as_deref(), limit)
+                            .await
+                            .map(|answer| protocol::answer(id, &answer))
+                    }
+                    Cmd::Urls | Cmd::Cookies | Cmd::Close => return,
+                };
+                send(&reply.unwrap_or_else(|error| protocol::error(Some(id), &error)));
+            });
         }
     }
 }

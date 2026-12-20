@@ -1,8 +1,7 @@
 //! Access the clipboard.
 
 use crate::core::clipboard::Kind;
-use std::sync::Arc;
-use winit::window::{Window, WindowId};
+use winit::event_loop::OwnedDisplayHandle;
 
 /// A buffer for short-term storage and transfer within and between
 /// applications.
@@ -13,29 +12,34 @@ pub struct Clipboard {
 enum State {
     Connected {
         clipboard: window_clipboard::Clipboard,
+        // openbnet: not a window, as in the original. One that closed took the
+        // clipboard with it, and its Wayland objects. What the compositor was
+        // just sending to these made libwayland lose count of the object ids,
+        // and the next offer of the clipboard ended the connection.
+        //
         // Held until drop to satisfy the safety invariants of
         // `window_clipboard::Clipboard`.
         //
         // Note that the field ordering is load-bearing.
         #[allow(dead_code)]
-        window: Arc<Window>,
+        display: OwnedDisplayHandle,
     },
     Unavailable,
 }
 
 impl Clipboard {
-    /// Creates a new [`Clipboard`] for the given window.
-    pub fn connect(window: Arc<Window>) -> Clipboard {
-        // SAFETY: The window handle will stay alive throughout the entire
+    /// Creates a new [`Clipboard`] for the given display.
+    pub fn connect(display: OwnedDisplayHandle) -> Clipboard {
+        // SAFETY: The display handle will stay alive throughout the entire
         // lifetime of the `window_clipboard::Clipboard` because we hold
-        // the `Arc<Window>` together with `State`, and enum variant fields
+        // the `OwnedDisplayHandle` together with `State`, and enum variant fields
         // get dropped in declaration order.
         #[allow(unsafe_code)]
         let clipboard =
-            unsafe { window_clipboard::Clipboard::connect(&window) };
+            unsafe { window_clipboard::Clipboard::connect(&display) };
 
         let state = match clipboard {
-            Ok(clipboard) => State::Connected { clipboard, window },
+            Ok(clipboard) => State::Connected { clipboard, display },
             Err(_) => State::Unavailable,
         };
 
@@ -83,12 +87,9 @@ impl Clipboard {
         }
     }
 
-    /// Returns the identifier of the window used to create the [`Clipboard`], if any.
-    pub fn window_id(&self) -> Option<WindowId> {
-        match &self.state {
-            State::Connected { window, .. } => Some(window.id()),
-            State::Unavailable => None,
-        }
+    /// Whether there is a clipboard to read and write.
+    pub fn is_connected(&self) -> bool {
+        matches!(self.state, State::Connected { .. })
     }
 }
 

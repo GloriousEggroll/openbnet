@@ -24,6 +24,7 @@ use crate::home;
 use crate::app::{self, App, Menu, Message, Page, Paths, Toast, WebPage};
 use crate::backend::Presentations;
 use crate::handoff::Handoff;
+use crate::look::Layout;
 use crate::media::{Key, Picture, Slot};
 use crate::model::{AccountState, Installed, Launching, Live, Login, Phase, Tone};
 use crate::news::{PageState, Turn};
@@ -32,11 +33,22 @@ use crate::settings::Settings;
 use crate::shelf::{self, Collection};
 use crate::theme;
 
+/// The look to draw in: after the official client, unless
+/// `OPENBNET_SNAPSHOT_LAYOUT=own` asks for openbnet's own. What these tests
+/// click on is where the former has it; `own_look` has tests of the latter.
+fn layout() -> Layout {
+    match std::env::var("OPENBNET_SNAPSHOT_LAYOUT").as_deref() {
+        Ok("own") => Layout::OpenBattlenet,
+        _ => Layout::Official,
+    }
+}
+
 /// With the page of the selected game, and nearly all games as favorites.
 /// Battle.net's services are on, as for a user who chose them: most of what
 /// is drawn here is theirs. `services_snapshots` has them off.
 fn app(dir: &Path, mut settings: Settings) -> App {
     settings.client.online_services = true;
+    settings.client.layout = layout();
     if let Ok(language) = std::env::var("OPENBNET_SNAPSHOT_LANGUAGE") {
         openbnet_core::locale::set(&language);
     }
@@ -615,6 +627,7 @@ fn with_content(app: &mut App, product: &'static str, name: &str) {
     ] {
         add_picture(app, name, slot, painting(size.0, size.1, from, to));
     }
+    add_picture(app, "background", Slot::Band, painting(800, 480, blue.0, blue.1));
     let cross = "M30 30L70 70M70 30L30 70";
     for (name, (from, to)) in [("card-1", green), ("card-2", red), ("card-3", blue)] {
         add_picture(app, name, Slot::Tile, painting(480, 270, from, to));
@@ -3124,15 +3137,15 @@ fn services_snapshots() {
     // panel that there is nobody to list.
     assert!(app.could_sign_in("wow") && !app.signs_in("wow"));
     render(&app, "services-off");
-    let open = messages(&app, |ui| press(ui, "Open Settings"));
+    let open = messages(&app, |ui| press(ui, t!("Open Settings")));
     assert!(matches!(&open[..], [Message::OpenAppSettings]), "{open:?}");
-    let chats = messages(&app, |ui| press(ui, "Chats and Groups"));
+    let chats = messages(&app, |ui| press(ui, t!("Chats and Groups")));
     assert!(chats.is_empty(), "{chats:?}");
 
     let _ = app.update(Message::OpenAppSettings);
     assert!(app.settings_open && app.settings_page == app::SettingsPage::App);
     render(&app, "services-setting");
-    let tick = "Connect to Battle.net's social and login services";
+    let tick = t!("Connect to Battle.net's social and login services");
     let asked = messages(&app, |ui| press(ui, tick));
     let on = Message::ClientOption(ClientOption::OnlineServices(true));
     assert!(matches!(&asked[..], [Message::ClientOption(ClientOption::OnlineServices(true))]), "{asked:?}");
@@ -3599,4 +3612,418 @@ fn voice_chat_snapshots() {
     // Switched off, the library is gone.
     let _ = app.update(Message::Call(Event::Off));
     assert!(!app.settings.voice.enabled && !library.exists());
+}
+
+/// openbnet's own layout, which is the one shown unless the user chooses
+/// otherwise. The friends list is where it is in the official one.
+mod own_look {
+    use super::*;
+    use crate::look;
+    use crate::settings::ClientSettings;
+
+    /// `app` in its own look.
+    fn own(mut app: App) -> App {
+        app.settings.client.layout = Layout::OpenBattlenet;
+        look::set(Layout::OpenBattlenet);
+        app
+    }
+
+    fn at(app: &App, words: &str) -> Point {
+        let size = Size::new(1280.0, 800.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, client(app));
+        ui.find(words).unwrap().bounds().center()
+    }
+
+    #[test]
+    fn it_is_the_one_shown_at_first() {
+        assert_eq!(ClientSettings::default().layout, Layout::OpenBattlenet);
+        // Also after an update, with settings from before there were two.
+        let old: ClientSettings = serde_json::from_str(r#"{"countdown":true}"#).unwrap();
+        assert_eq!(old.layout, Layout::OpenBattlenet);
+        let chosen = ClientSettings { layout: Layout::Official, ..old };
+        let kept = serde_json::to_string(&chosen).unwrap();
+        assert_eq!(serde_json::from_str::<ClientSettings>(&kept).unwrap(), chosen);
+    }
+
+    #[test]
+    fn its_pages_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = own(with_installs(dir.path()));
+        with_games(&mut app);
+        with_home(&mut app);
+        let small = Size::new(1024.0, 640.0);
+        for (page, name) in [(Page::Home, "home"), (Page::Library, "games"), (Page::Game, "game")] {
+            app.page = page;
+            render(&app, &format!("own-{name}"));
+            render_sized(&app, &format!("own-{name}-small"), small);
+            render_sized(&app, &format!("own-{name}-large"), Size::new(1920.0, 1080.0));
+        }
+        app.settings_open = true;
+        render(&app, "own-settings");
+        app.settings_open = false;
+        app.settings.social_collapsed = true;
+        render_sized(&app, "own-collapsed", small);
+        app.settings.side_collapsed = true;
+        render_sized(&app, "own-both-collapsed", small);
+        app.settings.social_collapsed = false;
+        render(&app, "own-side-collapsed");
+        app.page = Page::Home;
+        write_after(client(&app), "own-side-pointed", Size::new(1280.0, 800.0), |ui| {
+            rest_at(ui, Point::new(30.0, 112.0));
+        });
+        app.menu = Some(Menu::App);
+        render(&app, "own-side-menu");
+        app.menu = None;
+        app.tour = Some(crate::tour::Tour::Step(1));
+        render(&app, "own-side-tour");
+    }
+
+    #[test]
+    fn the_friends_stay_and_the_rest_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = with_installs(dir.path());
+        app.settings.client.layout = Layout::Official;
+        look::set(Layout::Official);
+        let friends = ["Chats and Groups", "Friends"].map(|words| at(&app, words));
+        let play = at(&app, "Update");
+        let app = own(app);
+        assert_eq!(friends, ["Chats and Groups", "Friends"].map(|words| at(&app, words)));
+        assert!(at(&app, "Update").distance(play) > 200.0);
+    }
+
+    #[test]
+    fn its_side_bar_leads_everywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = own(with_installs(dir.path()));
+        let click = |app: &App, words: &str| messages(app, |ui| { ui.click(words).unwrap(); });
+        // Only the name of a favorite that is not the page's is there once.
+        let pressed = click(&app, "Hearthstone");
+        assert!(matches!(pressed[..], [Message::SelectTitle("hearthstone")]), "{pressed:?}");
+        let pressed = click(&app, "Games");
+        assert!(matches!(pressed[..], [Message::ShowPage(Page::Library)]), "{pressed:?}");
+        let pressed = click(&app, "Shop");
+        assert!(matches!(pressed[..], [Message::ShowPage(Page::Web(WebPage::Shop))]), "{pressed:?}");
+        let pressed = click(&app, "Update");
+        assert!(matches!(pressed[..], [Message::Update(_)]), "{pressed:?}");
+        let pressed = click(&app, "OpenBattlenet");
+        assert!(matches!(pressed[..], [Message::ToggleMenu(Menu::App)]), "{pressed:?}");
+        app.menu = Some(Menu::AddFavorite);
+        let pressed = click(&app, "Manage All Favorites");
+        assert!(matches!(pressed[..], [Message::ShowCollection(Collection::All)]), "{pressed:?}");
+    }
+
+    #[test]
+    fn its_side_bar_folds_to_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = own(with_installs(dir.path()));
+        let wide = at(&app, "Update").x;
+        // In the corner at the bottom, as the friends' at the other side.
+        let pressed = messages(&app, |ui| click_at(ui, Point::new(196.0, 774.0)));
+        assert!(matches!(pressed[..], [Message::ToggleSide]), "{pressed:?}");
+        app.settings.side_collapsed = true;
+        let mut ui = Simulator::with_size(
+            iced::Settings::default(), Size::new(1280.0, 800.0), client(&app),
+        );
+        assert!(ui.find("Hearthstone").is_err() && ui.find("Games").is_err());
+        drop(ui);
+        assert_eq!(at(&app, "Update").x, wide, "what is at the right stays there");
+        let pressed = messages(&app, |ui| click_at(ui, Point::new(30.0, 774.0)));
+        assert!(matches!(pressed[..], [Message::ToggleSide]), "{pressed:?}");
+        let pressed = messages(&app, |ui| click_at(ui, Point::new(30.0, 120.0)));
+        assert!(matches!(pressed[..], [Message::ShowPage(Page::Library)]), "{pressed:?}");
+    }
+
+    #[test]
+    fn a_favorite_is_dragged_up_and_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = own(with_installs(dir.path()));
+        let ids: Vec<_> = app.favorites().iter().map(|title| title.id).collect();
+        let from = at(&app, app.shelf.name_of(app.favorites()[1]));
+        let to = at(&app, app.shelf.name_of(app.favorites()[4]));
+        let moved = messages(&app, |ui| {
+            ui.point_at(from);
+            ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+            // Below the middle of the one it goes after.
+            let to = Point::new(from.x, to.y + 5.0);
+            ui.point_at(to);
+            ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: to })]);
+            ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+        });
+        assert!(
+            matches!(moved[..], [Message::MoveFavorite { id, before }]
+                if id == ids[1] && before == Some(ids[5])),
+            "{moved:?}"
+        );
+    }
+
+    /// The card right of a favorite is reached from it, and starts the game.
+    #[test]
+    fn the_card_of_a_favorite_can_be_reached() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = own(with_installs(dir.path()));
+        let name = at(&app, "World of Warcraft");
+        let pressed = messages(&app, |ui| {
+                rest_at(ui, name);
+            for x in [215.0, 224.0, 260.0] {
+                let position = Point::new(x, name.y);
+                ui.point_at(position);
+                ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position })]);
+            }
+            let line = ui.find("Account:").unwrap().bounds().center();
+            ui.point_at(Point::new(line.x + 20.0, line.y + 30.0));
+            ui.simulate(iced_test::simulator::click());
+        });
+        // Lists say where they are when they show first.
+        let pressed: Vec<_> = pressed
+            .into_iter()
+            .filter(|message| !matches!(message, Message::NewsScrolled(_)))
+            .collect();
+        assert!(matches!(pressed[..], [Message::Play("wow")]), "{pressed:?}");
+    }
+}
+
+/// Scenery for the pictures of the layouts: a sky with a sun, and hills.
+fn scenery((width, height): (u32, u32), sky: [[u8; 3]; 2], hill: [u8; 3], fades: bool) -> Picture {
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    let (w, h) = (width as f32, height as f32);
+    for y in 0..height {
+        for x in 0..width {
+            let (u, v) = (x as f32 / w, y as f32 / h);
+            let sun = ((u - 0.68) * w / h).hypot(v - 0.36);
+            let glow = (1.0 - sun / 0.7).max(0.0).powi(2) * 110.0 + if sun < 0.09 { 70.0 } else { 0.0 };
+            let mut color = [0, 1, 2].map(|i| {
+                f32::from(sky[0][i]) + (f32::from(sky[1][i]) - f32::from(sky[0][i])) * v + glow
+            });
+            for (layer, shade) in [(0.0, 1.0), (1.0, 0.68), (2.0, 0.4)] {
+                let line = 0.56 + layer * 0.14
+                    + (u * (7.0 + layer * 3.0) + layer * 2.0).sin() * 0.07
+                    + (u * (19.0 - layer * 4.0)).sin() * 0.025;
+                if v > line {
+                    color = hill.map(|part| f32::from(part) * shade);
+                }
+            }
+            pixels.extend(color.map(|part| part.clamp(0.0, 255.0) as u8));
+            // As the publisher's does in the band.
+            let end = if fades { ((1.0 - u) / 0.4).min(1.0) } else { 1.0 };
+            pixels.push((end * 255.0) as u8);
+        }
+    }
+    let handle = iced::widget::image::Handle::from_rgba(width, height, pixels);
+    Picture::Raster { handle, width, height }
+}
+
+/// The pictures of the layouts in the questions of the first start. After a
+/// change of how the client looks, make them anew, here and in `assets`:
+/// `OPENBNET_SNAPSHOT_DIR=<folder> cargo test -p openbnet previews`, then
+/// `magick layout-….png -resize 800x -quality 90 assets/layout-….webp`.
+/// Over 2 MB in memory they would be missing from the first frame.
+#[test]
+fn previews() {
+    use crate::friends::{Friend, Status};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    let dusk = [[30, 34, 78], [196, 116, 110]];
+    let day = [[38, 92, 130], [190, 206, 190]];
+    let night = [[14, 22, 48], [70, 96, 140]];
+    for (name, slot, size, sky, hill) in [
+        ("background", Slot::Background, (600, 780), dusk, [58, 48, 92]),
+        ("background", Slot::Band, (900, 540), dusk, [58, 48, 92]),
+        ("banner-1", Slot::Banner, (1200, 420), day, [44, 92, 84]),
+        ("banner-2", Slot::Banner, (1200, 420), night, [30, 52, 84]),
+        ("card-1", Slot::Card, (640, 360), night, [34, 62, 92]),
+        ("card-2", Slot::Card, (640, 360), dusk, [86, 50, 74]),
+        ("card-3", Slot::Card, (640, 360), day, [58, 96, 66]),
+    ] {
+        add_picture(&mut app, name, slot, scenery(size, sky, hill, slot == Slot::Band));
+    }
+    // Without pictures the games have letters of openbnet's own.
+    let mut pages = Arc::unwrap_or_clone(app.presentations.take().unwrap());
+    for page in pages.products.values_mut() {
+        page.icon = None;
+        page.logo = None;
+    }
+    app.presentations = Some(Arc::new(pages));
+    let friend = |name: &str, status| Friend {
+        id: name.to_owned(),
+        battle_tag: format!("{name}#1000"),
+        status,
+        activity: None,
+        game: None,
+        favorite: false,
+        since: None,
+        note: None,
+        real_id: false,
+        full_name: None,
+    };
+    app.friends = Some(vec![
+        friend("Alex", Status::Online),
+        friend("Kim", Status::Online),
+        friend("Robin", Status::Online),
+        friend("Sam", Status::Offline(None)),
+    ].into());
+    for (look, name) in [(Layout::OpenBattlenet, "openbattlenet"), (Layout::Official, "official")] {
+        app.settings.client.layout = look;
+        crate::look::set(look);
+        render(&app, &format!("layout-{name}"));
+    }
+}
+
+/// Settings › Downloads, with all its parts, and "Scan for Games".
+#[test]
+fn downloads_page() {
+    use crate::app::downloading::{Change, Event as Downloading, ScanDialog};
+    use crate::settings::{AutoUpdates, Hours, RateLimit};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_installs(dir.path());
+    with_games(&mut app);
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::Downloads;
+    app.settings.downloading.folder = Some("/home/me/Games/Battle.net".into());
+    let down = |app: &App, name: &str, down: f32| {
+        write_after(client(app), name, NORMAL, |ui| {
+            ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+            let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -down };
+            ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+        });
+    };
+    render(&app, "settings-downloads");
+    down(&app, "settings-downloads-updates", 200.0);
+    down(&app, "settings-downloads-limits", 9000.0);
+    let settings = &mut app.settings.downloading;
+    settings.limit = RateLimit { on: true, rate: Some(2500) };
+    settings.hours = Hours { on: true, from: 23 * 60, to: 0 };
+    settings.updates = AutoUpdates::PerGame;
+    down(&app, "settings-downloads-limited", 9000.0);
+
+    let pressed = messages(&app, |ui| press(ui, t!("Scan for Games")));
+    assert!(matches!(pressed[..], [Message::Downloading(Downloading::Scan)]), "{pressed:?}");
+    let pressed = messages(&app, |ui| press(ui, t!("Pause updates when I launch a game")));
+    assert!(
+        matches!(pressed[..], [Message::Downloading(Downloading::Change(Change::PauseInGame(false)))]),
+        "{pressed:?}"
+    );
+    app.scan_dialog = Some(ScanDialog::Searching);
+    render(&app, "scan-searching");
+    app.scan_dialog = Some(ScanDialog::Done);
+    render(&app, "scan-done");
+    app.installs.clear();
+    render(&app, "scan-nothing");
+    app.scan_dialog = None;
+
+    let mut app = with_installs(dir.path());
+    with_games(&mut app);
+    app.settings.downloading.updates = AutoUpdates::PerGame;
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::GameSettings;
+    app.games_open.insert("fenris");
+    down(&app, "settings-game-updates", 300.0);
+}
+
+/// Settings › Safety, down to the end of the guide.
+#[test]
+fn safety_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Settings::default());
+    app.settings_open = true;
+    app.settings_page = app::SettingsPage::Safety;
+    render(&app, "settings-safety");
+    let online = messages(&app, |ui| press(ui, t!("Open in browser")));
+    assert!(matches!(online[..], [Message::Setup(crate::setup::Event::Safety)]), "{online:?}");
+    for (name, down) in [("guide", 320.0), ("starting", 1500.0), ("table", 2000.0), ("end", 90000.0)] {
+        write_after(client(&app), &format!("settings-safety-{name}"), NORMAL, |ui| {
+            ui.point_at(Point::new(NORMAL.width * 0.55, NORMAL.height * 0.6));
+            let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -down };
+            ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta })]);
+        });
+    }
+
+    let web = crate::setup::SAFETY;
+    let address = super::safety::address;
+    assert_eq!(address("#the-honest-part"), format!("{web}#the-honest-part"));
+    assert_eq!(address("PRIVACY.md"), web.replace("ACCOUNT-SAFETY", "PRIVACY"));
+    assert_eq!(address("https://example.com/a"), "https://example.com/a");
+}
+
+/// The questions of the first start, as they are answered.
+#[test]
+fn setup_snapshots() {
+    use crate::setup::{Event as Ask, Setup, Step};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Settings::default());
+    app.settings.client.layout = Layout::OpenBattlenet;
+    crate::look::set(Layout::OpenBattlenet);
+    let fresh = Setup::new(&Settings::default());
+    let draw = |app: &App, setup: &Setup, name: &str| {
+        write(super::setup(app, setup), &format!("setup-{name}"), super::SETUP_SIZE);
+    };
+    let mut setup = fresh.clone();
+    draw(&app, &setup, "services");
+    setup.update(Ask::Services(true), false);
+    setup.update(Ask::ServicesUnderstood(true), false);
+    draw(&app, &setup, "services-yes");
+    setup.update(Ask::Next, false);
+    draw(&app, &setup, "voice");
+    setup.update(Ask::Voice(true), false);
+    app.calling.offline = true;
+    draw(&app, &setup, "voice-offline");
+    app.calling.offline = false;
+    setup.update(Ask::VoiceUnderstood(true), false);
+    draw(&app, &setup, "voice-yes");
+    setup.update(Ask::Next, false);
+    assert_eq!(setup.step, Step::Layout);
+    draw(&app, &setup, "layout");
+    setup.update(Ask::Layout(Layout::Official), false);
+    crate::look::set(Layout::Official);
+    draw(&app, &setup, "layout-official");
+    crate::look::set(Layout::OpenBattlenet);
+    let mut off = fresh;
+    off.update(Ask::Services(false), false);
+    off.update(Ask::ServicesUnderstood(true), false);
+    off.update(Ask::Next, false);
+    draw(&app, &off, "voice-impossible");
+}
+
+/// "Next" is only there for who chose and ticked the box.
+#[test]
+fn the_first_question_needs_its_box() {
+    use crate::setup::{Event as Ask, Setup};
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), Settings::default());
+    let mut setup = Setup::new(&Settings::default());
+    let click = |setup: &Setup, words: &str| -> Vec<Message> {
+        let element = super::setup(&app, setup);
+        let mut ui = Simulator::with_size(iced::Settings::default(), super::SETUP_SIZE, element);
+        ui.click(words).unwrap();
+        ui.into_messages().collect()
+    };
+    assert!(click(&setup, "Next").is_empty());
+    let chosen = click(&setup, "Yes, turn them on");
+    assert!(matches!(chosen[..], [Message::Setup(Ask::Services(true))]), "{chosen:?}");
+    setup.update(Ask::Services(true), false);
+    assert!(click(&setup, "Next").is_empty());
+    setup.update(Ask::ServicesUnderstood(true), false);
+    let next = click(&setup, "Next");
+    assert!(matches!(next[..], [Message::Setup(Ask::Next)]), "{next:?}");
+    let safety = click(&setup, "Read the account safety guide");
+    assert!(matches!(safety[..], [Message::Setup(Ask::Safety)]), "{safety:?}");
+}
+
+/// How the band looks with the publisher's own art, which is not in this
+/// repository: `OPENBNET_ART_DIR` is a folder with pictures from openbnet's
+/// cache.
+#[test]
+#[ignore = "needs OPENBNET_ART_DIR"]
+fn art_in_the_band() {
+    let folder = std::env::var_os("OPENBNET_ART_DIR").expect("OPENBNET_ART_DIR");
+    let dir = tempfile::tempdir().unwrap();
+    for file in std::fs::read_dir(folder).unwrap().flatten() {
+        let mut app = with_installs(dir.path());
+        app.settings.client.layout = Layout::OpenBattlenet;
+        crate::look::set(Layout::OpenBattlenet);
+        let image = openbnet_content::Image::Raster(std::fs::read(file.path()).unwrap());
+        let picture = crate::media::decode(image, Slot::Band).unwrap();
+        add_picture(&mut app, "background", Slot::Band, picture);
+        let name = format!("art-{}", file.file_name().to_string_lossy());
+        render_sized(&app, &name, Size::new(1280.0, 800.0));
+    }
 }

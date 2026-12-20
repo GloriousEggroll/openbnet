@@ -26,32 +26,52 @@ enum State {
     Open,
 }
 
+/// Where a card opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// Under its control, with an arrow that points at it.
+    Below,
+    /// Right of it, without one: for a list at the window's left.
+    Right,
+}
+
 struct Hover<'a, Message> {
     control: Element<'a, Message>,
     card: Element<'a, Message>,
     /// Points from the card to the control. [`ARROW`] in size.
     arrow: Element<'a, Message>,
+    side: Side,
     enabled: bool,
 }
 
-/// `control`, with `card` opening under it. Not `enabled` while something
+/// `control`, with `card` opening beside it. Not `enabled` while something
 /// else is open.
 pub fn hover<'a, Message: 'a>(
     control: impl Into<Element<'a, Message>>,
     card: impl Into<Element<'a, Message>>,
     arrow: impl Into<Element<'a, Message>>,
+    side: Side,
     enabled: bool,
 ) -> Element<'a, Message> {
     Element::new(Hover {
         control: control.into(),
         card: card.into(),
         arrow: arrow.into(),
+        side,
         enabled,
     })
 }
 
-/// Where a card goes: centred under the control, inside the window.
-fn place(control: Rectangle, card: Size, window: Size) -> Point {
+/// Where a card goes: centred under the control or right of it, inside the
+/// window.
+fn place(control: Rectangle, card: Size, window: Size, side: Side) -> Point {
+    if side == Side::Right {
+        let lowest = (window.height - MARGIN - card.height).max(MARGIN);
+        return Point::new(
+            control.x + control.width + GAP,
+            (control.center_y() - card.height / 2.0).clamp(MARGIN, lowest),
+        );
+    }
     let furthest = (window.width - MARGIN - card.width).max(MARGIN);
     Point::new(
         (control.center_x() - card.width / 2.0).clamp(MARGIN, furthest),
@@ -61,10 +81,10 @@ fn place(control: Rectangle, card: Size, window: Size) -> Point {
 
 /// Whether the card stays open with the pointer here: on the control, on the
 /// card, or on the way from one to the other.
-fn holds(control: Rectangle, card: Rectangle, pointer: Point) -> bool {
-    let way = Rectangle {
-        height: (card.y - control.y).max(control.height),
-        ..control
+fn holds(control: Rectangle, card: Rectangle, pointer: Point, side: Side) -> bool {
+    let way = match side {
+        Side::Below => Rectangle { height: (card.y - control.y).max(control.height), ..control },
+        Side::Right => Rectangle { width: (card.x - control.x).max(control.width), ..control },
     };
     way.contains(pointer) || card.contains(pointer)
 }
@@ -229,6 +249,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Hover<'_, Message> {
                 card_tree,
                 arrow: &mut self.arrow,
                 arrow_tree,
+                side: self.side,
                 state,
             }))
         })
@@ -242,6 +263,7 @@ struct Card<'a, 'b, Message> {
     card_tree: &'b mut Tree,
     arrow: &'b mut Element<'a, Message>,
     arrow_tree: &'b mut Tree,
+    side: Side,
     state: &'b mut State,
 }
 
@@ -258,7 +280,7 @@ impl<Message> Overlay<Message, Theme, iced::Renderer> for Card<'_, '_, Message> 
     fn layout(&mut self, renderer: &iced::Renderer, window: Size) -> layout::Node {
         let limits = layout::Limits::new(Size::ZERO, window);
         let card = self.card.as_widget_mut().layout(self.card_tree, renderer, &limits);
-        let at = place(self.control, card.size(), window);
+        let at = place(self.control, card.size(), window, self.side);
         let limits = layout::Limits::new(Size::ZERO, ARROW);
         let arrow = self.arrow.as_widget_mut().layout(self.arrow_tree, renderer, &limits);
         // Over the card's border by a pixel, so the two are one shape.
@@ -282,9 +304,11 @@ impl<Message> Overlay<Message, Theme, iced::Renderer> for Card<'_, '_, Message> 
         self.card
             .as_widget()
             .draw(self.card_tree, renderer, theme, style, card, cursor, &window);
-        self.arrow
-            .as_widget()
-            .draw(self.arrow_tree, renderer, theme, style, arrow, cursor, &window);
+        if self.side == Side::Below {
+            self.arrow
+                .as_widget()
+                .draw(self.arrow_tree, renderer, theme, style, arrow, cursor, &window);
+        }
     }
 
     fn operate(
@@ -314,7 +338,7 @@ impl<Message> Overlay<Message, Theme, iced::Renderer> for Card<'_, '_, Message> 
             }
             Event::Mouse(_) => cursor
                 .position()
-                .is_none_or(|pointer| !holds(self.control, card.bounds(), pointer)),
+                .is_none_or(|pointer| !holds(self.control, card.bounds(), pointer, self.side)),
             _ => false,
         };
         if left {
@@ -370,17 +394,17 @@ mod tests {
     #[test]
     fn cards_stay_inside_the_window() {
         let (card, window) = (Size::new(160.0, 90.0), Size::new(600.0, 400.0));
-        assert_eq!(place(CONTROL, card, window), Point::new(45.0, 118.0));
+        assert_eq!(place(CONTROL, card, window, Side::Below), Point::new(45.0, 118.0));
         let left = Rectangle { x: 10.0, ..CONTROL };
-        assert_eq!(place(left, card, window).x, MARGIN);
+        assert_eq!(place(left, card, window, Side::Below).x, MARGIN);
         let right = Rectangle { x: 560.0, ..CONTROL };
-        assert_eq!(place(right, card, window).x, 432.0);
+        assert_eq!(place(right, card, window, Side::Below).x, 432.0);
     }
 
     #[test]
     fn the_pointer_can_go_from_the_control_to_the_card() {
         let card = Rectangle::new(Point::new(45.0, 118.0), Size::new(160.0, 90.0));
-        let holds = |x, y| holds(CONTROL, card, Point::new(x, y));
+        let holds = |x, y| holds(CONTROL, card, Point::new(x, y), Side::Below);
         assert!(holds(120.0, 80.0));
         assert!(holds(120.0, 114.0));
         assert!(holds(50.0, 200.0));
@@ -388,5 +412,23 @@ mod tests {
         assert!(!holds(160.0, 80.0));
         assert!(!holds(60.0, 114.0));
         assert!(!holds(120.0, 209.0));
+    }
+
+    #[test]
+    fn a_card_beside_a_list_is_level_with_its_entry() {
+        let window = Size::new(1000.0, 600.0);
+        let card = Size::new(200.0, 120.0);
+        let entry = Rectangle::new(Point::new(10.0, 300.0), Size::new(180.0, 40.0));
+        let at = place(entry, card, window, Side::Right);
+        assert_eq!(at, Point::new(190.0 + GAP, 260.0));
+        let card = Rectangle::new(at, card);
+        // The way from the one to the other keeps it open.
+        assert!(holds(entry, card, Point::new(193.0, 310.0), Side::Right));
+        assert!(!holds(entry, card, Point::new(193.0, 345.0), Side::Right));
+        // It stays in the window beside the first and the last entry.
+        let first = Rectangle { y: 10.0, ..entry };
+        assert_eq!(place(first, card.size(), window, Side::Right).y, MARGIN);
+        let last = Rectangle { y: 560.0, ..entry };
+        assert_eq!(place(last, card.size(), window, Side::Right).y, 600.0 - MARGIN - 120.0);
     }
 }

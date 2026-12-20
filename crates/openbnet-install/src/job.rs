@@ -55,7 +55,15 @@ struct Note {
 pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Result<(), Error> {
     let root = &order.root;
     let ribbit = Ribbit::new(transport, order.region);
-    let version = ribbit.version(&order.product)?;
+    let version = if order.ahead {
+        match ribbit.background(&order.product)? {
+            Some(version) => version,
+            // Released or taken back meanwhile.
+            None => return Ok(()),
+        }
+    } else {
+        ribbit.version(&order.product)?
+    };
     let record = ribbit.cdn(&order.product)?;
     let config = fetch_product_config(&transport, &record, &version.product_config)?;
     let cdn = Cdn::new(transport, record)?;
@@ -67,6 +75,9 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
 
     let installed = Install::detect(root)?;
     let old = installed.as_ref().and_then(|install| install.build(&order.product));
+    if order.ahead && old.is_none_or(|old| old.build_key == version.build_config) {
+        return Ok(());
+    }
     let tags = match old.filter(|old| !old.tags.is_empty()) {
         Some(old) => old.tags.clone(),
         None => plan::tags(&config, order.region, &plan::locale(&config, &order.locale)),
@@ -134,6 +145,11 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
         [0, 1, 2].map(of_group),
         missing.files.iter().map(|file| (place(&file.encoding), file.clone())).collect(),
     )?;
+    if order.ahead {
+        // The note and the files under their temporary names stay for the
+        // update, which goes on from here.
+        return Ok(());
+    }
 
     counters.set(State::Finishing);
     // Until here the version before is untouched and can be played.

@@ -9,12 +9,16 @@
 //! language as four letters: `enUS` where it is left out.
 
 use crate::Error;
+use crate::friends::refusal_code;
 use crate::proto::{self, Writer};
 use crate::rpc::Rpc;
 
 /// `bnet.protocol.resources.Resources`.
 pub const SERVICE: u32 = proto::service("bnet.protocol.resources.Resources");
 const GET_CONTENT_HANDLE: u32 = 1;
+
+/// The server's code for something that does not exist.
+const NOT_THERE: u32 = 4;
 
 /// A file with a program's data. It is the same for everyone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +40,8 @@ pub fn language(code: &str) -> Option<u32> {
 }
 
 /// Asks for the file of `stream` of `program` in `language`: see
-/// [`language`]. `None` is English.
+/// [`language`]. `None` is English. The answer is `None` where the program
+/// has no such file.
 pub fn content_handle(
     rpc: &mut impl Rpc,
     program: u32,
@@ -47,8 +52,11 @@ pub fn content_handle(
     if let Some(language) = language.filter(|language| *language != ENGLISH) {
         request = request.fixed32(3, language);
     }
-    let answer = rpc.call(SERVICE, GET_CONTENT_HANDLE, &request.finish())?;
-    Ok(read(&answer))
+    match rpc.call(SERVICE, GET_CONTENT_HANDLE, &request.finish()) {
+        Ok(answer) => Ok(read(&answer)),
+        Err(error) if refusal_code(&error) == Some(NOT_THERE) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 fn read(answer: &[u8]) -> Option<ContentHandle> {
@@ -74,6 +82,17 @@ mod tests {
         assert_eq!((found.region, found.usage, found.hash.len()), (1, 2, 32));
         assert_eq!(found.url, None);
         assert_eq!(content_handle(&mut server, 0x57_6f57, 5, None).unwrap(), None);
+    }
+
+    #[test]
+    fn a_program_without_the_file_is_no_failure() {
+        let mut server = FakeServer::answering([]);
+        for code in [4, 3] {
+            let refused = Error::LoginServer(format!("refused with code {code}"));
+            server.answers.push_back(Err(refused));
+        }
+        assert_eq!(content_handle(&mut server, 1, 2, None).unwrap(), None);
+        assert!(content_handle(&mut server, 1, 2, None).is_err());
     }
 
     #[test]

@@ -15,34 +15,35 @@ use super::bold;
 use super::icons::{Icon, icon};
 use crate::alerts::{Category, Cell, Column, Position, Section, Who};
 use crate::app::{App, Message, NotifyOption};
+use crate::look::Shade;
 use crate::theme;
 
 /// Official: `Phoenix--SettingsAccordionButton`, `background-color:
 /// #23252b`; under the pointer `#313337`.
-const FOLD: Color = Color::from_rgb8(0x23, 0x25, 0x2b);
-const FOLD_HOVER: Color = Color::from_rgb8(0x31, 0x33, 0x37);
+const FOLD: Shade = Shade::rgb(0x23, 0x25, 0x2b);
+const FOLD_HOVER: Shade = Shade::rgb(0x31, 0x33, 0x37);
 /// Official: `QFrame[style~="accordionPane"]`, `rgba(255,255,255,3%)`.
-const PANE: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.03);
+const PANE: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.03);
 /// Official: `QWidget[style~="settings"] *[style~="subheading3"]`,
 /// `rgba(255,255,255,72%)`, bold, upper case: TOAST and SOUND.
-const SUBHEADING: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
+const SUBHEADING: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
 /// Official: `Phoenix--DarkComboBox`, `rgba(255,255,255,6%)` with
 /// `rgba(255,255,255,72%)` words; hovered or focused `12%` and `#ffffff`;
 /// open `12%` and `48%`; disabled `12%` and `20%`.
-const COMBO: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.06);
-const COMBO_LIT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.12);
-const COMBO_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.72);
-const COMBO_OPEN_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.48);
+const COMBO: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.06);
+const COMBO_LIT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.12);
+const COMBO_TEXT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.72);
+const COMBO_OPEN_TEXT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.48);
 /// Official: `Phoenix--DarkComboBox QAbstractItemView::item:hover` and
 /// `:selected`, `rgba(255,255,255,6%)`.
-const COMBO_ITEM_LIT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0.06);
+const COMBO_ITEM_LIT: Shade = Shade::rgba(0xff, 0xff, 0xff, 0.06);
 /// Official: `Phoenix--StyledDialog[darktheme=true] QPushButton[style~=
 /// "link"]`, `#148eff`, bold; hovered `#47a6ff`.
-const LINK: Color = Color::from_rgb8(0x14, 0x8e, 0xff);
-const LINK_HOVER: Color = Color::from_rgb8(0x47, 0xa6, 0xff);
+const LINK: Shade = Shade::rgb(0x14, 0x8e, 0xff);
+const LINK_HOVER: Shade = Shade::rgb(0x47, 0xa6, 0xff);
 /// Official: `Phoenix--ClientSettingsDialog > QWidget > #contentContainer`,
 /// `#15171e`, which the confirmation over it shares.
-const CONFIRM_BACK: Color = Color::from_rgb8(0x15, 0x17, 0x1e);
+const CONFIRM_BACK: Shade = Shade::rgb(0x15, 0x17, 0x1e);
 
 /// Width of a cell of TOAST or SOUND.
 const CELL: f32 = 110.0;
@@ -174,21 +175,21 @@ where
                 pick_list::Status::Opened { .. } => (COMBO_LIT, COMBO_OPEN_TEXT),
             };
             pick_list::Style {
-                text_color,
-                placeholder_color: COMBO_TEXT,
-                handle_color: text_color,
+                text_color: text_color.get(),
+                placeholder_color: COMBO_TEXT.get(),
+                handle_color: text_color.get(),
                 background: background.into(),
                 border: Border { radius: 4.0.into(), ..Border::default() },
             }
         })
         .menu_style(|_| iced::overlay::menu::Style {
             background: theme::PAGE.into(),
-            border: Border { color: theme::MENU_LINE, width: 1.0, radius: 3.0.into() },
-            text_color: COMBO_TEXT,
-            selected_text_color: theme::TEXT,
+            border: Border { color: theme::MENU_LINE.get(), width: 1.0, radius: 3.0.into() },
+            text_color: COMBO_TEXT.get(),
+            selected_text_color: theme::TEXT.get(),
             selected_background: COMBO_ITEM_LIT.into(),
             shadow: Shadow {
-                color: Color::from_rgba8(0, 0, 0, 0.48),
+                color: Shade::rgba(0, 0, 0, 0.48).get(),
                 offset: Vector::new(0.0, 4.0),
                 blur_radius: 10.0,
             },
@@ -209,7 +210,7 @@ fn volume_style(enabled: bool) -> impl Fn(&iced::Theme, slider::Status) -> slide
         };
         slider::Style {
             rail: slider::Rail {
-                backgrounds: (filled.into(), Color::from_rgba8(0xff, 0xff, 0xff, 0.12).into()),
+                backgrounds: (filled.into(), Shade::rgba(0xff, 0xff, 0xff, 0.12).into()),
                 width: 4.0,
                 border: Border { radius: 2.0.into(), ..Border::default() },
             },
@@ -230,7 +231,7 @@ fn categories(app: &App) -> Element<'_, Message> {
     let link = button(text(all).size(12).font(bold()))
         .padding([0, 5])
         .style(|_, status| button::Style {
-            text_color: if matches!(status, button::Status::Hovered) { LINK_HOVER } else { LINK },
+            text_color: if matches!(status, button::Status::Hovered) { LINK_HOVER.get() } else { LINK.get() },
             ..button::Style::default()
         })
         .on_press(Message::NotifyFoldAll);
@@ -262,8 +263,8 @@ fn fold(app: &App, section: Section) -> Element<'_, Message> {
             };
             button::Style {
                 background: Some(back.into()),
-                text_color: theme::TEXT,
-                border: Border { color: back, width: 1.0, radius },
+                text_color: theme::TEXT.get(),
+                border: Border { color: back.get(), width: 1.0, radius },
                 ..button::Style::default()
             }
         })
@@ -282,7 +283,7 @@ fn fold(app: &App, section: Section) -> Element<'_, Message> {
         .width(Fill)
         .padding(Padding { top: 10.0, right: 8.0, bottom: 10.0, left: 22.0 })
         .style(|_| iced::widget::container::Style {
-            background: Some(Background::Color(PANE)),
+            background: Some(Background::Color(PANE.get())),
             border: Border { radius: iced::border::Radius::new(0.0).bottom(4.0), ..Border::default() },
             ..iced::widget::container::Style::default()
         });
@@ -360,9 +361,9 @@ pub(super) fn reset_dialog<'a>() -> Element<'a, Message> {
     let panel = container(panel).width(290).padding(Padding::new(0.0).top(4).right(4)).style(|_| {
         iced::widget::container::Style {
             background: Some(CONFIRM_BACK.into()),
-            border: Border { color: theme::LINE, width: 1.0, radius: 3.0.into() },
+            border: Border { color: theme::LINE.get(), width: 1.0, radius: 3.0.into() },
             shadow: Shadow {
-                color: Color::from_rgba8(0, 0, 0, 0.5),
+                color: Shade::rgba(0, 0, 0, 0.5).get(),
                 offset: Vector::new(0.0, 4.0),
                 blur_radius: 14.0,
             },
@@ -371,7 +372,7 @@ pub(super) fn reset_dialog<'a>() -> Element<'a, Message> {
     });
     let scrim = container(space()).width(Fill).height(Fill).style(|_| {
         iced::widget::container::Style {
-            background: Some(Color::from_rgba8(0, 0, 0, 0.35).into()),
+            background: Some(Shade::rgba(0, 0, 0, 0.35).into()),
             border: iced::border::rounded(4),
             ..iced::widget::container::Style::default()
         }
