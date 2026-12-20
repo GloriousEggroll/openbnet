@@ -853,6 +853,10 @@ impl Flow {
     }
 }
 
+/// A session that worked a moment ago has ended once the site has refused it
+/// this often in a row, a minute or so apart. Once can be a mishap of theirs.
+pub const REFUSALS: u8 = 3;
+
 /// The signed-in account and its library, as the client window shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountState {
@@ -867,6 +871,8 @@ pub struct AccountState {
     /// The site no longer accepts the session. What is known about the
     /// account stays, but nothing asks the site until the user signs in.
     pub needs_sign_in: bool,
+    /// How often in a row the site has refused the session, see [`REFUSALS`].
+    pub refused: u8,
 }
 
 impl AccountState {
@@ -878,6 +884,7 @@ impl AccountState {
             renewing: false,
             in_game_sign_in: false,
             needs_sign_in: false,
+            refused: 0,
         }
     }
 
@@ -926,6 +933,9 @@ impl AccountState {
     pub fn game_sign_in_finished(&mut self, succeeded: bool) {
         self.in_game_sign_in = false;
         self.needs_sign_in &= !succeeded;
+        if succeeded {
+            self.refused = 0;
+        }
     }
 
     /// Whether signing in again would get in nothing's way.
@@ -937,8 +947,10 @@ impl AccountState {
     /// attempt may work.
     pub fn renewal_finished(&mut self, result: &Result<(), AccountError>) {
         let was_renewing = std::mem::take(&mut self.renewing);
-        if was_renewing && *result == Err(AccountError::SignedOut) {
-            self.expired();
+        match result {
+            Err(AccountError::SignedOut) if was_renewing => self.expired(),
+            Ok(()) => self.refused = 0,
+            Err(_) => {}
         }
     }
 
@@ -952,6 +964,7 @@ impl AccountState {
                     eprintln!("openbnet: could not read all of the library: {part}");
                 }
                 self.library = Some(library);
+                self.refused = 0;
             }
             Err(AccountError::SignedOut) => self.expired(),
             // Renewing the session needed a sign-in that did not happen.
@@ -965,7 +978,13 @@ impl AccountState {
     }
 
     fn expired(&mut self) {
-        self.needs_sign_in = true;
+        self.refused = self.refused.saturating_add(1);
+        self.needs_sign_in = self.refused >= REFUSALS;
+    }
+
+    /// Whether the site refused the session, but maybe not for good.
+    pub fn in_doubt(&self) -> bool {
+        self.refused > 0 && !self.needs_sign_in
     }
 }
 
@@ -1473,6 +1492,15 @@ eu|1|1.0|zzz
         let mut account = signed_in();
         account.begin_refresh();
         account.refresh_finished(Err(AccountError::SignedOut));
+        assert!(account.in_doubt() && account.library.is_some());
+        // It was a mishap: counted from the start the next time.
+        account.begin_renewal();
+        account.renewal_finished(&Ok(()));
+        assert!(!account.in_doubt());
+        for _ in 0..REFUSALS {
+            assert!(!account.needs_sign_in && account.begin_renewal());
+            account.renewal_finished(&Err(AccountError::SignedOut));
+        }
         assert!(account.needs_sign_in && account.library.is_some());
         // Nothing asks the site again, but logging out works.
         assert!(!account.begin_refresh() && !account.begin_renewal());
@@ -1525,7 +1553,7 @@ eu|1|1.0|zzz
         assert!(!account.needs_sign_in);
         account.begin_renewal();
         account.renewal_finished(&gone);
-        assert!(account.needs_sign_in);
+        assert!(account.in_doubt());
     }
 
     fn flow(phase: Phase) -> Flow {

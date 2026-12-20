@@ -301,7 +301,8 @@ Where the login server (`us.actual.battle.net`, port 1119) cannot be reached,
 openbnet signs in to the account site alone, and Play asks for a sign-in
 later. With Battle.net's services off it is not asked at all, and the game
 shows its own login screen. `~/.local/share/openbnet/logs/sign-in.log` has the steps of the last
-sign-in, without anything secret.
+sign-in, without anything secret. `session.log` next to it has a line for each time
+the site refused the session: what was asked and the HTTP status.
 
 "Play without signing in", in the menu beside Play, leaves it to the game's
 own login screen. What exactly signing in adds to a game's start, with the

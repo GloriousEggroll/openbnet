@@ -6543,6 +6543,7 @@ impl App {
                 if let Some(account) = &mut self.account {
                     account.refresh_finished(result);
                 }
+                self.renew_if_in_doubt();
                 let play = match self.play_later.take() {
                     Some(product) if self.launching.remove(product).is_some() => {
                         self.play(product)
@@ -6569,6 +6570,7 @@ impl App {
                 if let Some(account) = &mut self.account {
                     account.renewal_finished(&result);
                 }
+                self.renew_if_in_doubt();
                 Task::batch([self.open_game_sign_in(), self.catch_up_library()])
             }
             Message::SignOut => {
@@ -6797,6 +6799,13 @@ impl App {
         };
         self.toasts.push(toast);
         timer
+    }
+
+    /// The next tick asks again whether a session just refused has ended.
+    fn renew_if_in_doubt(&mut self) {
+        if self.account.as_ref().is_some_and(AccountState::in_doubt) {
+            self.last_renewal = None;
+        }
     }
 
     /// Uses the session so it does not lapse, unless something else is using
@@ -10661,7 +10670,7 @@ mod tests {
         assert_eq!(app.primary("wow").label, "Sign in to World of Warcraft");
         // The refresh uses the session, so the window waits for it.
         assert!(!app.game_sign_in.as_ref().unwrap().open);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.game_sign_in.as_ref().unwrap().open);
         // And nothing else uses the session from now on.
         send(&mut app, Message::SignInAgain);
@@ -10757,7 +10766,7 @@ mod tests {
         press_play(&mut app, no_token());
         assert!(!app.game_sign_in.as_ref().unwrap().open);
         send(&mut app, Message::CancelGameSignIn);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.game_sign_in.is_none());
     }
 
@@ -11017,6 +11026,12 @@ mod tests {
         }
     }
 
+    /// The site refuses the session once more than it may.
+    fn refuse_library(app: &mut App) {
+        app.account.as_mut().unwrap().refused = model::REFUSALS - 1;
+        send(app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+    }
+
     /// As at a start with a saved account, whose library is refreshing.
     fn open_client(app: &mut App) {
         let library = Library {
@@ -11061,10 +11076,14 @@ mod tests {
         assert!(!renewing(&app));
         assert!(app.toasts.is_empty());
 
-        // Again at the next tick, and this time the site refuses it.
-        send(&mut app, Message::Tick);
-        assert!(renewing(&app));
-        send(&mut app, Message::Renewed(Err(AccountError::SignedOut)));
+        // Again at the next ticks, and now the site refuses it. The client
+        // stays until that is certain.
+        for _ in 0..model::REFUSALS {
+            assert!(app.client_window.is_some());
+            send(&mut app, Message::Tick);
+            assert!(renewing(&app));
+            send(&mut app, Message::Renewed(Err(AccountError::SignedOut)));
+        }
         assert!(app.account.as_ref().unwrap().needs_sign_in);
         assert!(app.client_window.is_none());
         assert_eq!(app.flow.phase, model::Phase::SigningIn);
@@ -11083,7 +11102,7 @@ mod tests {
         };
         open_client(&mut app);
         app.page = Page::Web(WebPage::Shop);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.client_window.is_none() && app.login_window.is_none());
         assert_eq!(app.flow.phase, model::Phase::SigningIn);
 
@@ -11094,14 +11113,14 @@ mod tests {
         assert!(app.client_window.is_some() && app.page == Page::Web(WebPage::Shop));
 
         // Another one starts without.
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         send(&mut app, finished(Ok(someone("Other#2"))));
         let account = app.account.as_ref().unwrap();
         assert_eq!(account.profile, someone("Other#2"));
         assert!(account.refreshing && account.library.is_none());
 
         // Not signing in ends openbnet.
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         send(&mut app, finished(Err(AccountError::BrowserClosed)));
         assert!(app.client_window.is_none());
         assert_eq!(app.flow.phase, model::Phase::Exiting);
@@ -11134,7 +11153,7 @@ mod tests {
         let mut app = app(dir.path());
         open_client(&mut app);
         app.launching.insert("fenris".to_owned(), Launching::Running);
-        send(&mut app, Message::LibraryRefreshed(Err(AccountError::SignedOut)));
+        refuse_library(&mut app);
         assert!(app.client_window.is_some());
         let product = "fenris".to_owned();
         let event = LaunchEvent::Exited(Ok(0));

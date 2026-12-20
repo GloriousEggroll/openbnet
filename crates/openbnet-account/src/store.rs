@@ -101,6 +101,14 @@ impl Store {
             return Ok(Some(session));
         }
         let Some(profile) = self.profile() else { return Ok(None) };
+        // The profile is only in a file of its own when the cookies went to
+        // the keyring. One that does not run just now still has them.
+        if !self.ask
+            && let Some(vault) = &self.vault
+            && let Err(Error::NoKeyring) = vault.get(SESSION, false)
+        {
+            return Err(Error::Keyring("it is not running".to_owned()));
+        }
         Ok(self.secret(SESSION)?.map(|cookies| Session { profile, cookies }))
     }
 

@@ -34,17 +34,16 @@ pub struct ShopCard {
 }
 
 /// Asks about the cards `ids`, and about the products whose pages have the
-/// names `products`, which are the keys of their answers. The session of the
-/// shop lives no longer than this; `cookies` stay as they are.
+/// names `products`, which are the keys of their answers. `cookies` are
+/// afterwards what the sites made of them.
 pub(crate) fn cards(
     http: &dyn Http,
-    cookies: &[Cookie],
+    cookies: &mut Vec<Cookie>,
     ids: &[String],
     products: &[String],
 ) -> Result<HashMap<String, ShopCard>, Error> {
-    let mut cookies = cookies.to_vec();
-    http.get(LOGIN_URL, &mut cookies, PAGE_LIMIT)?;
-    if !is_user(&http.get(USER_URL, &mut cookies, JSON_LIMIT)?.body) {
+    http.get(LOGIN_URL, cookies, PAGE_LIMIT)?;
+    if !is_user(&http.get(USER_URL, cookies, JSON_LIMIT)?.body) {
         return Err(Error::SessionExpired);
     }
     let lang = openbnet_core::locale::current().dashed;
@@ -52,7 +51,7 @@ pub(crate) fn cards(
     for name in products.iter().filter(|name| is_name(name)) {
         // One that the shop no longer has must not cost the others.
         let url = format!("{PRODUCT_URL}?slug={name}&lang={lang}");
-        let answer = http.get(&url, &mut cookies, JSON_LIMIT);
+        let answer = http.get(&url, cookies, JSON_LIMIT);
         let (status, body) = answer.map(|reply| (reply.status, reply.body)).unwrap_or_default();
         if let Some(card) = product(&body) {
             found.insert(name.clone(), card);
@@ -68,7 +67,7 @@ pub(crate) fn cards(
         return Ok(found);
     }
     let question = serde_json::json!({ "cardIds": ids, "lang": lang }).to_string();
-    let reply = http.send(CARDS_URL, Some(&question), &mut cookies, JSON_LIMIT)?;
+    let reply = http.send(CARDS_URL, Some(&question), cookies, JSON_LIMIT)?;
     match reply.status {
         200 => {}
         // Nothing to say about them.
@@ -233,7 +232,7 @@ mod tests {
     fn without_a_session_the_shop_knows_nobody() {
         let ids = ["bltcfa07a20b8dd928b".to_owned()];
         assert!(matches!(
-            cards(&crate::http::Web::default(), &[], &ids, &[]),
+            cards(&crate::http::Web::default(), &mut Vec::new(), &ids, &[]),
             Err(Error::SessionExpired)
         ));
     }

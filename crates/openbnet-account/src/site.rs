@@ -43,10 +43,17 @@ pub(crate) fn ensure_session(
     if state.authenticated {
         return Ok(state);
     }
-    http.get(LOGIN_URL, cookies, PAGE_LIMIT)?;
+    let page = http.get(LOGIN_URL, cookies, PAGE_LIMIT)?;
     let state = check(http, cookies)?;
     if state.authenticated {
         Ok(state)
+    } else if page.status != 200 {
+        // Those it does not know are shown the sign-in page. Anything else
+        // is trouble on the site, and says nothing about the session.
+        Err(Error::Http {
+            url: LOGIN_URL.to_owned(),
+            message: format!("HTTP status {}", page.status),
+        })
     } else {
         Err(Error::SessionExpired)
     }
@@ -327,6 +334,19 @@ pub(crate) mod tests {
         assert_eq!(http.requests.borrow()[0].1, ["SESSIONID"]);
     }
 
+    /// What tells a site in trouble from one that does not know the session.
+    #[test]
+    #[ignore = "needs network"]
+    fn visitors_are_shown_the_sign_in_page() {
+        for http in [&crate::http::Web::default() as &dyn Http, &crate::http::Plain] {
+            let mut cookies = Vec::new();
+            assert!(!check(http, &mut cookies).unwrap().authenticated);
+            let page = http.get(LOGIN_URL, &mut cookies, PAGE_LIMIT).unwrap();
+            assert_eq!(page.status, 200);
+            assert!(!check(http, &mut cookies).unwrap().authenticated);
+        }
+    }
+
     #[test]
     fn expired_session_is_renewed_through_the_login_url() {
         let http = FakeHttp {
@@ -354,6 +374,15 @@ pub(crate) mod tests {
             Err(Error::SessionExpired)
         ));
         assert_eq!(http.urls(), [API_URL, LOGIN_URL, API_URL]);
+    }
+
+    #[test]
+    fn a_site_in_trouble_does_not_end_the_session() {
+        let http = FakeHttp::default();
+        http.signed_out();
+        http.reply(LOGIN_URL, 503, "text/html", "<html>busy</html>");
+        let result = ensure_session(&http, &mut vec![cookie("OLD")]);
+        assert!(matches!(result, Err(Error::Http { .. })));
     }
 
     #[test]

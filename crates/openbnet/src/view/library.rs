@@ -15,7 +15,7 @@ use super::{bold, menu, retry, rounded_picture, semibold};
 use crate::app::{App, Menu, Message};
 use crate::model::MenuEntry;
 use crate::popup::{Width, popup};
-use crate::shelf::{Collection, Entry, Sort};
+use crate::shelf::{Collection, Entry};
 use crate::look::{Each, Shade, is_own};
 use crate::theme;
 
