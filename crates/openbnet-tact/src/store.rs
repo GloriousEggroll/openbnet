@@ -45,9 +45,11 @@ const INDEX_VERSION: u16 = 7;
 const INDEX_HEADER: usize = 16;
 /// Offset of the block with the entries: two guarded headers precede it.
 const INDEX_ENTRIES: usize = 40;
-/// Room for later additions, which the official client leaves after the
-/// entries, and the granularity of the file size.
+/// Room for later additions, which has to be after the entries, from the next
+/// page on, and the granularity of the file size. With less room, games and
+/// the official client take the whole storage for damaged.
 const INDEX_ROOM: usize = 0x7800;
+const INDEX_PAGE: usize = 0x1000;
 const INDEX_STEP: usize = 0x10000;
 
 const SHMEM: &str = "shmem";
@@ -206,10 +208,15 @@ fn check_object(blte: &[u8], key: &ShortKey) -> Result<()> {
     Ok(())
 }
 
+/// How big an index file is whose entries end at `end`.
+fn index_size(end: usize) -> usize {
+    (end.next_multiple_of(INDEX_PAGE) + INDEX_ROOM).next_multiple_of(INDEX_STEP)
+}
+
 /// The content of an index file.
 fn index_bytes(bucket: usize, entries: &[Entry]) -> Vec<u8> {
     let end = INDEX_ENTRIES + entries.len() * ENTRY;
-    let mut out = vec![0; (end + INDEX_ROOM).next_multiple_of(INDEX_STEP)];
+    let mut out = vec![0; index_size(end)];
     out[..4].copy_from_slice(&(INDEX_HEADER as u32).to_le_bytes());
     out[8..10].copy_from_slice(&INDEX_VERSION.to_le_bytes());
     out[10] = bucket as u8;
@@ -1003,7 +1010,9 @@ fn load(dir: &Path, versions: [u32; BUCKETS], sizes: &BTreeMap<u16, u64>) -> Res
                 used += u64::from(at.size);
             }
         }
-        let is_changed = entries.len() != count;
+        // openbnet once left too little room in some.
+        let is_short = bytes.len() < index_size(INDEX_ENTRIES + count * ENTRY);
+        let is_changed = entries.len() != count || is_short;
         *bucket = Bucket { version, entries: Arc::new(entries), is_changed, ..Bucket::default() };
     }
 

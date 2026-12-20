@@ -659,3 +659,34 @@ fn a_version_named_for_the_menu_goes_by_that_name() {
     assert_eq!(catalog.products["sgx"].name.as_deref(), Some("Saga"));
     assert_eq!(catalog.products["sgx"].menu_name.as_deref(), Some("Saga: Extra"));
 }
+
+/// What Diablo II: Resurrected's has: a fragment for accounts with a license.
+#[test]
+fn the_art_of_an_expansion_is_kept_apart() {
+    let name = EXPANSION_ART[0];
+    let art = json!({
+        "fragment_id": name,
+        "files": {"default": {"art#LOGO": file("expansion_logo.png")}},
+        "products": [{"id": "SG", "base": {"logo": "art#LOGO"}}],
+    });
+    let catalog = assemble(&root(&[]), &[saga(), art], Region::Us);
+    let game = catalog.product("sg").unwrap();
+    assert_eq!(name_of(&game.logo), "logo.png");
+    let edition = game.editions.iter().find(|edition| edition.id == name).unwrap();
+    assert_eq!(name_of(&edition.logo), "expansion_logo.png");
+    assert_eq!(edition.background, None);
+
+    // Only this one is had without knowing the licenses, and not where the
+    // publisher says it is not for.
+    let of = |name: &str| {
+        let hash = md5_hex(name.as_bytes());
+        json!({"hash": hash, "name": name, "requires": {"all_of": [
+            {"not": {"include": "CN", "type": "login_region"}},
+            {"licenses": [1], "type": "licenses"},
+        ]}})
+    };
+    let root = json!({"fragments": [of(name), of("other")]});
+    assert_eq!(fragment_hashes(&root, Region::Us), [md5_hex(name.as_bytes())]);
+    let nowhere = json!({"fragments": [{"hash": md5_hex(b"x"), "name": name, "requires": false}]});
+    assert!(fragment_hashes(&nowhere, Region::Us).is_empty());
+}

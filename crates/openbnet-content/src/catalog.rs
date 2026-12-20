@@ -12,7 +12,8 @@
 //! - `files` and `strings` resolve the references (`game#LOGO`) used above.
 //!
 //! Some fragments have conditions and adjust games described by others. Those
-//! whose condition certainly holds are applied ([`holds`]).
+//! whose condition certainly holds are applied ([`holds`]), and what some say
+//! about accounts with an expansion is kept apart ([`EXPANSION_ART`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -255,9 +256,11 @@ fn root_of(config: &[u8]) -> Result<String, Error> {
 fn fragment_hashes(root: &Value, region: Region) -> Vec<String> {
     let mut hashes: Vec<String> = Vec::new();
     for fragment in array(root, "fragments") {
-        let applies = fragment
-            .get("requires")
-            .is_none_or(|condition| condition.is_null() || holds(condition, region) == Some(true));
+        let is_art = string(fragment, "name").is_some_and(|name| EXPANSION_ART.contains(&name));
+        let applies = fragment.get("requires").is_none_or(|condition| {
+            let holds = holds(condition, region);
+            condition.is_null() || holds == Some(true) || (is_art && holds.is_none())
+        });
         if let Some(hash) = string(fragment, "hash")
             && applies
             && is_hash(hash)
@@ -445,6 +448,11 @@ fn assemble(root: &Value, fragments: &[Value], region: Region) -> Catalog {
         for product in array(document, "products") {
             if let (Some(id), Some(base)) = (string(product, "id"), product.get("base")) {
                 let mut base = base.clone();
+                if let Some(art) =
+                    string(document, "fragment_id").filter(|id| EXPANSION_ART.contains(id))
+                {
+                    base = json!({ VARIANTS: { art: { LOOK: base } } });
+                }
                 // Kept with the base, which has nothing of that name.
                 if let (Some(fields), Some(variants)) =
                     (base.as_object_mut(), product.get("variants"))
@@ -744,6 +752,12 @@ impl<'a> Names<'a> {
 
 /// What a product is to accounts with certain licenses.
 const VARIANTS: &str = "variants";
+/// How all versions of a game look to them, in a variant made here of one of
+/// [`EXPANSION_ART`].
+const LOOK: &str = "look";
+/// Fragments with the art of a game for accounts that have the license of an
+/// expansion. Diablo II: Resurrected's, for Reign of the Warlock.
+const EXPANSION_ART: &[&str] = &["osi_row_x2_art_override"];
 
 /// One version of a game, with the places its description is spread over.
 struct Version<'a> {
@@ -809,7 +823,8 @@ impl Version<'_> {
     fn editions(&self) -> Vec<Edition> {
         let mut editions: Vec<Edition> = object_entries(self.base, VARIANTS)
             .filter_map(|(id, variant)| {
-                let look = variant.get("types")?.get(self.id)?;
+                let own = variant.get("types").and_then(|types| types.get(self.id));
+                let look = own.or_else(|| variant.get(LOOK))?;
                 let edition = Edition {
                     id: id.to_owned(),
                     logo: self.names.file(look, "logo"),

@@ -9517,10 +9517,19 @@ impl App {
 /// Expansions that change how their game looks, and the cards of the shop for
 /// the products that have them. It has none for Diablo IV's first one
 /// (`FenX1`), so that cannot be told.
-const EXPANSIONS: &[(&str, &[&str])] = &[(
-    "FenX2",
-    &["blt0a11974afe6fcf09", "blt10d202fda7e4bf57", "blt120ade6f2fd3a2ec", "blt5d94c1c0d75f49c8"],
-)];
+const EXPANSIONS: &[(&str, &[&str])] = &[
+    (
+        "FenX2",
+        &[
+            "blt0a11974afe6fcf09",
+            "blt10d202fda7e4bf57",
+            "blt120ade6f2fd3a2ec",
+            "blt5d94c1c0d75f49c8",
+        ],
+    ),
+    // Diablo II: Resurrected's, Reign of the Warlock.
+    ("osi_row_x2_art_override", &["bltb4b9a9494b1b49ef"]),
+];
 
 /// The window with the patch notes of a game.
 pub struct Notes {
@@ -11257,6 +11266,26 @@ mod tests {
         assert_eq!(app.art(), &image("own"));
         send(&mut app, Message::ShopCardsLoaded { asked, result: answer(false) });
         assert_eq!(app.art(), &general);
+    }
+
+    #[test]
+    fn reign_of_the_warlock_changes_the_logo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let logo = Some(ImageRef::Catalog { hash: "x".to_owned(), name: "x".to_owned() });
+        let (id, cards) = EXPANSIONS[1];
+        let mut presentations = Arc::unwrap_or_clone(catalog(&["osi"]));
+        presentations.products.get_mut("osi").unwrap().editions =
+            vec![Edition { id: id.to_owned(), logo: logo.clone(), background: None }];
+        app.presentations = Some(Arc::new(presentations));
+        send(&mut app, Message::SelectTitle("diablo2r"));
+        let art = app.art().clone();
+        assert_ne!(app.logo(), &logo);
+        let card = ShopCard { owned: true, ..ShopCard::default() };
+        let result = Ok(HashMap::from([(cards[0].to_owned(), card)]));
+        let asked = app.mine.account;
+        send(&mut app, Message::ShopCardsLoaded { asked, result });
+        assert_eq!((app.logo(), app.art()), (&logo, &art));
     }
 
     #[test]

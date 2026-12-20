@@ -467,3 +467,43 @@ fn a_real_storage_is_understood() {
     drop(store);
     assert_eq!(files(&dir), before);
 }
+
+/// The sizes of indexes the official client wrote, whose entries end there.
+#[test]
+fn an_index_has_room_from_the_next_page_on() {
+    for (end, size) in [
+        (0x28, 0x10000),
+        (0x27fdc, 0x30000),
+        // 0x7800 fit after these too, but not from the page's end.
+        (0x28240, 0x40000),
+        (0x218a3a, 0x230000),
+        (0x2178b8, 0x220000),
+        (0x12d1d4, 0x140000),
+    ] {
+        assert_eq!(index_size(end), size, "{end:#x}");
+    }
+}
+
+#[test]
+fn an_index_with_too_little_room_is_written_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let (key, blte) = object(1, 100);
+    store.write(&key, &blte).unwrap();
+    store.flush().unwrap();
+    drop(store);
+    let path = |dir: &Path| {
+        let bucket = format!("{:02x}", bucket_of(&short(&key)));
+        let name = files(dir).into_iter().find(|name| name.starts_with(&bucket)).unwrap();
+        dir.join(name)
+    };
+    let before = path(dir.path());
+    let bytes = fs::read(&before).unwrap();
+    fs::write(&before, &bytes[..0x8000]).unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    store.flush().unwrap();
+    assert_eq!(store.read(&key).unwrap(), blte);
+    drop(store);
+    assert_ne!(path(dir.path()), before);
+    assert!(fs::read(path(dir.path())).unwrap() == bytes);
+}
