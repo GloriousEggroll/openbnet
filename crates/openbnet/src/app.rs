@@ -2144,8 +2144,9 @@ impl App {
 
     /// What the open game shows to those who do not have it.
     pub fn starter(&self) -> Option<&content::Starter> {
-        (self.has_game(self.title) == Some(false))
-            .then(|| self.presentation(self.product()).map(|shown| &shown.starter))?
+        // A game in Game Pass is shown as one of the account's own, to install.
+        let lacks = self.has_game(self.title) == Some(false) && !self.in_game_pass(self.title);
+        lacks.then(|| self.presentation(self.product()).map(|shown| &shown.starter))?
     }
 
     /// The shop's page in the place of the news.
@@ -10774,6 +10775,10 @@ mod tests {
         assert!(app.button_hint("ark").unwrap().contains("Game Pass"));
         let (handoff, license) = app.handoff("ark").unwrap();
         assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "US"));
+        // Its page has Install, not the shop's choice of products.
+        send(&mut app, Message::SelectTitle(shelf::intern(&shelf::outside_id("ARK"))));
+        assert_eq!(app.product(), "ark");
+        assert!(app.starter().is_none());
     }
 
     #[test]
