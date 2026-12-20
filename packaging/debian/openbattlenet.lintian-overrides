@@ -1,0 +1,3 @@
+# openbnet-gamelogin.exe is intentionally a Windows PE32+ helper run inside
+# each game's Wine/Proton prefix to write login tokens into its registry.
+openbattlenet: binary-from-other-architecture [usr/libexec/openbnet/openbnet-gamelogin.exe]

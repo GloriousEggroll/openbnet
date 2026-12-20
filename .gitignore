@@ -1,2 +1,6 @@
 /target
 GIPHY.key
+/packaging/arch/openbnet/
+/packaging/arch/pkg/
+/packaging/arch/src/
+/packaging/arch/*.pkg.tar.*

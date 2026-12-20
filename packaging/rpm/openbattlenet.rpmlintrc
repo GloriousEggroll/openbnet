@@ -1,0 +1,6 @@
+# rpmlint -r packaging/rpm/openbattlenet.rpmlintrc ...
+# Technical terms (openbnet, umu, Battle.net) are not misspellings.
+addFilter("spelling-error")
+addFilter("summary-not-capitalized")
+# openbnet-gamelogin.exe is intentionally a Windows PE32+ helper run in Proton/Wine.
+addFilter("openbattlenet.*binary-from-other-architecture")

@@ -1,0 +1,79 @@
+# Maintainer: GloriousEggroll <gloriouseggroll@gmail.com>
+#
+# Builds openbattlenet from the git checkout this PKGBUILD lives in:
+#   cd packaging/arch && makepkg -si
+# Only committed changes are built (makepkg clones the local repo).
+#
+# Note: openbnet-gamelogin.exe is not built here because Arch does not package
+# rust-std for x86_64-pc-windows-gnu. With rustup and mingw-w64-gcc, build it
+# separately (see README.md) and place it in /usr/libexec/openbnet/.
+
+pkgname=openbattlenet-git
+_pkgname=openbattlenet
+_srcname=openbnet
+pkgver=0.1.0.r68.g487fb5a
+pkgrel=1
+pkgdesc="Open-source game launcher for Battle.net titles on Linux"
+url="https://github.com/GloriousEggroll/openbnet"
+arch=('x86_64')
+license=('GPL-3.0-or-later' 'GPL-3.0-only' 'CC-BY-4.0' 'Unicode-3.0')
+depends=('cairo' 'glib2' 'glibc' 'gtk4' 'libgcc' 'libsoup3' 'pango' 'python'
+         'webkitgtk-6.0' 'wpewebkit')
+makedepends=('cargo' 'cmake' 'git' 'pkgconf')
+checkdepends=('xorg-server-xvfb')
+optdepends=('libpulse: voice chat device settings'
+            'vulkan-icd-loader: GPU rendering'
+            'umu-launcher: system umu-run instead of the bundled zipapp')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+options=('!lto' '!debug')
+source=("$_srcname::git+file://${startdir}/../..")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_srcname"
+  local ver
+  ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+  printf '%s.r%s.g%s' "$ver" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "$_srcname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_srcname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+  cargo build --frozen --release -p openbnet-webview
+  cargo build --frozen --release -p openbnet-webpane
+}
+
+check() {
+  cd "$_srcname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --release
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    cargo test --frozen --release -p openbnet-webview
+  else
+    xvfb-run -a cargo test --frozen --release -p openbnet-webview
+  fi
+  cargo test --frozen --release -p openbnet-webpane
+}
+
+package() {
+  cd "$_srcname"
+  install -Dm755 target/release/openbattlenet "$pkgdir/usr/bin/openbattlenet"
+  install -Dm755 target/release/openbnet-voice "$pkgdir/usr/libexec/openbnet/openbnet-voice"
+  install -Dm755 target/release/openbnet-webview "$pkgdir/usr/libexec/openbnet/openbnet-webview"
+  install -Dm755 target/release/openbnet-webpane "$pkgdir/usr/libexec/openbnet/openbnet-webpane"
+  install -Dm644 crates/openbnet/assets/openbattlenet.desktop "$pkgdir/usr/share/applications/openbattlenet.desktop"
+  install -Dm644 crates/openbnet/assets/openbattlenet.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/openbattlenet.svg"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$_pkgname/README.md"
+  install -Dm644 COPYING "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}

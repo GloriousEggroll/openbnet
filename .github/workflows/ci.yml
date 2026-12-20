@@ -1,0 +1,262 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Every push and pull request runs dependency checks, tests, builds (including
+# openbnet-webview, openbnet-webpane on Arch Linux, and openbnet-gamelogin.exe),
+# MSRV, and the .deb, .rpm and binary tarball. Pushing a tag vX.Y.Z (see
+# `just bump`) also publishes them as a GitHub release.
+#
+# Every build and test step is a recipe in the justfile, so CI runs what a
+# developer runs (`just ci` is the test job). Steps here only install tools.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  supply-chain:
+    # Known vulnerabilities, licences and sources of every dependency.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install cargo-deny and just
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y just
+          cargo install --locked cargo-deny
+
+      - name: Dependencies
+        run: just deny
+
+  test:
+    # Default workspace members and openbnet-webview (GTK 4 / WebKitGTK 6.0).
+    # Format, clippy and doc checks run advisory until pre-existing diffs and
+    # warnings on main are resolved.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev \
+            desktop-file-utils xvfb xauth just
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+
+      # The same steps as `just ci`, one at a time so each shows up on its own.
+      - name: Format (advisory)
+        continue-on-error: true
+        run: just fmt-check
+
+      - name: Clippy (advisory)
+        continue-on-error: true
+        run: just clippy
+
+      - name: Docs (advisory)
+        continue-on-error: true
+        run: just doc
+
+      - name: Unit tests
+        run: just test
+
+      - name: Unit tests (openbnet-webview)
+        run: xvfb-run -a just test-webview
+
+      - name: Build
+        run: just build
+
+      - name: Build (openbnet-webview)
+        run: just build-webview
+
+  webpane:
+    # Built on Arch Linux because Ubuntu 24.04 and official Fedora repos do
+    # not ship WPE WebKit 2.54+.
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git rust cmake pkgconf \
+            wpewebkit libsoup3 libxkbcommon just
+
+      - uses: actions/checkout@v7
+
+      - name: Unit tests (openbnet-webpane)
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          just test-webpane
+
+      - name: Build (openbnet-webpane)
+        run: just build-webpane
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openbnet-webpane
+          path: target/release/openbnet-webpane
+
+  gamelogin:
+    # Windows helper that writes Battle.net login tokens into a game's prefix.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install MinGW cross-compiler and just
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 just
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
+
+      - name: Build (openbnet-gamelogin.exe)
+        run: just build-gamelogin
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openbnet-gamelogin
+          path: target/x86_64-pc-windows-gnu/release/openbnet-gamelogin.exe
+
+  msrv:
+    # rust-version in Cargo.toml: 1.92.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev just
+
+      - name: Rust 1.92
+        run: rustup toolchain install 1.92 --profile minimal
+
+      - name: Check
+        run: just msrv
+
+  deb:
+    # Built on Ubuntu 24.04 because libwebkitgtk-6.0-dev is not available on
+    # Ubuntu 22.04. openbnet-webpane is excluded (no WPE WebKit 2.54+ in apt).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev \
+            gcc-mingw-w64-x86-64 dpkg-dev lintian desktop-file-utils just
+
+      - name: Rust toolchain and cargo-deb
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
+          cargo install --locked cargo-deb
+
+      - name: Build .deb
+        run: just deb
+
+      - name: Lint
+        run: just deb-lint
+
+      - name: Binary tarball
+        run: just tarball
+
+      - name: Install, check files and linking, remove, purge
+        run: just deb-smoke
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openbattlenet-deb
+          path: |
+            target/debian/*.deb
+            target/openbattlenet-*-x86_64-linux.tar.gz
+
+  rpm:
+    # Built on Fedora without openbnet-webpane (no wpewebkit in official repos;
+    # the spec supports `--with webpane` when a Copr repo provides it).
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    env:
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Install rpm tooling
+        run: dnf -y install git rpm-build rpmlint just
+
+      - uses: actions/checkout@v7
+
+      - name: Install the spec's BuildRequires
+        run: dnf -y builddep packaging/rpm/openbattlenet.spec
+
+      - name: Build .src.rpm and .rpm
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          just rpm
+
+      - name: Lint
+        run: just rpm-lint
+
+      - name: Install, check files and linking, remove
+        run: just rpm-smoke
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openbattlenet-rpm
+          path: |
+            target/rpm/RPMS/*/*.rpm
+            target/rpm/SRPMS/*.rpm
+            target/rpm/SOURCES/*-vendor.tar.xz
+
+  release:
+    # A vX.Y.Z tag publishes everything the jobs above built.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [supply-chain, test, webpane, gamelogin, msrv, deb, rpm]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install just
+        run: sudo apt-get update && sudo apt-get install -y just
+
+      - name: Tag matches the version in Cargo.toml
+        run: just check-tag "$GITHUB_REF_NAME"
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Publish the release
+        # The release notes are the annotated tag's message, without its
+        # signature. checkout can leave the tag as a plain ref, so fetch the
+        # tag object itself. Not gh's --notes-from-tag: with --repo it never
+        # reads the local tag and fails with "does not exist locally".
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force --depth=1 origin "+refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag --list "$GITHUB_REF_NAME" --format='%(contents:subject)%0a%0a%(contents:body)' > notes.md
+          if grep -q -- '-----BEGIN .* SIGNATURE-----' notes.md; then
+            echo "::error::the tag message contains an old signature; re-tag with the notes from a file (git tag -s -f -F notes.md $GITHUB_REF_NAME)"
+            exit 1
+          fi
+          printf '\n' >> notes.md
+          cat packaging/release-files.md >> notes.md
+          mkdir release
+          find artifacts -type f -exec mv -t release/ {} +
+          (cd release && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "openbattlenet ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag release/*
