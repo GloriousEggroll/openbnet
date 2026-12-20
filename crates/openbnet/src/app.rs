@@ -9194,20 +9194,31 @@ impl App {
         }
         let (title, variant) = self.shelf.title_for_product(product)?;
         let licenses = model::licenses(self.library(), title, variant);
+        let client = self.settings.region.code().to_ascii_uppercase();
         let license = match self.selected_license(product, &licenses) {
-            Some(license) => Some(license),
+            Some(license) => Some(license.clone()),
             // Other games have one license, which there is no menu for.
             None => self.library().and_then(|library| {
-                let outside = || self.shelf.get(title.id)?.license(library).filter(|_| !variant.test);
-                model::only_license(library, title, variant).or_else(outside)
+                let outside = || {
+                    let shelved = self.shelf.get(title.id)?;
+                    let mut license = shelved.license(library).filter(|_| !variant.test)?.clone();
+                    // The publisher's catalog gives Call of Duty's no region; the
+                    // official client signs them in as its own (`ZEUS:retail
+                    // region=US` in its log), not as a global game.
+                    if license.region.is_empty() {
+                        license.region = client.clone();
+                    }
+                    Some(license)
+                };
+                model::only_license(library, title, variant).cloned().or_else(outside)
             }),
         };
         let mut license = match license {
-            Some(license) => license.clone(),
+            Some(license) => license,
             // Games whose game account is made when first played, such as
             // Warcraft Rumble: the code the official client uses for them.
             None if title.free_to_play || self.library().is_some_and(|l| title.is_owned(|id| l.owns(id))) => {
-                handoff::unbound_license(product, &self.settings.region.code().to_ascii_uppercase())?
+                handoff::unbound_license(product, &client)?
             }
             None => return None,
         };
@@ -10658,6 +10669,13 @@ mod tests {
         let (handoff, license) = app.handoff("lazr").unwrap();
         assert_eq!((handoff.program().as_str(), license.region.as_str()), ("LAZR", "US"));
         assert!(app.could_sign_in("lazr") && !app.could_sign_in("lazr-test"));
+
+        // One of no region, as Call of Duty's are, is played in the client's.
+        app.settings.region = Region::Eu;
+        let library = app.account.as_mut().unwrap().library.as_mut().unwrap();
+        library.licenses.last_mut().unwrap().region.clear();
+        let (_, license) = app.handoff("lazr").unwrap();
+        assert_eq!(license.region, "EU");
     }
 
     /// Presses Play; openbnet has the helper but maybe no token.
