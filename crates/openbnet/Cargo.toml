@@ -72,13 +72,13 @@ tempfile.workspace = true
 name = "openbattlenet"
 maintainer = "GloriousEggroll <gloriouseggroll@gmail.com>"
 copyright = "2026, The openbnet contributors"
-license-file = ["../../COPYING", "0"]
+license-file = ["../../packaging/debian/copyright", "0"]
 extended-description = """\
 OpenBattlenet (openbnet) is an open-source game launcher for Battle.net \
 titles on Linux. It talks to the public content-delivery protocols directly \
 and runs Windows builds through umu-launcher and Proton, without the official \
 desktop app."""
-section = "games"
+section = "utils"
 priority = "optional"
 depends = "$auto, python3"
 recommends = "libpulse0, libvulkan1, libegl1, libxkbcommon0"

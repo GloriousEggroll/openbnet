@@ -6,8 +6,9 @@
 # makes the same two files from a checkout and runs rpmbuild.
 #
 # openbnet-webpane is off by default because official Fedora repos do not
-# ship WPE WebKit 2.54+. Rebuild with `--with webpane` if wpewebkit-devel
-# 2.54+ is available (e.g. from the philn/wpewebkit Copr).
+# ship WPE WebKit 2.54+. When wpewebkit-devel 2.54+ is packaged separately
+# (e.g. via Copr), rebuild with `--with webpane` to produce the separate
+# `openbattlenet-webpane` optional subpackage.
 %bcond webpane 0
 %bcond gamelogin 1
 
@@ -25,13 +26,14 @@ Source1:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.t
 
 ExclusiveArch:  x86_64
 
-BuildRequires:  cargo >= 1.92
-BuildRequires:  rust >= 1.92
+BuildRequires:  cargo >= 1.95
+BuildRequires:  rust >= 1.95
 BuildRequires:  cmake
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  /usr/bin/pkg-config
 BuildRequires:  desktop-file-utils
+BuildRequires:  python3
 BuildRequires:  xorg-x11-server-Xvfb
 BuildRequires:  pkgconfig(gtk4)
 BuildRequires:  pkgconfig(wayland-client)
@@ -52,12 +54,27 @@ Requires:       python3
 Recommends:     libxkbcommon
 Recommends:     mesa-vulkan-drivers
 Recommends:     pulseaudio-libs
+%if %{with webpane}
+Suggests:       %{name}-webpane = %{version}-%{release}
+%endif
 
 %description
 OpenBattlenet (openbnet) is an open-source game launcher for Battle.net
 titles on Linux. It talks to the public content-delivery protocols directly
 and runs the Windows builds through umu-launcher and Proton, without the
 official desktop app.
+
+%if %{with webpane}
+%package webpane
+Summary:        WPE WebKit embedded web pane helper for OpenBattlenet
+Requires:       %{name} = %{version}-%{release}
+
+%description webpane
+Optional helper program (openbnet-webpane) that renders Battle.net's shop
+and home web pages inside OpenBattlenet using system WPE WebKit 2.54+.
+Without this package, OpenBattlenet shows its built-in home page and opens
+the shop in your web browser.
+%endif
 
 %prep
 %autosetup -n openbnet-%{version} -a1
@@ -107,7 +124,9 @@ install -Dpm0644 crates/openbnet/assets/openbattlenet.svg %{buildroot}%{_datadir
 export RUSTFLAGS="%{?build_rustflags}"
 export CARGO_PROFILE_RELEASE_STRIP=none
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
-cargo test --release --frozen
+export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+cargo test --release --frozen --exclude openbnet-tact
+cargo test --release --frozen -p openbnet-tact -- --test-threads=1
 xvfb-run -a cargo test --release --frozen -p openbnet-webview
 %if %{with webpane}
 cargo test --release --frozen -p openbnet-webpane
@@ -121,14 +140,17 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/openbattlenet.desktop
 %dir %{_libexecdir}/openbnet
 %{_libexecdir}/openbnet/openbnet-voice
 %{_libexecdir}/openbnet/openbnet-webview
-%if %{with webpane}
-%{_libexecdir}/openbnet/openbnet-webpane
-%endif
 %if %{with gamelogin}
 %{_libexecdir}/openbnet/openbnet-gamelogin.exe
 %endif
 %{_datadir}/applications/openbattlenet.desktop
 %{_datadir}/icons/hicolor/scalable/apps/openbattlenet.svg
+
+%if %{with webpane}
+%files webpane
+%license COPYING NOTICE
+%{_libexecdir}/openbnet/openbnet-webpane
+%endif
 
 %changelog
 * Sun Dec 20 2026 GloriousEggroll <gloriouseggroll@gmail.com> - 0.1.0-1

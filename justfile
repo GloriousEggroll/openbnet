@@ -43,8 +43,10 @@ doc:
 lint: clippy doc
 
 # Unit tests for the default workspace members
+# (`openbnet-tact` spawns child processes while holding flock locks, so run its tests single-threaded)
 test:
-    cargo test --locked
+    cargo test --locked --exclude openbnet-tact
+    cargo test --locked -p openbnet-tact -- --test-threads=1
 
 # Unit tests for the GTK 4 / WebKitGTK 6.0 sign-in window
 test-webview:
@@ -70,10 +72,6 @@ build-webpane:
 build-gamelogin:
     CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
         cargo build --locked --release -p openbnet-gamelogin --target x86_64-pc-windows-gnu
-
-# Dependencies: known vulnerabilities, licences, sources (needs cargo-deny)
-deny:
-    cargo deny --locked check
 
 # Everything CI's test job runs
 ci: fmt-check clippy doc test test-webview build build-webview

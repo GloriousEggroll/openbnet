@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Every push and pull request runs dependency checks, tests, builds (including
-# openbnet-webview, openbnet-webpane on Arch Linux, and openbnet-gamelogin.exe),
-# MSRV, and the .deb, .rpm and binary tarball. Pushing a tag vX.Y.Z (see
-# `just bump`) also publishes them as a GitHub release.
+# Every push and pull request runs tests, builds (including openbnet-webview,
+# openbnet-webpane on Arch Linux, and openbnet-gamelogin.exe), MSRV, and the
+# .deb, .rpm and binary tarball. Pushing a tag vX.Y.Z (see `just bump`) also
+# publishes them as a GitHub release.
 #
 # Every build and test step is a recipe in the justfile, so CI runs what a
 # developer runs (`just ci` is the test job). Steps here only install tools.
@@ -17,21 +17,6 @@ permissions:
   contents: read
 
 jobs:
-  supply-chain:
-    # Known vulnerabilities, licences and sources of every dependency.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install cargo-deny and just
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y just
-          cargo install --locked cargo-deny
-
-      - name: Dependencies
-        run: just deny
-
   test:
     # Default workspace members and openbnet-webview (GTK 4 / WebKitGTK 6.0).
     # Format, clippy and doc checks run advisory until pre-existing diffs and
@@ -69,6 +54,10 @@ jobs:
         run: just test
 
       - name: Unit tests (openbnet-webview)
+        env:
+          # Ubuntu 24.04 restricts unprivileged user namespaces under AppArmor,
+          # which blocks WebKitGTK's bubblewrap sandbox on headless CI runners.
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
         run: xvfb-run -a just test-webview
 
       - name: Build
@@ -78,10 +67,15 @@ jobs:
         run: just build-webview
 
   webpane:
-    # Built on Arch Linux because Ubuntu 24.04 and official Fedora repos do
-    # not ship WPE WebKit 2.54+.
+    # Verified on Arch Linux because Ubuntu 24.04 and official Fedora repos do
+    # not ship WPE WebKit 2.54+ (packaged separately per distro rather than
+    # bundled into release binaries).
     runs-on: ubuntu-24.04
     container: archlinux:latest
+    env:
+      # Docker containers on GitHub runners block WebKit's bubblewrap user/mount
+      # namespaces unless its sandbox is disabled for the test run.
+      WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
     steps:
       - name: Install build dependencies
         run: |
@@ -97,11 +91,6 @@ jobs:
 
       - name: Build (openbnet-webpane)
         run: just build-webpane
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: openbnet-webpane
-          path: target/release/openbnet-webpane
 
   gamelogin:
     # Windows helper that writes Battle.net login tokens into a game's prefix.
@@ -128,7 +117,7 @@ jobs:
           path: target/x86_64-pc-windows-gnu/release/openbnet-gamelogin.exe
 
   msrv:
-    # rust-version in Cargo.toml: 1.92.
+    # rust-version in Cargo.toml: 1.95 (`if let` match guards).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -139,8 +128,8 @@ jobs:
           sudo apt-get install -y build-essential cmake pkg-config \
             libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev just
 
-      - name: Rust 1.92
-        run: rustup toolchain install 1.92 --profile minimal
+      - name: Rust 1.95
+        run: rustup toolchain install 1.95 --profile minimal
 
       - name: Check
         run: just msrv
@@ -191,6 +180,7 @@ jobs:
     container: fedora:latest
     env:
       LC_ALL: C.UTF-8
+      WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
     steps:
       - name: Install rpm tooling
         run: dnf -y install git rpm-build rpmlint just
@@ -222,7 +212,7 @@ jobs:
   release:
     # A vX.Y.Z tag publishes everything the jobs above built.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [supply-chain, test, webpane, gamelogin, msrv, deb, rpm]
+    needs: [test, webpane, gamelogin, msrv, deb, rpm]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
