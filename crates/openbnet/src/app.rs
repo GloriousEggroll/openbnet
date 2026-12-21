@@ -2337,7 +2337,11 @@ impl App {
         if !self.is_out(product) {
             return model::coming_soon();
         }
-        let launching = self.launching.get(product).copied().unwrap_or_default();
+        // A game is being installed while its expansion is.
+        let expansion = classic::expansion_of(product)
+            .and_then(|expansion| self.launching.get(expansion.product))
+            .filter(|state| **state == Launching::Installing);
+        let launching = self.launching.get(product).or(expansion).copied().unwrap_or_default();
         let installed = self.installs.get(product);
         let button = model::primary(installed, self.live_version(product), launching);
         if launching != Launching::Idle {
@@ -8829,7 +8833,7 @@ impl App {
         let is_new = !self.is_present(expansion.product)
             && self.downloads.get(product).is_none()
             && self.downloads.get(expansion.product).is_none()
-            && self.installer_of(expansion.product).is_none();
+            && !self.is_running(expansion.product);
         (self.is_present(product) && is_new && self.has_classic(expansion.product) == Some(true))
             .then_some(expansion)
     }
@@ -8840,6 +8844,10 @@ impl App {
         let Some(expansion) = self.expansion_offer(product) else {
             return Task::none();
         };
+        // Downloaded already.
+        if self.installer_of(expansion.product).is_some() {
+            return self.find_key(expansion);
+        }
         let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
             return Task::none();
         };
@@ -8875,9 +8883,6 @@ impl App {
     fn key_found(&mut self, product: &'static str, key: Option<CdKey>) -> Task<Message> {
         // It is not running, only being installed.
         self.launching.remove(product);
-        if key.is_none() {
-            self.stop_installing_game_of(product);
-        }
         if let Some(key) = key {
             return self.set_up(product, key);
         }
@@ -8922,23 +8927,12 @@ impl App {
         )
     }
 
-    /// The game that the expansion `product` is a part of is not shown as
-    /// being installed any more.
-    fn stop_installing_game_of(&mut self, product: &str) {
-        let game = classic::find(product).and_then(|classic| classic.needs);
-        if let Some(game) = game.filter(|game| self.launching.get(*game) == Some(&Launching::Installing))
-        {
-            self.launching.remove(game);
-        }
-    }
-
     fn set_up_ended(
         &mut self,
         product: &'static str,
         result: Result<Installed, String>,
     ) -> Task<Message> {
         self.launching.remove(product);
-        self.stop_installing_game_of(product);
         let error = match result {
             Ok(installed) => {
                 if let Installed::Present { root, .. } = &installed {
@@ -8954,7 +8948,6 @@ impl App {
                     // Its expansion is installed next, and then it is ready.
                     let next = follows.map_or_else(Task::none, |follows| self.find_key(follows));
                     if follows.is_some_and(|it| self.launching.contains_key(it.product)) {
-                        self.launching.insert(product.to_owned(), Launching::Installing);
                         return Task::batch([adopted, next]);
                     }
                     // The game that an expansion is a part of is what was installed.
@@ -12564,6 +12557,14 @@ mod tests {
         send(&mut app, Message::TurnDownloads);
         assert_eq!(app.launching.get("d2lod"), Some(&Launching::Installing));
         assert!(!app.settings.installers["d2"].expansion);
+        // If that stopped, the download is set up from Modify Install.
+        send(&mut app, Message::KeyFound { product: "d2lod", key: None });
+        send(&mut app, Message::CloseKey);
+        assert!(app.downloads.saved().is_empty() && app.is_modifiable("d2"));
+        send(&mut app, Message::Modify("d2"));
+        send(&mut app, Message::StartModify);
+        assert!(app.downloads.saved().is_empty(), "not downloaded again");
+        assert_eq!(app.launching.get("d2lod"), Some(&Launching::Installing));
     }
 
     #[test]
@@ -12616,13 +12617,16 @@ mod tests {
         send(&mut app, Message::SetUp { product: "d2", result: Ok(installed.clone()) });
         assert!(app.downloads.get("d2lod").is_none(), "it was downloaded with the game");
         // The game is still being installed, with its expansion now.
-        assert_eq!(app.launching.get("d2"), Some(&Launching::Installing));
         assert_eq!(app.launching.get("d2lod"), Some(&Launching::Installing));
+        assert_eq!(app.primary("d2").label, "Installing");
         assert_eq!(app.notices.len(), told, "not ready yet");
         send(&mut app, Message::KeyFound { product: "d2lod", key });
+        // Its unpacking began: nothing stands in its way.
+        assert_eq!(app.launching.get("d2lod"), Some(&Launching::Installing));
         std::fs::remove_dir_all(expansion.download_in(&root)).unwrap();
         send(&mut app, Message::SetUp { product: "d2lod", result: Ok(installed) });
         assert!(app.is_present("d2lod") && app.launching.is_empty());
+        assert_ne!(app.primary("d2").label, "Installing");
         assert_eq!(app.notices.len(), told + 1);
     }
 
