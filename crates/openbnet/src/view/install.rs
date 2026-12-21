@@ -241,7 +241,8 @@ pub fn modify_dialog<'a>(app: &'a App, dialog: &'a ModifyDialog) -> Element<'a, 
     let content = column![
         heading(app, dialog.product, name, Message::CloseModify),
         languages,
-        packs(&dialog.packs, true),
+        // Adding an expansion deletes nothing.
+        packs(&dialog.packs, classic::find(dialog.product).is_none()),
         added,
         freed,
         row![space::horizontal(), cancel, start].spacing(10),

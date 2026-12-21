@@ -123,6 +123,17 @@ pub fn find(product: &str) -> Option<&'static Classic> {
     ALL.iter().find(|classic| classic.product == product)
 }
 
+/// The expansion of the game `product`, which is installed into its folder.
+pub fn expansion_of(product: &str) -> Option<&'static Classic> {
+    ALL.iter().find(|classic| classic.needs == Some(product))
+}
+
+/// Whether `product` is an expansion, which is offered as a part of its game
+/// rather than on its own.
+pub fn is_expansion(product: &str) -> bool {
+    find(product).is_some_and(|classic| classic.needs.is_some())
+}
+
 impl Classic {
     /// The version installed in `dir`, if it is there. Empty if the game
     /// does not say.

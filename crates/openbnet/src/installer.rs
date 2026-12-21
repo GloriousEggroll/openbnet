@@ -32,7 +32,7 @@ impl Facts {
             locales: classic::LOCALES.map(str::to_owned).into(),
             required: Some(classic.space),
             shared: classic.needs.is_some(),
-            packs: Vec::new(),
+            packs: classic::expansion_of(classic.product).map(expansion_pack).into_iter().collect(),
         }
     }
 
@@ -45,6 +45,26 @@ impl Facts {
             packs: config.packs,
         }
     }
+}
+
+/// The expansion of a game with a CD key, as a part of it that comes with a
+/// license: its tag is its product.
+pub fn expansion_pack(expansion: &Classic) -> Pack {
+    let name = openbnet_core::catalog::title_for_product(expansion.product)
+        .map_or(expansion.product, |(_, variant)| variant.label);
+    Pack {
+        tags: vec![expansion.product.to_owned()],
+        is_default: false,
+        is_licensed: true,
+        titles: [("default".to_owned(), name.to_owned())].into(),
+        blurbs: Default::default(),
+    }
+}
+
+/// The expansion that `pack` stands for, if it is one.
+pub fn expansion_in(pack: &Pack) -> Option<&'static Classic> {
+    let [tag] = &pack.tags[..] else { return None };
+    classic::find(tag).filter(|classic| classic.needs.is_some())
 }
 
 fn is_folder_name(name: &str) -> bool {
@@ -116,6 +136,17 @@ impl Packs {
             owned: false,
         };
         Packs { choices: packs.iter().map(choice).collect(), ..Packs::default() }
+    }
+
+    /// Keeps the choices that `keep` says, and their sizes.
+    pub fn retain(&mut self, keep: impl Fn(&Choice) -> bool) {
+        let kept: Vec<bool> = self.choices.iter().map(&keep).collect();
+        if let Some(sizes) = &mut self.sizes {
+            let mut kept = kept.iter();
+            sizes.retain(|_| kept.next().copied().unwrap_or(true));
+        }
+        let mut kept = kept.iter();
+        self.choices.retain(|_| kept.next().copied().unwrap_or(true));
     }
 
     pub fn choose(&mut self, index: usize, wanted: bool) {

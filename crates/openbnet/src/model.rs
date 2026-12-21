@@ -166,7 +166,10 @@ pub fn version_menu<'a>(
 ) -> Vec<MenuEntry<&'static str>> {
     let mut entries = Vec::new();
     let mut group = None;
-    let listed = |variant: &&Variant| variant.product == current || offered(variant.product);
+    let listed = |variant: &&Variant| {
+        variant.product == current
+            || offered(variant.product) && !classic::is_expansion(variant.product)
+    };
     for variant in title.variants.iter().filter(listed) {
         if group.is_some_and(|group| group != variant.group) {
             entries.push(MenuEntry::Separator);
@@ -186,6 +189,9 @@ pub fn version_menu<'a>(
 /// The variant to show on `title`: the one last chosen there, or the
 /// default. `remembered` may be a variant that is shown on another title.
 pub fn remembered_variant(title: &Title, remembered: Option<&str>) -> &'static Variant {
+    // An expansion is a part of its game, not a version of its own.
+    let remembered =
+        remembered.map(|product| classic::find(product).and_then(|it| it.needs).unwrap_or(product));
     remembered
         .and_then(|product| title.variant(product))
         .filter(|variant| title.is_home_of(variant))
@@ -1980,6 +1986,21 @@ eu|1|1.0|zzz
             assert_eq!(super::auto_login(product), tag, "{product}");
         }
         assert!(super::takes_no_login("war1") && !super::takes_no_login("zeus"));
+    }
+
+    #[test]
+    fn an_expansion_is_no_version_of_its_own() {
+        let title = catalog::title("diablo2r").unwrap();
+        let menu = super::version_menu(title, "d2", |_| None, |_| true);
+        let values: Vec<&str> = menu
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item { value, .. } => Some(*value),
+                MenuEntry::Separator => None,
+            })
+            .collect();
+        assert!(values.contains(&"d2") && !values.contains(&"d2lod"), "{values:?}");
+        assert_eq!(super::remembered_variant(title, Some("d2lod")).product, "d2");
     }
 
     #[test]
