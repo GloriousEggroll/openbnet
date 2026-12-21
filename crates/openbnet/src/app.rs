@@ -3087,13 +3087,14 @@ impl App {
                 self.search = search;
                 self.load_pictures()
             }
+            // Other games are shown then, whose pictures may not be loaded.
             Message::OnlyNotOwned(on) => {
                 self.settings.only_not_owned = on;
-                self.save()
+                Task::batch([self.save(), self.load_pictures()])
             }
             Message::OnlyGamePass(on) => {
                 self.settings.only_game_pass = on;
-                self.save()
+                Task::batch([self.save(), self.load_pictures()])
             }
             Message::SelectSort(sort) => {
                 self.menu = None;
@@ -10650,6 +10651,22 @@ mod tests {
         assert_eq!(ids(&app), ["bnet-exa"]);
         send(&mut app, Message::ShowCollection(Collection::Installed));
         assert!(app.search.is_empty());
+    }
+
+    #[test]
+    fn the_pictures_of_games_that_a_filter_shows_are_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        loaded(&mut app, catalog_with_games());
+        app.settings.only_game_pass = true;
+        send(&mut app, Message::ShowCollection(Collection::All));
+        assert!(app.covers().is_empty(), "the test catalog has none in Game Pass");
+        send(&mut app, Message::OnlyGamePass(false));
+        let covers: Vec<Key> = app.covers().iter().filter_map(|entry| app.cover(entry)).collect();
+        assert!(!covers.is_empty());
+        // Asked for already, so not again.
+        assert!(app.gallery.request(&covers, unix_now()).is_empty());
     }
 
     #[test]
