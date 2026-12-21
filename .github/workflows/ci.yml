@@ -182,7 +182,9 @@ jobs:
     # Built on Fedora without openbnet-webpane (no wpewebkit in official repos;
     # the spec supports `--with webpane` when a Copr repo provides it).
     runs-on: ubuntu-24.04
-    container: fedora:latest
+    container:
+      image: fedora:latest
+      options: --privileged
     env:
       LC_ALL: C.UTF-8
       WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
@@ -198,7 +200,12 @@ jobs:
       - name: Build .src.rpm and .rpm
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          just rpm
+          set -o pipefail
+          if ! just rpm 2>&1 | tee /tmp/rpm.log; then
+            msg=$(tail -n 60 /tmp/rpm.log | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+            echo "::error title=rpm build failure::$msg"
+            exit 1
+          fi
 
       - name: Lint
         run: just rpm-lint
