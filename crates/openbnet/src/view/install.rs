@@ -270,7 +270,11 @@ pub fn remove_dialog<'a>(app: &'a App, dialog: &'a RemoveDialog) -> Element<'a, 
     });
     let note = |words: &'static str| text(words).size(12).color(theme::WARNING);
     let warning = dialog.delete.then(|| {
-        note(t!("This cannot be undone. Settings that the game keeps in this folder can be lost too. To play again, you have to download the game again."))
+        column![
+            note(t!("This cannot be undone. Settings that the game keeps in this folder can be lost too. To play again, you have to download the game again.")),
+            note(t!("Its Wine prefix is deleted as well, with the settings and saves that the game keeps there.")),
+        ]
+        .spacing(6)
     });
     let both = (dialog.delete && classic::find(dialog.product).is_some())
         .then(|| note(t!("Diablo II and its expansion are one installation: both are deleted.")));

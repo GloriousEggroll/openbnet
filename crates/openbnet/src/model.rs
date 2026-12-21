@@ -536,10 +536,35 @@ pub fn plan_launch(
         args: game.launch_arguments.clone(),
         proton: proton.to_owned(),
         game_id: openbnet_runner::game_id(product),
-        apart: false,
+        prefix: game_prefix(product),
         log: Some(log_path(data_dir, title)),
         options: Options::default(),
     })
+}
+
+/// Where every game has a prefix of its own.
+pub const PREFIXES: &str = "Games/openbattlenet";
+
+/// The prefix of `product`: `~/Games/openbattlenet/<product>-<name>`, such as
+/// `fenris-diablo-iv`. The two Diablo II share one, as they share a folder.
+/// None in tests, which must not touch the user's prefixes.
+pub fn game_prefix(product: &str) -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    Some(Path::new(&home).join(PREFIXES).join(prefix_name(product)))
+}
+
+fn prefix_name(product: &str) -> String {
+    let product = classic::find(product).and_then(|classic| classic.needs).unwrap_or(product);
+    let name = catalog::title_for_product(product).map_or("", |(title, _)| title.name);
+    let mut folder = product.to_ascii_lowercase();
+    for word in name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()) {
+        folder.push('-');
+        folder.push_str(&word.to_ascii_lowercase());
+    }
+    folder
 }
 
 /// The game's own arguments when it is handed a login: those that the
@@ -1955,5 +1980,16 @@ eu|1|1.0|zzz
             assert_eq!(super::auto_login(product), tag, "{product}");
         }
         assert!(super::takes_no_login("war1") && !super::takes_no_login("zeus"));
+    }
+
+    #[test]
+    fn every_game_has_a_prefix_of_its_own() {
+        assert_eq!(super::prefix_name("fenris"), "fenris-diablo-iv");
+        assert_eq!(super::prefix_name("w3"), "w3-warcraft-iii-reforged");
+        // The expansion is in the folder of its game.
+        assert_eq!(super::prefix_name("d2lod"), super::prefix_name("d2"));
+        assert!(super::prefix_name("d2").starts_with("d2-diablo-ii"));
+        assert_eq!(super::prefix_name("unknown"), "unknown");
+        assert_eq!(super::game_prefix("fenris"), None, "not in tests");
     }
 }

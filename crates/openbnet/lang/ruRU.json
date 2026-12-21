@@ -95,6 +95,7 @@
   "Auto-login: Required": "Автовход: обязателен",
   "Auto-login: Optional": "Автовход: необязателен",
   "Auto-login: Not used": "Автовход: не используется",
+  "Its Wine prefix is deleted as well, with the settings and saves that the game keeps there.": "Префикс Wine игры тоже удаляется вместе с настройками и сохранениями, которые игра там хранит.",
   "Not compatible: Ricochet Anti-Cheat": "Несовместима: античит Ricochet",
   "A single-player game: there is nothing to sign in to.": "Игра для одного игрока: входить некуда.",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "В этой игре используется Ricochet — античит Activision, который не работает в Linux. Её нельзя установить.",

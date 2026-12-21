@@ -9224,7 +9224,8 @@ impl App {
                 } else {
                     vec![product]
                 };
-                self.take_off(product, &gone, Some(root).filter(|_| is_left))
+                let taken = self.take_off(product, &gone, Some(root).filter(|_| is_left));
+                Task::batch([taken, self.remove_prefixes(&gone)])
             }
             Err(error) => {
                 let name = self.shelf.product_name(product);
@@ -9233,6 +9234,28 @@ impl App {
                 Task::batch([told, self.read_installs()])
             }
         }
+    }
+
+    /// Deletes the prefixes of games whose files were deleted, unless another
+    /// game on the list has the same one.
+    fn remove_prefixes(&self, gone: &[&str]) -> Task<Message> {
+        let used: BTreeSet<PathBuf> =
+            self.settings.installs.keys().filter_map(|it| model::game_prefix(it)).collect();
+        let prefixes: BTreeSet<PathBuf> = gone
+            .iter()
+            .filter_map(|product| model::game_prefix(product))
+            .filter(|prefix| !used.contains(prefix))
+            .collect();
+        if prefixes.is_empty() {
+            return Task::none();
+        }
+        Task::perform(
+            backend::detached(move || {
+                prefixes.iter().for_each(backend::remove_prefix);
+                Ok(())
+            }),
+            |_: Result<(), String>| Message::Redraw,
+        )
     }
 
     /// Takes games off the list. `left`: the folder in which the deletion of

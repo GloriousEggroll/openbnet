@@ -20,10 +20,13 @@ Early. What works today:
 - Launching through umu with the executable and arguments the build's own
   product config specifies. With Battle.net's services off, a game gets only the
   arguments you entered yourself. Each version of a game has its own umu id, such as
-  `umu-fenris`. All are started with `STORE=battlenet`, for which umu keeps
-  one Wine prefix, `~/Games/battlenet`. `WINEPREFIX=/some/folder %command%` in
-  a game's launch options gives it another one. Diablo II and Lord of
-  Destruction share one of their own, `~/Games/umu/umu-d2`.
+  `umu-fenris`, and its own Wine prefix,
+  `~/Games/openbattlenet/<product>-<name>`, such as
+  `~/Games/openbattlenet/fenris-diablo-iv`. Diablo II and Lord of Destruction
+  share one, as they share a folder. A prefix that umu made for a game before,
+  `~/Games/umu/<id>`, is moved there the first time the game starts.
+  `WINEPREFIX=/some/folder %command%` in a game's launch options gives it
+  another one.
   While something already runs in the prefix, such as the official client, the
   game is started with `PROTON_VERB=run`, as Proton would otherwise wait for
   that to end. Both must use the same Proton version then.
@@ -459,8 +462,9 @@ has accounts of its own, so you log in inside the game.
 - **Remove Game…** in the same places takes a game off the list of installed
   games. Its files stay unless you tick "Also delete the game's files". Then
   openbnet deletes what the publisher's own list for uninstalling names, inside
-  the game's folder only. What else is there, such as replays, stays, and so
-  does the Wine prefix. For World of Warcraft the list
+  the game's folder only. What else is there, such as replays, stays. Its own
+  Wine prefix is deleted too, unless something runs in it or another game on
+  the list has it; one set with `WINEPREFIX` stays. For World of Warcraft the list
   has its settings (`WTF`). Versions that share a folder leave each other alone;
   Diablo II and Lord of Destruction are deleted together.
 - **Favorites** are in the bar at the left, or in the official layout the icons

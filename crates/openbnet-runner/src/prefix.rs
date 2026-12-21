@@ -9,10 +9,9 @@ use std::path::{Path, PathBuf};
 use crate::{Launch, STORE};
 
 impl Launch {
-    /// The prefix for a game that is kept [`Launch::apart`], where umu has
-    /// those without a store: `~/Games/umu/<id>`. `None` if the user wants
-    /// another one.
-    pub(crate) fn own_prefix(&self) -> Option<PathBuf> {
+    /// [`Launch::prefix`], the one that openbnet keeps for the game. `None`
+    /// if the user wants another one.
+    pub fn own_prefix(&self) -> Option<PathBuf> {
         self.own_prefix_with(|name| std::env::var_os(name))
     }
 
@@ -21,10 +20,10 @@ impl Launch {
         let is_elsewhere = is_set("WINEPREFIX")
             || is_set("STORE")
             || inherited("WINEPREFIX").is_some_and(|prefix| !prefix.is_empty());
-        if !self.apart || is_elsewhere {
+        if is_elsewhere {
             return None;
         }
-        Some(PathBuf::from(inherited("HOME")?).join("Games/umu").join(&self.game_id))
+        self.prefix.clone()
     }
 
     /// The prefix of this: its own, `WINEPREFIX` if there is one, else umu's
@@ -267,7 +266,7 @@ mod tests {
             args: Vec::new(),
             proton: String::new(),
             game_id: "umu-demo".to_owned(),
-            apart: false,
+            prefix: None,
             log: None,
             options: crate::options::Options::parse(options).unwrap(),
         };
@@ -280,8 +279,8 @@ mod tests {
         let set = |name: &str| none(name).or((name == "WINEPREFIX").then(|| "/set".into()));
         assert_eq!(launch("").prefix_with(set).unwrap(), Path::new("/set"));
 
-        let apart = |options| Launch { apart: true, ..launch(options) };
-        let own = Path::new("/home/pat/Games/umu/umu-demo");
+        let own = Path::new("/home/pat/Games/openbattlenet/demo-example");
+        let apart = |options| Launch { prefix: Some(own.to_owned()), ..launch(options) };
         assert_eq!(apart("").prefix_with(none).unwrap(), own);
         assert_eq!(apart("").own_prefix_with(none).unwrap(), own);
         for options in ["WINEPREFIX=/wine %command%", "STORE=x %command%"] {

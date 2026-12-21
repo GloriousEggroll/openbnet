@@ -245,7 +245,7 @@ mod tests {
             args: vec!["-launcherlogin".into()],
             proton: "GE-Proton".into(),
             game_id: "umu-wowf".into(),
-            apart: false,
+            prefix: None,
             log: None,
             options: crate::options::Options::parse("A=1 %command% -windowed").unwrap(),
         };

@@ -95,6 +95,7 @@
   "Auto-login: Required": "Auto-Login: Erforderlich",
   "Auto-login: Optional": "Auto-Login: Optional",
   "Auto-login: Not used": "Auto-Login: Nicht verwendet",
+  "Its Wine prefix is deleted as well, with the settings and saves that the game keeps there.": "Auch sein Wine-Präfix wird gelöscht, mit den Einstellungen und Spielständen, die das Spiel dort speichert.",
   "Not compatible: Ricochet Anti-Cheat": "Nicht kompatibel: Ricochet-Anti-Cheat",
   "A single-player game: there is nothing to sign in to.": "Ein Einzelspieler-Spiel: Hier gibt es nichts, wo du dich anmelden müsstest.",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "Dieses Spiel verwendet Ricochet, das Anti-Cheat-System von Activision, das unter Linux nicht läuft. Es kann nicht installiert werden.",
