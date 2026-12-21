@@ -88,6 +88,21 @@ fn switch<'a>(entry: &Entry, product: &'static str, boxed: bool) -> Element<'a, 
     tip(control, Some(words.to_owned()), tooltip::Position::Bottom)
 }
 
+/// Takes it out of the queue; the running one only after a question.
+fn remove<'a>(entry: &Entry, product: &'static str) -> Element<'a, Message> {
+    let words = match entry.stage() {
+        Stage::Preparing | Stage::Running => t!("Cancel and Remove"),
+        _ => t!("Remove from Queue"),
+    };
+    let control = button(center(icon(Icon::Close, 9, theme::TEXT.get())))
+        .width(18)
+        .height(18)
+        .padding(0)
+        .style(theme::panel_button)
+        .on_press(Message::RemoveDownload(product));
+    tip(control, Some(words.to_owned()), tooltip::Position::Bottom)
+}
+
 fn line<'a>(symbol: Icon, words: String) -> Element<'a, Message> {
     row![
         icon(symbol, 11, theme::TEXT_SOFT),
@@ -139,22 +154,25 @@ pub fn details<'a>(
                 .on_press(Message::MoveDownloadUp(product));
             tip(control, Some(t!("Move Up").to_owned()), tooltip::Position::Bottom)
         });
-        let state = row![words.width(Fill), up, switch(entry, product, true)]
+        let buttons = row![up, switch(entry, product, true), remove(entry, product)].spacing(8);
+        let state = row![words.width(Fill), buttons]
             .spacing(8)
             .align_y(Alignment::Center);
         return column![state, reason].spacing(6).width(width).into();
     }
     let is_known = stage == Stage::Running;
     let percent = is_known.then(|| percent(entry));
-    // Room for the percentage, and for the button.
-    let length = width - 36.0 - if is_known { 34.0 } else { 0.0 };
+    // Room for the percentage, and for the buttons.
+    let length = width - 62.0 - if is_known { 34.0 } else { 0.0 };
     let progress = row![
         row![bar(entry, length, color(app, entry)), percent]
             .spacing(7)
             .align_y(Alignment::Center)
             .width(Fill),
         switch(entry, product, true),
+        remove(entry, product),
     ]
+    .spacing(8)
     .align_y(Alignment::Center);
     let now = &entry.progress;
     let left = match now.seconds_left {

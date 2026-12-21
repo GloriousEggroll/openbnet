@@ -954,6 +954,11 @@ pub enum Message {
     MoveDownloadUp(&'static str),
     /// Takes a product out of the queue.
     CancelDownload(&'static str),
+    /// The button in the download manager: takes a waiting one out of the
+    /// queue, and asks first about the one that is running.
+    RemoveDownload(&'static str),
+    /// The answer to that question.
+    ConfirmRemoveDownload(bool),
     PauseDownloads,
     /// "Start all": updates everything, and goes on with what was paused.
     StartDownloads,
@@ -1344,6 +1349,8 @@ pub struct App {
     /// The dialog about installing, if it is open.
     pub install: Option<Dialog>,
     pub key_dialog: Option<installer::KeyDialog>,
+    /// The running download that the user asked to cancel and remove.
+    pub removing_download: Option<&'static str>,
     pub modify: Option<installer::ModifyDialog>,
     pub remove: Option<installer::RemoveDialog>,
     next_toast: u64,
@@ -1635,6 +1642,7 @@ impl App {
             downloads,
             install: None,
             key_dialog: None,
+            removing_download: None,
             modify: None,
             remove: None,
             next_toast: 0,
@@ -4592,6 +4600,18 @@ impl App {
                 self.turn_downloads(true)
             }
             Message::CancelDownload(product) => self.cancel_download(product),
+            Message::RemoveDownload(product) => {
+                let stage = self.downloads.get(product).map(|entry| entry.stage());
+                if matches!(stage, Some(Stage::Preparing | Stage::Running)) {
+                    self.removing_download = Some(product);
+                    return Task::none();
+                }
+                self.cancel_download(product)
+            }
+            Message::ConfirmRemoveDownload(remove) => match self.removing_download.take() {
+                Some(product) if remove => self.cancel_download(product),
+                _ => Task::none(),
+            },
             Message::PauseDownloads => {
                 self.downloads.pause_all();
                 self.turn_downloads(true)
@@ -6448,6 +6468,7 @@ impl App {
                     || self.calling.asked.take().is_some()
                     || self.chats.lightbox.take().is_some()
                     || self.key_dialog.take().is_some()
+                    || self.removing_download.take().is_some()
                     || self.close_modify()
                     || self.remove.take().is_some()
                     || self.list_dialog.take().is_some()
@@ -12279,6 +12300,31 @@ mod tests {
         live(&mut app, "fenris", Ok("3.0"));
         send(&mut app, Message::StartDownloads);
         assert_eq!(app.downloads.get("fenris").unwrap().stage(), Stage::Preparing);
+    }
+
+    #[test]
+    fn a_running_download_is_removed_only_when_the_user_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = outdated(dir.path());
+        send(&mut app, Message::Update("fenris"));
+        assert_eq!(app.downloads.get("fenris").unwrap().stage(), Stage::Preparing);
+        send(&mut app, Message::RemoveDownload("fenris"));
+        assert_eq!(app.removing_download, Some("fenris"), "asked first");
+        for keep in [Message::ConfirmRemoveDownload(false), Message::Escape] {
+            send(&mut app, Message::RemoveDownload("fenris"));
+            send(&mut app, keep);
+            assert!(app.removing_download.is_none() && app.downloads.get("fenris").is_some());
+        }
+        send(&mut app, Message::RemoveDownload("fenris"));
+        send(&mut app, Message::ConfirmRemoveDownload(true));
+        assert!(app.downloads.get("fenris").is_none());
+        // One that only waits goes at once.
+        send(&mut app, Message::Update("fenris"));
+        send(&mut app, Message::PauseDownloads);
+        fake(&app).state(openbnet_install::State::Paused);
+        send(&mut app, Message::TurnDownloads);
+        send(&mut app, Message::RemoveDownload("fenris"));
+        assert!(app.removing_download.is_none() && app.downloads.get("fenris").is_none());
     }
 
     #[test]

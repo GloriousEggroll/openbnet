@@ -121,6 +121,8 @@ pub fn client(app: &App) -> Element<'_, Message> {
     let dialog = dialog.or_else(|| app.settings_open.then(|| settings::dialog(app)));
     let dialog = dialog.or_else(|| Some(install::dialog(app, app.install.as_ref()?)));
     let dialog = dialog.or_else(|| Some(install::key_dialog(app, app.key_dialog.as_ref()?)));
+    let dialog =
+        dialog.or_else(|| Some(install::remove_download_dialog(app, app.removing_download?)));
     let dialog = dialog.or_else(|| Some(game::phone(app, app.phone()?)));
     // Over the friends list, wherever it is.
     let dialog = dialog.or_else(|| {
