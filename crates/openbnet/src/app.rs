@@ -1334,6 +1334,9 @@ pub struct App {
     pub umu: Option<Result<String, String>>,
     /// A folder dialog is open.
     pub locating: bool,
+    /// Whether the account has an Xbox Game Pass membership. Nothing tells
+    /// yet, so the games it includes are offered only to buy.
+    pub game_pass_member: bool,
     /// Which window shows and what runs; see [`Flow`].
     pub flow: Flow,
     /// Steps the ring in the login window has turned.
@@ -1620,6 +1623,7 @@ impl App {
             next_toast: 0,
             umu: None,
             locating: false,
+            game_pass_member: false,
             flow: Flow::default(),
             spins: 0,
             account: None,
@@ -2406,11 +2410,11 @@ impl App {
             || self.in_game_pass(title)
     }
 
-    /// Whether the catalog says Xbox Game Pass includes `title`. The account
-    /// site does not list such games, so whether the account may play one is
-    /// up to the login server, when the game is signed in.
+    /// Whether the account may play `title` through Xbox Game Pass: the
+    /// catalog says Game Pass includes it, and the account is a member. The
+    /// account site does not list such games among the account's own.
     fn in_game_pass(&self, title: &Title) -> bool {
-        self.shelf.get(title.id).is_some_and(shelf::Entry::in_game_pass)
+        self.game_pass_member && self.shelf.get(title.id).is_some_and(shelf::Entry::in_game_pass)
     }
 
     /// Whether the account has `product` only through Xbox Game Pass, as far
@@ -10750,6 +10754,7 @@ mod tests {
             ..Default::default()
         };
         app.shelf.update(&[game], |_| None);
+        app.game_pass_member = true;
         assert_eq!(app.primary("nina").press, None);
         let _ = app.update(Message::Install("nina"));
         assert!(app.install.is_none());
@@ -10771,12 +10776,16 @@ mod tests {
         assert!(app.handoff("ark").is_none());
 
         app.shelf.update(&[game(true)], |_| None);
+        assert_eq!(app.primary("ark").press, None, "the account is no member");
+        assert!(app.handoff("ark").is_none());
+        send(&mut app, Message::SelectTitle(shelf::intern(&shelf::outside_id("ARK"))));
+
+        app.game_pass_member = true;
         assert_eq!(app.primary("ark").press, Some(Press::Install));
         assert!(app.button_hint("ark").unwrap().contains("Game Pass"));
         let (handoff, license) = app.handoff("ark").unwrap();
         assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "US"));
         // Its page has Install, not the shop's choice of products.
-        send(&mut app, Message::SelectTitle(shelf::intern(&shelf::outside_id("ARK"))));
         assert_eq!(app.product(), "ark");
         assert!(app.starter().is_none());
     }
