@@ -524,7 +524,7 @@ fn the_real_packs_have_a_size() {
 #[ignore = "asks the publisher"]
 fn the_real_games_have_a_size() {
     let transport = openbnet_core::transport::HttpTransport::new();
-    for product in ["ark", "w1r", "s1"] {
+    for product in ["aqua", "scor", "ark", "w1r", "s1"] {
         let size = crate::game_size(product, Region::Us, "enUS", &transport).unwrap();
         println!("{product}: {size}");
         assert!(size > 1 << 20);

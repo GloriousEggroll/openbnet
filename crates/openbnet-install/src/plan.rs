@@ -282,7 +282,7 @@ pub fn frameless_object<T: Transport>(
         Some(archive) => cdn.archive_range(&archive, place.offset, place.size)?,
         None => cdn.frameless_object(key)?,
     };
-    key.verify("object", &bytes)?;
+    blte::verify_stored(&bytes, key)?;
     Ok(bytes)
 }
 

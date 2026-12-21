@@ -217,10 +217,56 @@ pub fn verify_encoding_key(data: &[u8], expected: &Key) -> Result<()> {
     }
 }
 
+/// Whether an object of a build with `no-frame-encoding` is a BLTE object
+/// all the same. No chunk starts as one does: `B` is no mode.
+fn is_framed(data: &[u8]) -> bool {
+    data.starts_with(MAGIC)
+}
+
+/// The key that an object of a build with `no-frame-encoding` is stored
+/// under: the MD5 of the whole of a bare chunk, and of the header of a BLTE
+/// object, which some of these builds have too.
+/// That object may be the header of a file alone, without its chunks.
+pub fn stored_key(data: &[u8]) -> Result<Key> {
+    if !is_framed(data) {
+        return Ok(Key::md5(data));
+    }
+    match header_size(data)? as usize {
+        0 => Ok(Key::md5(data)),
+        size if size <= data.len() => Ok(Key::md5(&data[..size])),
+        _ => Err(Error::format(WHAT, "header longer than the object")),
+    }
+}
+
+/// Fails with [`Error::Integrity`] unless the object `data` of a build with
+/// `no-frame-encoding` is stored under `expected`.
+pub fn verify_stored(data: &[u8], expected: &Key) -> Result<()> {
+    let actual = stored_key(data)?;
+    if actual == *expected {
+        Ok(())
+    } else {
+        Err(Error::Integrity {
+            what: "object".to_owned(),
+            expected: expected.to_hex(),
+            actual: actual.to_hex(),
+        })
+    }
+}
+
+/// The BLTE header of a file of a build with `no-frame-encoding`, from the
+/// object that holds it: some builds store it as it is, others as a chunk.
+pub fn frameless_header(data: &[u8], limit: u64) -> Result<Vec<u8>> {
+    let bare = is_framed(data) && header_size(data).is_ok_and(|size| size as usize == data.len());
+    if bare { Ok(data.to_vec()) } else { decode_frameless(data, limit) }
+}
+
 /// Decodes an object of a build with `no-frame-encoding`: one chunk, mode
-/// byte and all, without the BLTE header.
-/// An encrypted one decrypts to the object itself, not to another chunk.
+/// byte and all, without the BLTE header, or a BLTE object as any other.
+/// An encrypted chunk decrypts to the object itself, not to another chunk.
 pub fn decode_frameless(data: &[u8], limit: u64) -> Result<Vec<u8>> {
+    if is_framed(data) {
+        return decode(data, limit);
+    }
     if let Some((b'E', payload)) = data.split_first() {
         let plain = decrypt(payload, 0)?;
         if plain.len() as u64 > limit {
@@ -507,6 +553,25 @@ mod tests {
         let header = parse_header(&sample()).unwrap();
         assert_eq!(header.header_size, 12 + 48);
         assert_eq!(header.decoded_size(), Some(23));
+    }
+
+    /// Avowed keeps its file database as a BLTE object, The Outer Worlds 2 as
+    /// a bare chunk.
+    #[test]
+    fn a_frameless_build_has_bare_chunks_and_blte_objects() {
+        let bare = chunk(b'Z', &zlib(b"compressed world"));
+        verify_stored(&bare, &Key::md5(&bare)).unwrap();
+        assert_eq!(decode_frameless(&bare, LIMIT).unwrap(), b"compressed world");
+        let framed = sample();
+        let header = Key::md5(&framed[..60]);
+        verify_stored(&framed, &header).unwrap();
+        assert!(verify_stored(&framed, &Key::md5(&framed)).is_err());
+        assert_eq!(decode_frameless(&framed, LIMIT).unwrap(), b"hello, compressed world");
+        // The header of a file, stored by itself.
+        let alone = &framed[..60];
+        verify_stored(alone, &header).unwrap();
+        assert_eq!(frameless_header(alone, LIMIT).unwrap(), alone);
+        assert_eq!(frameless_header(&chunk(b'N', alone), LIMIT).unwrap(), alone);
     }
 
     #[test]
