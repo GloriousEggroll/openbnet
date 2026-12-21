@@ -9,7 +9,8 @@ use openbnet_core::install::with_packs;
 use openbnet_core::product_config::{Pack, ProductConfig};
 use openbnet_core::ribbit::Region;
 use openbnet_core::transport::Transport;
-use openbnet_tact::Key;
+use openbnet_tact::file_db::FileDb;
+use openbnet_tact::{Key, blte};
 use openbnet_tact::config::{BuildConfig, CdnConfig};
 use openbnet_tact::download::DownloadManifest;
 use openbnet_tact::encoding::EncodingTable;
@@ -36,7 +37,12 @@ pub struct PlainFile {
     pub path: PathBuf,
     pub size: u64,
     pub content: Key,
+    /// Where the file is: the encoding key of the object, or for a build
+    /// with `no-frame-encoding`, that of its BLTE header.
     pub encoding: Key,
+    /// For a build with `no-frame-encoding`: the content key of the header,
+    /// and the size of the file's chunks as stored.
+    pub frameless: Option<(Key, u64)>,
 }
 
 /// How soon an object is needed: 0 to start the game, 1 to play it well, 2
@@ -50,6 +56,17 @@ pub struct Contents {
     /// All objects of the build, also those that are not installed, but not
     /// those of packs that the user has just declined.
     pub known: HashSet<[u8; 9]>,
+    /// For a build with `no-frame-encoding`, whose chunks are objects of
+    /// their own: the encoding key of each, by the checksum its file's header
+    /// gives it.
+    pub chunks: Option<HashMap<Key, Key>>,
+}
+
+/// Whether the files of `build` are listed in a database of their own, with
+/// each chunk an object of its own, rather than in the install manifest. Such
+/// a game has no storage, whatever its product config says.
+pub fn is_frameless(build: &BuildConfig) -> bool {
+    build.get("build-file-db").is_some()
 }
 
 /// The tags of a new installation, in the form of `.build.info`.
@@ -72,16 +89,25 @@ pub fn locale(config: &ProductConfig, wanted: &str) -> String {
     english.unwrap_or(&offered[0]).clone()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn contents<T: Transport>(
     cdn: &Cdn<T>,
+    cdn_config: &CdnConfig,
     build: &BuildConfig,
     encoding: &EncodingTable,
     config: &ProductConfig,
     query: &TagQuery,
     declined: Option<&TagQuery>,
+    counters: &Counters,
 ) -> Result<Contents, Error> {
-    let files = plain_files(cdn, build, encoding, config, query)?;
-    let mut contents = Contents { files, objects: Vec::new(), known: HashSet::new() };
+    let files = plain_files(cdn, cdn_config, build, encoding, config, query, counters)?;
+    let mut contents =
+        Contents { files, objects: Vec::new(), known: HashSet::new(), chunks: None };
+    if is_frameless(build) {
+        let keys = encoding.entries().map(|entry| (entry.content_key, entry.encoding_keys[0]));
+        contents.chunks = Some(keys.collect());
+        return Ok(contents);
+    }
     if config.containerless {
         return Ok(contents);
     }
@@ -122,14 +148,40 @@ pub fn pack_sizes(
 /// The files of `build` that `query` selects, with their places.
 pub fn plain_files<T: Transport>(
     cdn: &Cdn<T>,
+    cdn_config: &CdnConfig,
     build: &BuildConfig,
     encoding: &EncodingTable,
     config: &ProductConfig,
     query: &TagQuery,
+    counters: &Counters,
 ) -> Result<Vec<PlainFile>, Error> {
-    let manifest = cdn.install_manifest(build, encoding)?;
     let below = config.shared_subfolder.clone().unwrap_or_default();
     let mut files: HashMap<PathBuf, PlainFile> = HashMap::new();
+    if is_frameless(build) {
+        let keys = build.get("build-file-db").unwrap_or_default();
+        let content = Key::parse(keys.first().ok_or(Error::Incomplete)?, "build-file-db")?;
+        let found = encoding.lookup(&content).ok_or(Error::Incomplete)?;
+        let stored = frameless_object(cdn, cdn_config, &found.encoding_keys[0], counters)?;
+        let bytes = blte::decode_frameless(&stored, found.size)?;
+        content.verify("build-file-db", &bytes)?;
+        let db = FileDb::parse(&bytes)?;
+        for entry in db.wanted(query) {
+            let path = below.join(entry.relative_path()?);
+            let header = encoding.lookup(&entry.header_key).ok_or(Error::Incomplete)?;
+            let file = PlainFile {
+                size: entry.size,
+                content: entry.content_key,
+                encoding: header.encoding_keys[0],
+                frameless: Some((entry.header_key, entry.encoded_size)),
+                path: path.clone(),
+            };
+            files.insert(path, file);
+        }
+        let mut files: Vec<PlainFile> = files.into_values().collect();
+        files.sort_by(|one, other| one.path.cmp(&other.path));
+        return Ok(files);
+    }
+    let manifest = cdn.install_manifest(build, encoding)?;
     for entry in manifest.wanted(query) {
         let path = below.join(entry.relative_path()?);
         let found = encoding.lookup(&entry.content_key).ok_or(Error::Incomplete)?;
@@ -137,6 +189,7 @@ pub fn plain_files<T: Transport>(
             size: u64::from(entry.size),
             content: entry.content_key,
             encoding: *found.encoding_keys.first().ok_or(Error::Incomplete)?,
+            frameless: None,
             path: path.clone(),
         };
         files.insert(path, file);
@@ -208,6 +261,29 @@ pub fn places<T: Transport>(
         }
     }
     Ok(places)
+}
+
+/// The object `key` of a build with `no-frame-encoding`, loose or in an
+/// archive, as stored: its MD5 is the key.
+pub fn frameless_object<T: Transport>(
+    cdn: &Cdn<T>,
+    config: &CdnConfig,
+    key: &Key,
+    counters: &Counters,
+) -> Result<Vec<u8>, Error> {
+    if let Ok(bytes) = cdn.frameless_object(key) {
+        return Ok(bytes);
+    }
+    let wanted = HashSet::from([*key]);
+    let place = places(cdn, config, &wanted, None, counters)?;
+    let place = place.get(key).ok_or(Error::Incomplete)?;
+    let archive = config.archives()?.get(place.archive.unwrap_or(u32::MAX) as usize).copied();
+    let bytes = match archive {
+        Some(archive) => cdn.archive_range(&archive, place.offset, place.size)?,
+        None => cdn.frameless_object(key)?,
+    };
+    key.verify("object", &bytes)?;
+    Ok(bytes)
 }
 
 fn index_path(folder: &Path, name: &Key) -> PathBuf {

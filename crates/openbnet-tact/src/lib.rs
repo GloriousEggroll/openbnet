@@ -23,13 +23,14 @@
 //!    archives each object is.
 //! 6. The [store](store::Store) keeps the game's data objects on the disk.
 //!
-//! Not covered: root/TVFS, BLTE decryption and patches.
+//! Not covered: root/TVFS and patches.
 
 pub mod blte;
 pub mod config;
 pub mod download;
 pub mod encoding;
 pub mod error;
+pub mod file_db;
 pub mod fetch;
 pub mod index;
 pub mod install;
@@ -38,6 +39,7 @@ pub mod keys;
 mod salsa20;
 mod jenkins;
 mod reader;
+pub mod sqlite;
 pub mod store;
 pub mod tags;
 

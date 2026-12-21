@@ -217,6 +217,22 @@ pub fn verify_encoding_key(data: &[u8], expected: &Key) -> Result<()> {
     }
 }
 
+/// Decodes an object of a build with `no-frame-encoding`: one chunk, mode
+/// byte and all, without the BLTE header.
+/// An encrypted one decrypts to the object itself, not to another chunk.
+pub fn decode_frameless(data: &[u8], limit: u64) -> Result<Vec<u8>> {
+    if let Some((b'E', payload)) = data.split_first() {
+        let plain = decrypt(payload, 0)?;
+        if plain.len() as u64 > limit {
+            return Err(oversize(None, limit));
+        }
+        return Ok(plain);
+    }
+    let mut out = Vec::new();
+    decode_chunk(data, None, limit, 0, 0, &mut out)?;
+    Ok(out)
+}
+
 /// Decodes a BLTE object, verifying every chunk checksum. Output larger
 /// than `limit` bytes is refused before or during decompression, so a small
 /// object cannot expand without bound.
@@ -317,6 +333,10 @@ fn decode_chunk(
                 return Err(Error::format(WHAT, "nested BLTE too deep"));
             }
             let inner = decrypt(payload, index)?;
+            // What comes out is a chunk itself; a wrong key makes nonsense of it.
+            if !inner.first().is_some_and(|mode| b"NZF4".contains(mode)) {
+                return Err(Error::format(WHAT, "encrypted chunk did not decrypt to a chunk"));
+            }
             decode_chunk(&inner, declared, limit, depth + 1, index, out)?;
         }
         b'4' => {
@@ -355,8 +375,8 @@ fn oversize(declared: Option<u32>, limit: u64) -> Error {
     }
 }
 
-/// The chunk that the `E` chunk `payload`, number `index` of its object,
-/// holds encrypted: with the key it names, if a key ring had it.
+/// What the `E` chunk `payload`, number `index` of its object, holds
+/// encrypted: with the key it names, if a key ring had it.
 fn decrypt(payload: &[u8], index: u32) -> Result<Vec<u8>> {
     let mut reader = Reader::new(payload, "encrypted BLTE chunk");
     let name_len = reader.u8()? as usize;
@@ -377,10 +397,6 @@ fn decrypt(payload: &[u8], index: u32) -> Result<Vec<u8>> {
     }
     let mut inner = rest.to_vec();
     crate::salsa20::apply(&key, &nonce, &mut inner);
-    // What comes out is a chunk itself; a wrong key makes nonsense of it.
-    if !inner.first().is_some_and(|mode| b"NZF4".contains(mode)) {
-        return Err(Error::format(WHAT, "encrypted chunk did not decrypt to a chunk"));
-    }
     Ok(inner)
 }
 

@@ -533,14 +533,17 @@ fn the_real_loose_objects() {
         let build = cdn.build_config(&Key::parse(&version.build_config, "BuildConfig").unwrap());
         let build = build.unwrap();
         let cdn_config = cdn.cdn_config(&Key::parse(&version.cdn_config, "CDNConfig").unwrap());
+        let cdn_config = cdn_config.unwrap();
         let encoding = cdn.encoding_table(&build).unwrap();
         let tags = plan::tags(&config, Region::Us, &plan::locale(&config, "enUS"));
         let query = TagQuery::parse(&tags);
-        let contents = plan::contents(&cdn, &build, &encoding, &config, &query, None).unwrap();
+        let counters = Counters::new();
+        let contents =
+            plan::contents(&cdn, &cdn_config, &build, &encoding, &config, &query, None, &counters);
+        let contents = contents.unwrap();
         let files = contents.files.iter().map(|file| file.encoding);
         let wanted = contents.objects.iter().map(|(key, _)| *key).chain(files).collect();
-        let counters = Counters::new();
-        let places = plan::places(&cdn, &cdn_config.unwrap(), &wanted, None, &counters).unwrap();
+        let places = plan::places(&cdn, &cdn_config, &wanted, None, &counters).unwrap();
         let unknown = wanted.iter().filter(|key| !places.contains_key(key)).count();
         let loose = |place: &&Place| place.archive.is_none();
         let mut sizes: Vec<u64> = places.values().filter(loose).map(|place| place.size).collect();
@@ -577,4 +580,61 @@ fn the_real_big_objects_are_whole() {
     let sizes: Vec<usize> = whole.iter().map(|key| store.read(key).unwrap().len()).collect();
     println!("{} begun, whole: {sizes:?}", note.begun.len());
     assert!(sizes.iter().any(|size| *size > 512 << 20));
+}
+
+/// Installs the smallest files of a game whose files are listed in a database
+/// of their own, each chunk an object of its own (The Outer Worlds 2), from
+/// the publisher's servers, and checks them against their content keys.
+#[test]
+#[ignore = "asks the publisher"]
+fn the_real_frameless_files() {
+    let transport = openbnet_core::transport::HttpTransport::new();
+    let product = std::env::var("OPENBNET_PRODUCTS").unwrap_or_else(|_| "ark".to_owned());
+    let ribbit = Ribbit::new(&transport as &dyn Transport, Region::Us);
+    let (version, record) = (ribbit.version(&product).unwrap(), ribbit.cdn(&product).unwrap());
+    let config = fetch_product_config(&transport, &record, &version.product_config).unwrap();
+    let cdn = Cdn::new(&transport as &dyn Transport, record).unwrap();
+    if let Some(ring) = version.key_ring.as_deref().filter(|ring| !ring.is_empty()) {
+        let text = cdn.config_bytes(&Key::parse(ring, "KeyRing").unwrap()).unwrap();
+        openbnet_tact::keys::add_key_ring(&String::from_utf8_lossy(&text));
+    }
+    let build = cdn.build_config(&Key::parse(&version.build_config, "BuildConfig").unwrap());
+    let build = build.unwrap();
+    assert!(plan::is_frameless(&build));
+    let cdn_config = cdn.cdn_config(&Key::parse(&version.cdn_config, "CDNConfig").unwrap());
+    let cdn_config = cdn_config.unwrap();
+    let encoding = cdn.encoding_table(&build).unwrap();
+    let query = TagQuery::parse(&plan::tags(&config, Region::Us, "enUS"));
+    let counters = Counters::new();
+    let contents =
+        plan::contents(&cdn, &cdn_config, &build, &encoding, &config, &query, None, &counters);
+    let contents = contents.unwrap();
+    let mut files = contents.files.clone();
+    files.sort_by_key(|file| file.size);
+    // The two smallest, and the smallest of several chunks.
+    let several = files.iter().find(|file| file.size > 4 << 20).cloned().unwrap();
+    files.truncate(2);
+    files.push(several);
+    let chunks = contents.chunks.as_ref().unwrap();
+    let wanted = files.iter().map(|file| file.encoding).chain(chunks.values().copied()).collect();
+    let places = plan::places(&cdn, &cdn_config, &wanted, None, &counters).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let loader = Loader {
+        root: dir.path(),
+        cdn: &cdn,
+        chunks: Some(chunks),
+        places: &places,
+        archives: cdn_config.archives().unwrap(),
+        store: None,
+        unsaved: AtomicU64::new(0),
+        note: Mutex::new(Note::default()),
+        counters: &counters,
+    };
+    let files = files.into_iter().map(|file| (places.get(&file.encoding).copied(), file));
+    loader.load([vec![], vec![], vec![]], files.clone().collect()).unwrap();
+    for (_, file) in files {
+        let staged = disk::temporary(&disk::place(dir.path(), &file.path));
+        assert!(is_intact(&staged, &file, &counters), "{}", file.path.display());
+        println!("{}: {} bytes, intact", file.path.display(), file.size);
+    }
 }

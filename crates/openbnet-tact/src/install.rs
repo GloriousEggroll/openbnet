@@ -224,6 +224,22 @@ impl InstallManifest {
 }
 
 /// The tags of a manifest, `what`, of `entries` entries.
+/// The tags of `data`, which holds `count` of them for `entries` entries and
+/// nothing else.
+pub(crate) fn read_tag_list(
+    data: &[u8],
+    count: u16,
+    entries: usize,
+    what: &'static str,
+) -> Result<Vec<Tag>> {
+    let mut reader = Reader::new(data, what);
+    let tags = read_tags(&mut reader, count, entries, what)?;
+    if reader.remaining() != 0 {
+        return Err(Error::format(what, format!("{} bytes after the tags", reader.remaining())));
+    }
+    Ok(tags)
+}
+
 pub(crate) fn read_tags(
     reader: &mut Reader<'_>,
     count: u16,
