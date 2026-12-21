@@ -12453,6 +12453,49 @@ mod tests {
     }
 
     #[test]
+    fn the_expansion_ticked_on_install_follows_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        let owned = |name: &str| openbnet_account::Owned {
+            title: None,
+            name: name.to_owned(),
+            evidence: openbnet_account::Evidence::ClassicGame,
+            status: None,
+            region: None,
+        };
+        let library = openbnet_account::Library {
+            fetched_at: 1,
+            entries: vec![owned("Diablo II"), owned("Diablo II: Lord of Destruction")],
+            skipped: Vec::new(),
+            licenses: Vec::new(),
+        };
+        let profile = Profile { account_id: None, battle_tag: None };
+        app.account = Some(AccountState::new(profile, Some(library)));
+        send(&mut app, Message::Install("d2"));
+        let facts = Facts::classic(classic::find("d2").unwrap());
+        send(&mut app, Message::InstallFacts { product: "d2", result: Ok(facts) });
+        let root = dir.path().join("Diablo II");
+        send(&mut app, Message::FolderChosen(Some(dir.path().into())));
+        let place = Place { free: Some(1 << 40), holds: installer::Holds::Nothing };
+        send(&mut app, Message::PlaceChecked(root.clone(), place));
+        assert!(app.install.as_ref().unwrap().packs.choices[0].wanted);
+        send(&mut app, Message::StartInstall);
+        std::fs::create_dir_all(root.join(classic::DOWNLOAD)).unwrap();
+        std::fs::write(root.join(classic::DOWNLOAD).join(classic::TOME), "").unwrap();
+        fake(&app).state(openbnet_install::State::Done);
+        send(&mut app, Message::TurnDownloads);
+        assert!(app.settings.installers["d2"].expansion, "{:?}", app.settings.installers);
+        let key = classic::cd_key("2468BCDFGHJKMNPRTVWXZ24678");
+        send(&mut app, Message::KeyFound { product: "d2", key });
+        std::fs::remove_dir_all(root.join(classic::DOWNLOAD)).unwrap();
+        let installed = present_at(root.to_str().unwrap());
+        send(&mut app, Message::SetUp { product: "d2", result: Ok(installed) });
+        let queued = app.downloads.get("d2lod").expect("the expansion follows");
+        assert_eq!(queued.root(), root.as_path());
+    }
+
+    #[test]
     fn versions_of_one_game_share_a_folder() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());

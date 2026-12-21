@@ -45,9 +45,12 @@ pub(crate) fn cards(
     ids: &[String],
     products: &[String],
 ) -> Result<HashMap<String, ShopCard>, Error> {
-    http.get(LOGIN_URL, cookies, PAGE_LIMIT)?;
+    // The shop's session from last time, if it still counts.
     if !is_user(&http.get(USER_URL, cookies, JSON_LIMIT)?.body) {
-        return Err(Error::SessionExpired);
+        http.get(LOGIN_URL, cookies, PAGE_LIMIT)?;
+        if !is_user(&http.get(USER_URL, cookies, JSON_LIMIT)?.body) {
+            return Err(Error::SessionExpired);
+        }
     }
     let lang = openbnet_core::locale::current().dashed;
     let mut found = HashMap::new();

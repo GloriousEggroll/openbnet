@@ -207,8 +207,9 @@ it starts.
 
 The credentials are the session's cookies, which are as good as a password
 for the account site, and the tokens described under
-[Signing in to games](#signing-in-to-games). They are kept in the desktop's
-keyring through the Secret Service, which GNOME Keyring, KDE's wallet,
+[Signing in to games](#signing-in-to-games). The shop's own session is kept
+with them, so that openbnet signs in to the shop again only when that one has
+run out. They are kept in the desktop's keyring through the Secret Service, which GNOME Keyring, KDE's wallet,
 Tessel's keyring and others provide. If the keyring is locked, openbnet asks
 to unlock it when you do something that needs it, never in the background,
 and never falls back to a file. A keyring is required: on a system without
