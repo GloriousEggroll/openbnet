@@ -7755,10 +7755,12 @@ impl App {
         }
         self.mine.all_asked = true;
         let titles = self.shelf.entries().iter().map(|entry| entry.title);
+        // To learn what the shop says of owned games and their DLC as well.
+        let every = std::env::var_os("OPENBNET_SHOP_ALL").is_some();
         let missing = titles.filter(|title| {
             let entry = self.shelf.get(title.id);
             let owned = self.library().zip(entry).is_some_and(|(all, entry)| entry.is_owned(all));
-            !owned && !title.free_to_play && !self.is_installed(title)
+            every || (!owned && !title.free_to_play && !self.is_installed(title))
         });
         let names = missing.flat_map(|title| self.shop_names(title));
         let names: BTreeSet<String> =
