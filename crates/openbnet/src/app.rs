@@ -2442,7 +2442,8 @@ impl App {
     /// it among the account's games, member or not.
     fn listed_only_in_game_pass(&self, product: &str) -> bool {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
-            self.listed_in_game_pass(title) && !title.free_to_play && self.has_game(title) != Some(true)
+            let unlisted = !title.free_to_play && self.has_game(title) != Some(true);
+            self.listed_in_game_pass(title) && unlisted
         })
     }
 
