@@ -1892,7 +1892,8 @@ impl App {
             let timer = iced::time::every(Duration::from_millis(500));
             all.push(timer.map(|_| Message::TurnDownloads));
         }
-        if self.flow.login() == Some(&model::Login::Checking) {
+        let counting = self.install.as_ref().is_some_and(|dialog| dialog.counting);
+        if self.flow.login() == Some(&model::Login::Checking) || counting {
             all.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Spin));
         }
         let banners = self.banners();

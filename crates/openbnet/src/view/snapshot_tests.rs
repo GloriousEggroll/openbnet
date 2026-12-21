@@ -2039,6 +2039,10 @@ fn install_snapshots() {
     let dialog = app.install.as_mut().unwrap();
     dialog.folder = "/home/someone/Games/Example Game".into();
     dialog.place = Some(Place { free: Some(652_000_000_000), holds: Holds::Nothing });
+    assert!(dialog.counting, "its files are counted");
+    app.spins = 20;
+    render(&app, "install-counting");
+    let _ = app.update(Message::GameSize("fenris", Some(41_500_000_000)));
     render(&app, "install-ready");
     app.install.as_mut().unwrap().packs.choices = vec![crate::installer::Choice {
         pack: crate::installer::tests::pack(true),

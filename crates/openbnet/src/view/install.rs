@@ -123,7 +123,7 @@ fn contents<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
     let mut location = column![
         caption(t!("INSTALL LOCATION")),
         row![folder, change].spacing(8).align_y(Alignment::Center),
-        spaces(dialog, dialog.required()),
+        spaces(dialog, dialog.required(), app.spins),
     ]
     .spacing(8);
     if dialog.fixed {
@@ -295,20 +295,27 @@ pub fn remove_dialog<'a>(app: &'a App, dialog: &'a RemoveDialog) -> Element<'a, 
     card(app, content, Message::CloseRemove)
 }
 
-fn spaces<'a>(dialog: &Dialog, required: Option<u64>) -> Element<'a, Message> {
+/// `spins`: frames of 16 ms, which turn the circle while the game's files
+/// are being counted.
+fn spaces<'a>(dialog: &Dialog, required: Option<u64>, spins: u32) -> Element<'a, Message> {
     let free = match &dialog.place {
         None => "…".to_owned(),
         Some(place) => space_text(place.free),
     };
-    let item = |name: &'static str, value: String| {
-        row![
-            text(name).size(12).color(theme::TEXT_MUTED),
-            text(value).size(12).color(theme::TEXT_SOFT),
-        ]
-        .spacing(5)
+    let value = |value: String| -> Element<'a, Message> {
+        text(value).size(12).color(theme::TEXT_SOFT).into()
     };
-    let required = if dialog.counting { "…".to_owned() } else { space_text(required) };
-    row![item(t!("Required:"), required), item(t!("Free:"), free)].spacing(20).into()
+    let item = |name: &'static str, value: Element<'a, Message>| {
+        row![text(name).size(12).color(theme::TEXT_MUTED), value]
+            .spacing(5)
+            .align_y(Alignment::Center)
+    };
+    let required = if dialog.counting {
+        super::gif::spinner(u64::from(spins) * 16, 12.0)
+    } else {
+        value(space_text(required))
+    };
+    row![item(t!("Required:"), required), item(t!("Free:"), value(free))].spacing(20).into()
 }
 
 fn buttons<'a>(dialog: &Dialog) -> Element<'a, Message> {
