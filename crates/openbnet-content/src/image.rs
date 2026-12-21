@@ -11,12 +11,14 @@ const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 /// Host that can scale images; see [`scaled`].
 const SCALING_HOST: &str = "blz-contentstack-images.akamaized.net";
 
-/// The hosts images on game pages come from, and the symbols of ratings.
-const HOSTS: [&str; 4] = [
+/// The hosts images on game pages come from, the symbols of ratings, and
+/// the icons of Battle.net's own pages, such as [`crate::GAME_PASS_LOGO`].
+const HOSTS: [&str; 5] = [
     SCALING_HOST,
     "blz-contentstack-assets.akamaized.net",
     "bnetcmsus-a.akamaihd.net",
     "images.blz-contentstack.com",
+    "baseui.akamaized.net",
 ];
 
 pub(crate) fn load(

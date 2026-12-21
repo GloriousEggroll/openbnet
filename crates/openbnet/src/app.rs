@@ -1532,6 +1532,9 @@ pub struct App {
     pub friend_menu: Option<FriendMenu>,
     pub add_friend: Option<AddFriend>,
     pub avatar_picker: Option<AvatarPicker>,
+    /// The played games of Game Pass whose shop answer was told; see
+    /// [`App::tell_played_game_pass`].
+    told_game_pass: BTreeSet<&'static str>,
     pub profile: Option<ProfileWindow>,
     pub friends_of: Option<FriendsOf>,
     pub friend_dialog: Option<FriendDialog>,
@@ -1763,6 +1766,7 @@ impl App {
             friend_menu: None,
             add_friend: None,
             avatar_picker: None,
+            told_game_pass: BTreeSet::new(),
             profile: None,
             friends_of: None,
             friend_dialog: None,
@@ -2198,7 +2202,7 @@ impl App {
             classic::find(variant.product).is_none() && self.is_present(variant.product)
         };
         if title.own_variants().any(is_there)
-            || library.zip(entry).is_some_and(|(library, entry)| entry.is_owned(library))
+            || library.zip(entry).is_some_and(|(library, entry)| entry.is_bought(library))
             || self.shop_says_owned(title)
         {
             return Some(true);
@@ -2501,13 +2505,13 @@ impl App {
 
     /// Whether the account site or the shop says the account has `title`.
     /// Unlike [`Self::has_game`], a game that is installed is not the
-    /// account's for that: one from Game Pass is installed, too.
+    /// account's for that: one from Game Pass is installed, too. Nor is one
+    /// of another publisher the account has only played, see [`Self::bought`]:
+    /// ownership goes before Game Pass, and without it Game Pass decides.
     fn account_has(&self, title: &Title) -> bool {
-        let library = self.library();
-        let entry = self.shelf.get(title.id);
-        library.zip(entry).is_some_and(|(library, entry)| entry.is_owned(library))
-            || self.shop_says_owned(title)
+        self.bought(title)
     }
+
 
     /// Whether `product` is in Game Pass and the account site does not list
     /// it among the account's games, member or not.
@@ -2524,6 +2528,44 @@ impl App {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
             self.in_game_pass(title) && !title.free_to_play && !self.account_has(title)
         })
+    }
+
+    /// Whether "Included with Xbox Game Pass" shows above Play: as in the
+    /// official client, whenever the catalog says Game Pass includes the
+    /// game, also for an account that bought it.
+    pub fn shows_game_pass(&self, product: &str) -> bool {
+        let listed = |(title, _): (&Title, _)| self.listed_in_game_pass(title);
+        self.shelf.title_for_product(product).is_some_and(listed)
+    }
+
+    /// Says, once each, what the shop answered about the games of Xbox Game
+    /// Pass that the account has a game account for but no purchase of:
+    /// whether the shop counts playing it through Game Pass as owning it.
+    fn tell_played_game_pass(&mut self) {
+        let Some(library) = self.library() else { return };
+        let mut told = Vec::new();
+        for entry in self.shelf.entries() {
+            let title = entry.title;
+            let played = entry.is_outside() && entry.is_owned(library) && !entry.is_bought(library);
+            if !played || !self.in_game_pass(title) || self.told_game_pass.contains(title.id) {
+                continue;
+            }
+            let card = self.shop_names(title).find_map(|name| self.mine.cards.get(name));
+            let Some(card) = card else { continue };
+            let product = title.variant(title.default).map_or(title.id, |variant| variant.product);
+            let says = if card.owned { "owned" } else { "not owned" };
+            eprintln!("openbnet: the shop says {product}, played through Game Pass, is {says}");
+            told.push(title.id);
+        }
+        self.told_game_pass.extend(told);
+    }
+
+    /// Whether the account bought `title`: its purchase history, or the shop.
+    fn bought(&self, title: &Title) -> bool {
+        let library = self.library();
+        let entry = self.shelf.get(title.id);
+        library.zip(entry).is_some_and(|(library, entry)| entry.is_bought(library))
+            || self.shop_says_owned(title)
     }
 
     /// Whether a CD key for `product` is registered in the account.
@@ -2767,6 +2809,10 @@ impl App {
         push(self.logo(), Slot::Logo);
         push(self.art(), look::pick(Slot::Band, Slot::Background));
         push(&self.rating().map(news::symbol), Slot::Rating);
+        if self.shows_game_pass(self.product()) {
+            let logo = ImageRef::Web { url: openbnet_content::GAME_PASS_LOGO.to_owned() };
+            push(&Some(logo), Slot::Mark);
+        }
         let links = self.shown().map_or(&[][..], |shown| &shown.links);
         for link in links {
             push(&link.icon, Slot::Icon);
@@ -4478,6 +4524,7 @@ impl App {
                     Ok(cards) if asked == self.mine.account => {
                         let changed = self.learn_expansions(&cards);
                         self.mine.answered(cards);
+                        self.tell_played_game_pass();
                         if std::env::var_os("OPENBNET_DEBUG_OFFERS").is_some() {
                             self.explain_offers();
                         }
@@ -6678,7 +6725,14 @@ impl App {
             Message::OpenGameSettings(product) => {
                 self.settings_page = SettingsPage::GameSettings;
                 self.games_open = [product].into();
-                self.update(Message::OpenSettings)
+                // With only its section open, the game's bar at the top.
+                let index = self.installed_games().iter().position(|game| game.product == product);
+                let y = index.map_or(0.0, crate::view::game_settings_offset);
+                let place = AbsoluteOffset { x: 0.0, y };
+                Task::batch([
+                    self.update(Message::OpenSettings),
+                    operation::scroll_to(crate::view::SETTINGS_PAGE_SCROLL, place),
+                ])
             }
             Message::GameLanguages(product, languages) => {
                 self.game_languages.insert(product, languages);
@@ -7993,7 +8047,10 @@ impl App {
         let missing = titles.filter(|title| {
             let entry = self.shelf.get(title.id);
             let owned = self.library().zip(entry).is_some_and(|(all, entry)| entry.is_owned(all));
-            !owned && !title.free_to_play && !self.is_installed(title)
+            // One of Game Pass may have only been played: whether it was
+            // bought, the shop says.
+            let played = owned && self.in_game_pass(title) && !self.bought(title);
+            (!owned || played) && !title.free_to_play && (played || !self.is_installed(title))
         });
         let names = missing.flat_map(|title| self.shop_names(title));
         let names: BTreeSet<String> =
@@ -11374,6 +11431,54 @@ mod tests {
         assert_eq!(app.primary("nina").press, None);
         let _ = app.update(Message::Install("nina"));
         assert!(app.install.is_none());
+    }
+
+    #[test]
+    fn ownership_goes_before_game_pass_and_without_it_game_pass_decides() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let game = openbnet_content::Game {
+            id: "ARK".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["ark".to_owned()],
+            game_pass: true,
+            ..Default::default()
+        };
+        app.shelf.update(&[game], |_| None);
+        let owned = |evidence| openbnet_account::Owned {
+            title: None,
+            name: "An Outside Game™".to_owned(),
+            evidence,
+            status: Some("Good".to_owned()),
+            region: Some("GLOBAL".to_owned()),
+        };
+        let library = |entries| Library {
+            fetched_at: 3,
+            entries,
+            skipped: Vec::new(),
+            licenses: Vec::new(),
+        };
+        // In Game Pass, which says so whoever has it.
+        assert!(app.shows_game_pass("ark"));
+        // Playing it through Game Pass made a game account.
+        let played = vec![owned(openbnet_account::Evidence::GameAccount)];
+        app.account.as_mut().unwrap().library = Some(library(played.clone()));
+        assert!(app.shows_game_pass("ark"));
+        // Not bought, and without Game Pass: it cannot be installed.
+        assert_eq!(app.primary("ark").press, None);
+        let id = shelf::intern(&shelf::outside_id("ARK"));
+        send(&mut app, Message::GamePassChecked(id, GamePass::Refused));
+        assert_eq!(app.primary("ark").press, None);
+        send(&mut app, Message::GamePassChecked(id, GamePass::Given));
+        assert_eq!(app.primary("ark").press, Some(Press::Install));
+        assert!(app.only_through_game_pass("ark") && app.shows_game_pass("ark"));
+        // Bought, it no longer says so.
+        let mut bought = played;
+        bought.push(owned(openbnet_account::Evidence::Purchase));
+        app.account.as_mut().unwrap().library = Some(library(bought));
+        assert!(app.shows_game_pass("ark") && !app.only_through_game_pass("ark"));
+        app.game_pass.clear();
+        assert_eq!(app.primary("ark").press, Some(Press::Install), "owned goes before Game Pass");
     }
 
     #[test]

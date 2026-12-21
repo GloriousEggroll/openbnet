@@ -37,6 +37,8 @@ pub enum Slot {
     Cover,
     /// The symbol of an age rating.
     Rating,
+    /// A logo in a line of words, of the words' colour: kept a drawing.
+    Mark,
 }
 
 impl Slot {
@@ -55,6 +57,7 @@ impl Slot {
             Slot::Tile => (480, 270),
             Slot::Cover => (336, 448),
             Slot::Rating => (110, 164),
+            Slot::Mark => (380, 64),
         }
     }
 
@@ -123,6 +126,11 @@ impl Picture {
 /// thread.
 pub fn decode(image: Image, slot: Slot) -> Result<Picture, String> {
     let bytes = match image {
+        // Drawn in the colour of the words around it.
+        Image::Svg(bytes) if slot == Slot::Mark => {
+            let size = bytes.len();
+            return Ok(Picture::Vector { bytes: size, handle: svg::Handle::from_memory(bytes) });
+        }
         Image::Svg(bytes) => {
             return Ok(rendered(&bytes, slot).unwrap_or_else(|| Picture::Vector {
                 bytes: bytes.len(),

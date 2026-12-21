@@ -64,6 +64,12 @@ impl Entry {
         library.licenses.iter().find(|it| it.program.eq_ignore_ascii_case(&game.id))
     }
 
+    /// Whether the account bought the game, as far as its purchase history
+    /// says: see [`bought`].
+    pub fn is_bought(&self, library: &Library) -> bool {
+        bought(self, library)
+    }
+
     pub fn is_owned(&self, library: &Library) -> bool {
         // A game with a CD key is the account's with the key.
         let game = openbnet_core::classic::find(self.title.default);
@@ -87,6 +93,25 @@ impl Entry {
 }
 
 /// A name without trademark signs, case and double spaces, for comparing.
+/// Whether the account bought `entry`'s game, as far as the library says.
+/// For a game of another publisher in Xbox Game Pass, only its purchase
+/// history counts, of any edition: a game account alone does not say it was
+/// bought, as playing it through Game Pass makes one too. The rest are owned
+/// as ever: Blizzard's own bought long ago or given may be missing from that
+/// history.
+fn bought(entry: &Entry, library: &Library) -> bool {
+    if !entry.is_outside() || !entry.in_game_pass() {
+        return entry.is_owned(library);
+    }
+    let Some(game) = &entry.game else { return false };
+    let name = plain_name(&game.name);
+    library.entries.iter().any(|owned| {
+        owned.evidence == openbnet_account::Evidence::Purchase
+            && owned.title.is_none()
+            && plain_name(&owned.name).starts_with(&name)
+    })
+}
+
 fn plain_name(name: &str) -> String {
     let plain: String = name
         .chars()
@@ -401,7 +426,7 @@ impl Player<'_> {
         let flag = |flag: fn(&Game) -> bool| entry.game.as_ref().is_some_and(flag);
         match collection {
             Collection::Mine => {
-                self.library.is_some_and(|library| entry.is_owned(library))
+                self.library.is_some_and(|library| entry.is_bought(library))
                     || (self.installed)(entry.title)
                     || (self.bought)(entry.title)
             }
@@ -644,6 +669,25 @@ mod tests {
         // All three World of Warcraft titles are one game to the account.
         let wow = library(vec![owned(Some("wow"), "World of Warcraft")], &[]);
         assert_eq!(mine(&wow), ["wow-forever", "wow", "wow-classic"]);
+    }
+
+    #[test]
+    fn a_game_of_game_pass_is_bought_only_by_a_purchase() {
+        let mut shelf = Shelf::default();
+        let in_pass = Game { game_pass: true, ..game("ARK", "Far Worlds 2", &["ark"]) };
+        shelf.update(&[in_pass, game("OLD", "An Old Game", &["old"])], |_| None);
+        let entry = |id: &str| shelf.get(intern(&outside_id(id))).unwrap();
+        let purchase = |name: &str| Owned { evidence: Evidence::Purchase, ..owned(None, name) };
+        // Played through Game Pass: a game account, not a purchase.
+        let played = library(vec![], &["ARK", "OLD"]);
+        assert!(entry("ARK").is_owned(&played) && !entry("ARK").is_bought(&played));
+        // Not in Game Pass, as before.
+        assert!(entry("OLD").is_bought(&played));
+        // Bought, of any edition.
+        let bought = library(vec![purchase("Far Worlds\u{2122} 2 Premium Edition")], &["ARK"]);
+        assert!(entry("ARK").is_bought(&bought));
+        let other = library(vec![purchase("Far Worlds 3")], &["ARK"]);
+        assert!(!entry("ARK").is_bought(&other));
     }
 
     #[test]

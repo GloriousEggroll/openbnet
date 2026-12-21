@@ -53,6 +53,10 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
+/// Xbox Game Pass's logo, as Battle.net's pages and the official client
+/// show it: one colour, `currentColor`, 189 by 32.
+pub const GAME_PASS_LOGO: &str = "https://baseui.akamaized.net/icons/xbox-gamepass-logo.svg";
+
 /// An image that can be fetched with [`Content::image`]. Compares and
 /// hashes by identity, so it can key a map of loaded images.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
