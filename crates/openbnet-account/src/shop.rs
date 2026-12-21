@@ -31,6 +31,9 @@ pub struct ShopCard {
     pub upgrade: bool,
     /// Ready to show: `From $29.99`.
     pub price: Option<String>,
+    /// Names of the editions of a product page that the account has, such as
+    /// `Cyberpunk 2077: Phantom Liberty`.
+    pub owned_editions: Vec<String>,
 }
 
 /// Asks about the cards `ids`, and about the products whose pages have the
@@ -93,12 +96,17 @@ fn is_name(name: &str) -> bool {
 /// them is enough to have it. `None` if the shop does not say.
 fn product(body: &[u8]) -> Option<ShopCard> {
     let answer: ProductAnswer = serde_json::from_slice(body).ok()?;
-    let editions: Vec<Eligibility> =
-        answer.products.into_iter().filter_map(|edition| edition.eligibility).collect();
+    let editions: Vec<(Eligibility, Option<String>)> = answer
+        .products
+        .into_iter()
+        .filter_map(|edition| Some((edition.eligibility?, edition.name)))
+        .collect();
+    let owned = editions.iter().filter(|(edition, _)| edition.owned == Some(true));
     (!editions.is_empty()).then(|| ShopCard {
-        owned: editions.iter().any(|edition| edition.owned == Some(true)),
-        upgrade: editions.iter().any(|edition| edition.upgrade == Some(true)),
+        owned: owned.clone().next().is_some(),
+        upgrade: editions.iter().any(|(edition, _)| edition.upgrade == Some(true)),
         price: None,
+        owned_editions: owned.filter_map(|(_, name)| name.clone()).collect(),
     })
 }
 
@@ -128,6 +136,7 @@ struct ProductAnswer {
 #[derive(Deserialize)]
 struct ProductEdition {
     eligibility: Option<Eligibility>,
+    name: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -160,6 +169,7 @@ fn parse(body: &[u8]) -> Result<HashMap<String, ShopCard>, Error> {
                 owned: eligibility.owned == Some(true),
                 upgrade: eligibility.upgrade == Some(true),
                 price: answer.price.and_then(price),
+                owned_editions: Vec::new(),
             };
             (answer.cms_id, card)
         })
@@ -207,10 +217,11 @@ mod tests {
         let some = card(
             r#"{"products":[{"id":1,"name":"Saga","eligibility":{"eligible":true,"owned":true,
                     "upgrade":false,"discounted":false,"purchaseLimitDetails":null}},
-                {"eligibility":{"upgrade":true},"x":1},{}]}"#,
+                {"name":"Saga: Gold","eligibility":{"upgrade":true},"x":1},{}]}"#,
         );
         let some = some.unwrap();
         assert!(some.owned && some.upgrade);
+        assert_eq!(some.owned_editions, ["Saga"]);
         let none = card(r#"{"products":[{"eligibility":{"owned":false}}]}"#).unwrap();
         assert!(!none.owned && !none.upgrade);
         // Nothing is known of these.

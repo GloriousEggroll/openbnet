@@ -125,7 +125,7 @@ fn band(app: &App, height: f32) -> Element<'_, Message> {
 fn action_bar(app: &App) -> Element<'_, Message> {
     const PLAY_WIDTH: f32 = LEFT_WIDTH;
     let starter = app.starter().filter(|_| app.web_page().is_some());
-    let (note, left, play): (_, Element<'_, Message>, _) = match starter {
+    let (note, left, play): (_, Element<'_, Message>, Element<'_, Message>) = match starter {
         Some(starter) => {
             let left = match app.is_out(app.product()) {
                 true => status(app),
@@ -149,7 +149,8 @@ fn action_bar(app: &App) -> Element<'_, Message> {
                 needs_key(app).then(|| cd_key(11)),
             ]
             .spacing(7);
-            (sign_in_note(app), left.into(), play(app))
+            let play = column![game_pass_line(app), play(app)].spacing(7);
+            (sign_in_note(app), left.into(), play.into())
         }
     };
     let controls = row![container(left).width(Fill), container(play).width(PLAY_WIDTH)]
@@ -247,12 +248,26 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
             panel = panel.push(license_note());
         }
     }
+    panel = panel.push(game_pass_line(app));
     panel = panel.push(play(app));
     panel = panel.push(status(app));
     if needs_key(app) {
         panel = panel.push(cd_key(11));
     }
     panel.into()
+}
+
+/// "Included with Xbox Game Pass" above Play, for a game the account has only
+/// through it, like the official client. In words: not Microsoft's logo.
+fn game_pass_line<'a>(app: &App) -> Option<Element<'a, Message>> {
+    if !app.only_through_game_pass(app.product()) {
+        return None;
+    }
+    let info = icon(Icon::Info, 13, theme::TEXT_SOFT);
+    let why = t!("Included with Xbox Game Pass. Playing it needs an active membership on the account.");
+    let info = tip(info, Some(why.to_owned()), tooltip::Position::Top);
+    let words = text(t!("Included with Xbox Game Pass")).size(12).color(theme::TEXT_SOFT);
+    Some(row![words, info].spacing(6).align_y(Alignment::Center).into())
 }
 
 /// The game's auto-login tag, and what it means now. `None` for a game

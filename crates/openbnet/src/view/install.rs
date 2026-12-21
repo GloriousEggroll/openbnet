@@ -123,7 +123,7 @@ fn contents<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
     let mut location = column![
         caption(t!("INSTALL LOCATION")),
         row![folder, change].spacing(8).align_y(Alignment::Center),
-        spaces(dialog, facts.required),
+        spaces(dialog, dialog.required()),
     ]
     .spacing(8);
     if dialog.fixed {

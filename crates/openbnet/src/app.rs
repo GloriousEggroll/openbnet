@@ -930,6 +930,8 @@ pub enum Message {
         product: &'static str,
         sizes: Option<Vec<u64>>,
     },
+    /// What the files of a game to be installed take.
+    GameSize(&'static str, Option<u64>),
     /// "Modify Install" of an installed game.
     Modify(&'static str),
     ModifyLanguages(Languages),
@@ -2449,7 +2451,7 @@ impl App {
 
     /// Whether the account has `product` only through Xbox Game Pass, as far
     /// as openbnet can tell.
-    fn only_through_game_pass(&self, product: &str) -> bool {
+    pub fn only_through_game_pass(&self, product: &str) -> bool {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
             self.in_game_pass(title) && !title.free_to_play && self.has_game(title) != Some(true)
         })
@@ -2494,10 +2496,6 @@ impl App {
                 let name = self.shelf.product_name(needed);
                 Some(t!("Install {name} first. This adds to it.", name = name))
             }
-            None if self.only_through_game_pass(product) => Some(
-                t!("Included with Xbox Game Pass. Playing it needs an active membership on the account.")
-                    .to_owned(),
-            ),
             Some(Installed::Missing { root }) => {
                 Some(t!("The game is no longer at {folder}.", folder = root.display()))
             }
@@ -4354,7 +4352,8 @@ impl App {
                         }
                         let save = if changed { self.save() } else { Task::none() };
                         let web = self.show_web_of_game();
-                        return Task::batch([save, web, self.load_pictures()]);
+                        let packs = self.licensed_packs();
+                        return Task::batch([save, web, self.load_pictures(), packs]);
                     }
                     Ok(_) => {}
                     // The general offers stay.
@@ -4528,6 +4527,12 @@ impl App {
                     dialog.packs.sized(sizes);
                 } else if let Some(dialog) = self.modify.as_mut().filter(|it| it.product == product) {
                     dialog.packs.sized(sizes);
+                }
+                Task::none()
+            }
+            Message::GameSize(product, size) => {
+                if let Some(dialog) = self.install.as_mut().filter(|it| it.product == product) {
+                    dialog.measured = size;
                 }
                 Task::none()
             }
@@ -8989,7 +8994,31 @@ impl App {
             dialog.folder = folder;
         }
         let sizes = self.look_up_sizes(product, None, packs);
-        Task::batch([self.look_at_place(), sizes])
+        let measure = self.measure_game(product);
+        Task::batch([self.look_at_place(), sizes, measure, self.licensed_packs()])
+    }
+
+    /// Counts what the files of a game to be installed take, which takes
+    /// some seconds: some publishers ask for far less room than that.
+    fn measure_game(&self, product: &'static str) -> Task<Message> {
+        let dialog = self.install.as_ref().filter(|dialog| dialog.facts().is_some());
+        let Some(dialog) = dialog.filter(|_| classic::find(product).is_none()) else {
+            return Task::none();
+        };
+        let (transport, region) = (self.transport.clone(), self.settings.region);
+        let locale = dialog.locale.clone();
+        Task::perform(
+            backend::detached(move || {
+                openbnet_install::game_size(product, region, &locale, &transport)
+                    .map_err(|error| error.to_string())
+            }),
+            move |size| {
+                if let Err(error) = &size {
+                    eprintln!("openbnet: could not count the files of {product}: {error}");
+                }
+                Message::GameSize(product, size.ok())
+            },
+        )
     }
 
     /// Asks how large the optional parts of a game are. That takes some
@@ -9045,6 +9074,7 @@ impl App {
             pack: pack.clone(),
             had: *had,
             wanted: *had,
+            owned: false,
         };
         let packs = known.packs.iter().map(|(pack, _)| pack.clone()).collect();
         let dialog = installer::ModifyDialog {
@@ -9060,7 +9090,36 @@ impl App {
         };
         let sizes = self.look_up_sizes(product, Some(root.clone()), packs);
         self.modify = Some(dialog);
-        sizes
+        Task::batch([sizes, self.licensed_packs()])
+    }
+
+    /// Ticks the packs for those with a license, such as a DLC, that the
+    /// account has, and asks the shop about the game's products to learn
+    /// which. A pack counts as had when an edition that the account has bears
+    /// its very name.
+    fn licensed_packs(&mut self) -> Task<Message> {
+        let owned = self.mine.cards.values().flat_map(|card| &card.owned_editions);
+        let names: Vec<&str> = owned.map(String::as_str).collect();
+        let has = |pack: &Pack| pack.titles.values().any(|title| names.contains(&title.as_str()));
+        let mut product = None;
+        if let Some(dialog) = &mut self.modify {
+            dialog.packs.owned(has);
+            product = Some(dialog.product).filter(|_| dialog.packs.has_licensed());
+        } else if let Some(dialog) = &mut self.install {
+            dialog.packs.owned(has);
+            product = Some(dialog.product).filter(|_| dialog.packs.has_licensed());
+        }
+        let Some(product) = product.filter(|_| self.signed_in()) else {
+            return Task::none();
+        };
+        let Some((title, _)) = self.shelf.title_for_product(product) else {
+            return Task::none();
+        };
+        let asked =
+            |name: &&str| self.mine.products.contains(*name) || self.mine.cards.contains_key(*name);
+        let names = self.shop_names(title).filter(|name| !asked(name)).map(str::to_owned);
+        let names: Vec<String> = names.collect();
+        self.ask_shop(Vec::new(), names)
     }
 
     /// Returns whether it was open.
@@ -10868,7 +10927,7 @@ mod tests {
         assert_eq!(app.primary("ark").press, None, "the login server refused");
         send(&mut app, Message::GamePassChecked(id, GamePass::Given));
         assert_eq!(app.primary("ark").press, Some(Press::Install));
-        assert!(app.button_hint("ark").unwrap().contains("Game Pass"));
+        assert!(app.only_through_game_pass("ark") && app.button_hint("ark").is_none());
         let (handoff, license) = app.handoff("ark").unwrap();
         assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "GLOBAL"));
         // Its page has Install, not the shop's choice of products.
@@ -11596,6 +11655,45 @@ mod tests {
         assert!(app.modify.is_none() && !app.may_modify("fenris") && !app.may_remove("fenris"));
         let _ = app.forget_updates();
         assert_eq!(app.downloads.entries().len(), 1);
+    }
+
+    #[test]
+    fn a_dlc_that_the_account_has_is_ticked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.installs.insert("fenris".to_owned(), present_at("/games/fenris"));
+        let named = |text: &str| [("default".to_owned(), text.to_owned())].into();
+        let dlc = |title: &str| Pack {
+            tags: vec![title.to_owned()],
+            is_default: false,
+            is_licensed: true,
+            titles: named(title),
+            blurbs: BTreeMap::new(),
+        };
+        let known = backend::GameLanguages {
+            installed: Some(Languages::both("enUS")),
+            offered: vec!["enUS".to_owned()],
+            packs: vec![(dlc("Saga: Isles"), false), (dlc("Saga: Depths"), false)],
+            shared: false,
+        };
+        send(&mut app, Message::GameLanguages("fenris".to_owned(), known));
+        send(&mut app, Message::Modify("fenris"));
+        let wanted = |app: &App| -> Vec<bool> {
+            app.modify.as_ref().unwrap().packs.choices.iter().map(|it| it.wanted).collect()
+        };
+        assert_eq!(wanted(&app), [false, false], "not before the shop says so");
+        let card = ShopCard {
+            owned: true,
+            owned_editions: vec!["Saga".to_owned(), "Saga: Isles".to_owned()],
+            ..ShopCard::default()
+        };
+        let asked = app.mine.account;
+        let cards = || Ok([("saga-isles".to_owned(), card.clone())].into());
+        send(&mut app, Message::ShopCardsLoaded { asked, result: cards() });
+        assert_eq!(wanted(&app), [true, false], "only the one with its name");
+        send(&mut app, Message::ChoosePack(0, false));
+        send(&mut app, Message::ShopCardsLoaded { asked, result: cards() });
+        assert_eq!(wanted(&app), [false, false], "the user's choice stays");
     }
 
     #[test]

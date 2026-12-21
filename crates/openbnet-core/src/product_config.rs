@@ -81,6 +81,9 @@ pub struct Pack {
     pub tags: Vec<String>,
     /// Whether it is installed unless the user declines.
     pub is_default: bool,
+    /// It is for those who have a license for it, such as a DLC, and is
+    /// installed for them unless they decline.
+    pub is_licensed: bool,
     /// By language, such as `deDE`, and `default`.
     pub titles: BTreeMap<String, String>,
     pub blurbs: BTreeMap<String, String>,
@@ -152,6 +155,9 @@ impl ProductConfig {
             .into_iter()
             .flatten()
             .filter(|package| package["required"] != true)
+            // Such as a DLC that comes with a license (`"default_checked":
+            // "licensed"`), which the official client does not offer either.
+            .filter(|package| package["visible"] != false)
             .map(|package| Pack {
                 // They are written to a list of words.
                 tags: strings(&package["tags"])
@@ -159,6 +165,7 @@ impl ProductConfig {
                     .filter(|tag| !tag.is_empty() && !tag.contains([' ', ':', '?', '|', '\n']))
                     .collect(),
                 is_default: package["default_checked"] == true,
+                is_licensed: package["default_checked"] == "licensed",
                 titles: texts(&package["title_string"]),
                 blurbs: texts(&package["more_info_blurb_string"]),
             })
@@ -398,6 +405,8 @@ mod tests {
                     {"default_checked": true, "tags": ["HighRes"],
                      "title_string": {"default": "Textures", "deDE": "Texturen"}},
                     {"default_checked": false, "tags": ["Extra"]},
+                    {"default_checked": "licensed", "licenses": [7], "tags": ["DLC"]},
+                    {"default_checked": "licensed", "tags": ["Hidden"], "visible": false},
                 ]}},
             }},
             "platform": {"win": {"config": {
@@ -416,7 +425,8 @@ mod tests {
         assert!(full.containerless);
         assert_eq!(full.tags, ["Windows", "x86_64"]);
         assert_eq!(full.default_tags().collect::<Vec<_>>(), ["HighRes"]);
-        assert_eq!(full.packs.len(), 2);
+        let licensed: Vec<_> = full.packs.iter().map(|pack| pack.is_licensed).collect();
+        assert_eq!(licensed, [false, false, true]);
         let pack = &full.packs[0];
         assert_eq!((pack.title("deDE"), pack.title("frFR"), pack.about("frFR")), ("Texturen", "Textures", None));
         let paths: Vec<_> = full.deletions.iter().map(|it| it.path.to_str().unwrap()).collect();

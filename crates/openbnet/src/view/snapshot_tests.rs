@@ -2044,6 +2044,7 @@ fn install_snapshots() {
         pack: crate::installer::tests::pack(true),
         had: false,
         wanted: true,
+        owned: false,
     }];
     let _ = app.update(Message::PackSizes { product: "fenris", sizes: Some(vec![75_894_674_367]) });
     render_sized(&app, "install-packs", SMALL);

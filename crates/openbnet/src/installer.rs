@@ -79,6 +79,8 @@ pub struct Dialog {
     pub place: Option<Place>,
     /// The optional parts of the game.
     pub packs: Packs,
+    /// What its files take, counted from its current build.
+    pub measured: Option<u64>,
 }
 
 /// Optional parts of a game, as the user ticks them.
@@ -97,12 +99,20 @@ pub struct Choice {
     /// Whether it is installed.
     pub had: bool,
     pub wanted: bool,
+    /// The shop says that the account has the pack, which is for those who
+    /// have a license for it.
+    pub owned: bool,
 }
 
 impl Packs {
     /// For a game to be installed.
     fn offered(packs: &[Pack]) -> Packs {
-        let choice = |pack: &Pack| Choice { pack: pack.clone(), had: false, wanted: pack.is_default };
+        let choice = |pack: &Pack| Choice {
+            pack: pack.clone(),
+            had: false,
+            wanted: pack.is_default,
+            owned: false,
+        };
         Packs { choices: packs.iter().map(choice).collect(), ..Packs::default() }
     }
 
@@ -110,6 +120,22 @@ impl Packs {
         if let Some(choice) = self.choices.get_mut(index) {
             choice.wanted = wanted;
         }
+    }
+
+    /// Ticks the packs for those with a license that the account turns out to
+    /// have, as the official client does, unless they are installed already.
+    /// One that the user has unticked stays so.
+    pub fn owned(&mut self, has: impl Fn(&Pack) -> bool) {
+        let licensed = self.choices.iter_mut().filter(|choice| choice.pack.is_licensed);
+        for choice in licensed.filter(|choice| !choice.owned && has(&choice.pack)) {
+            choice.owned = true;
+            choice.wanted |= !choice.had;
+        }
+    }
+
+    /// Whether a pack for those with a license is offered.
+    pub fn has_licensed(&self) -> bool {
+        self.choices.iter().any(|choice| choice.pack.is_licensed)
     }
 
     pub fn sized(&mut self, sizes: Option<Vec<u64>>) {
@@ -178,6 +204,7 @@ impl Dialog {
             locale: DEFAULT_LOCALE.to_owned(),
             place: None,
             packs: Packs::default(),
+            measured: None,
         }
     }
 
@@ -195,9 +222,16 @@ impl Dialog {
         self.facts().is_some() && self.place.is_some()
     }
 
-    /// Whether the folder has less room than the publisher asks for.
+    /// The room the game needs: what the publisher asks for, or what its
+    /// files take if that is more.
+    pub fn required(&self) -> Option<u64> {
+        let asked = self.facts().and_then(|facts| facts.required);
+        asked.max(self.measured)
+    }
+
+    /// Whether the folder has less room than the game needs.
     pub fn is_tight(&self) -> bool {
-        let required = self.facts().and_then(|facts| facts.required);
+        let required = self.required();
         let free = self.place.as_ref().and_then(|place| place.free);
         required.zip(free).is_some_and(|(required, free)| free < required)
     }
@@ -319,6 +353,7 @@ pub mod tests {
         Pack {
             tags: vec!["hires".to_owned()],
             is_default,
+            is_licensed: false,
             titles: text("Detailed Example Textures"),
             blurbs: text("For large screens with many pixels, on computers that can show them."),
         }
@@ -370,6 +405,12 @@ pub mod tests {
         assert!(dialog.warning().unwrap().contains("not empty"));
         dialog.place = Some(Place { free: Some(40_000_000_000), holds: Holds::Game });
         assert!(!dialog.is_tight() && dialog.warning().unwrap().contains("already"));
+        // Its files take more than the publisher asks for.
+        dialog.measured = Some(80_000_000_000);
+        assert_eq!(dialog.required(), Some(80_000_000_000));
+        assert!(dialog.is_tight());
+        dialog.measured = Some(1);
+        assert_eq!(dialog.required(), Some(30_000_000_000));
         dialog.fixed = true;
         assert_eq!(dialog.warning(), None);
     }
