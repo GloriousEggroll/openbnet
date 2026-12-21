@@ -5,7 +5,7 @@
 use iced::border::Radius;
 use iced::widget::{
     Space, Stack, button, center, column, container, keyed_column, mouse_area, opaque,
-    responsive, row, scrollable, space, stack, text, tooltip,
+    responsive, row, scrollable, space, stack, svg, text, tooltip,
 };
 use iced::{Alignment, ContentFit, Element, Fill, Padding, Shrink, Size};
 use openbnet_content::{
@@ -258,7 +258,8 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
 }
 
 /// "Included with Xbox Game Pass" above Play, for a game the account has only
-/// through it, like the official client. In words: not Microsoft's logo.
+/// through it, like the official client: with Xbox Game Pass's logo as
+/// Battle.net serves it, and in words until that is there.
 fn game_pass_line<'a>(app: &App) -> Option<Element<'a, Message>> {
     if !app.only_through_game_pass(app.product()) {
         return None;
@@ -266,9 +267,29 @@ fn game_pass_line<'a>(app: &App) -> Option<Element<'a, Message>> {
     let info = icon(Icon::Info, 13, theme::TEXT_SOFT);
     let why = t!("Included with Xbox Game Pass. Playing it needs an active membership on the account.");
     let info = tip(info, Some(why.to_owned()), tooltip::Position::Top);
-    let words = text(t!("Included with Xbox Game Pass")).size(12).color(theme::TEXT_SOFT);
-    Some(row![words, info].spacing(6).align_y(Alignment::Center).into())
+    let words = |words: &str| text(words.to_owned()).size(12).color(theme::TEXT_SOFT);
+    let logo = ImageRef::Web { url: openbnet_content::GAME_PASS_LOGO.to_owned() };
+    let line = match shown(app, &Some(logo), Slot::Mark) {
+        Some(Picture::Vector { handle, .. }) => {
+            // Where the logo goes in the words, which differs by language.
+            let template = t!("Included with {logo}");
+            let (before, after) = template.split_once("{logo}").unwrap_or((template, ""));
+            let logo = svg(handle.clone())
+                .width(LOGO_HEIGHT * 189.0 / 32.0)
+                .height(LOGO_HEIGHT)
+                .style(|_, _| svg::Style { color: Some(theme::TEXT_SOFT.get()) });
+            let before = (!before.trim().is_empty()).then(|| words(before.trim()));
+            let after = (!after.trim().is_empty()).then(|| words(after.trim()));
+            row![before, logo, after].spacing(5).align_y(Alignment::Center)
+        }
+        _ => row![words(t!("Included with Xbox Game Pass"))],
+    };
+    Some(row![line, info].spacing(6).align_y(Alignment::Center).into())
 }
+
+/// The height of Xbox Game Pass's logo in its line: that of the capitals of
+/// the words beside it, a little more.
+const LOGO_HEIGHT: f32 = 11.0;
 
 /// The game's auto-login tag, and what it means now. `None` for a game
 /// that was not tested, while openbnet cannot tell whether Play signs it in.

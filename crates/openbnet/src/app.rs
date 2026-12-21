@@ -2767,6 +2767,10 @@ impl App {
         push(self.logo(), Slot::Logo);
         push(self.art(), look::pick(Slot::Band, Slot::Background));
         push(&self.rating().map(news::symbol), Slot::Rating);
+        if self.only_through_game_pass(self.product()) {
+            let logo = ImageRef::Web { url: openbnet_content::GAME_PASS_LOGO.to_owned() };
+            push(&Some(logo), Slot::Mark);
+        }
         let links = self.shown().map_or(&[][..], |shown| &shown.links);
         for link in links {
             push(&link.icon, Slot::Icon);

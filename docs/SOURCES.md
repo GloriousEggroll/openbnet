@@ -54,6 +54,7 @@ with or endorsed by them.
 | Home and game pages, Shop, patch notes | Blizzard's web pages; addresses from the official client's logs | Web pages, own log files |
 | Pages of games one does not own | Blizzard's shop; which page from the catalog, its address from the official client's logs | Web pages |
 | Age ratings | The shop's public page of the game | Web pages |
+| Xbox Game Pass's logo in "Included with Xbox Game Pass" | Battle.net's own icon, `https://baseui.akamaized.net/icons/xbox-gamepass-logo.svg`, fetched at run time and kept in the cache; until it is there, the words. Not in the repository | Public servers |
 | Updates the official client has not finished | The `.product.db` record and the indexes it leaves in a game's folder, and its logs | Own files, own log files |
 | The `.product.db` record openbnet leaves in a game's folder, so that the official client can take the game over | Records the official client wrote; that error 2800 comes from a missing one, from the notes of the open-source project Lightforge (facts only, no code), <https://github.com/LightforgeProject/lightforge>; installation names from the public catalog | Own files, open-source project, public servers |
 | Sign-in | Blizzard's own sign-in page, shown in a window | Web pages |

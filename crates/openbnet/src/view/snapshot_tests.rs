@@ -4269,3 +4269,43 @@ fn avatar_picker_snapshots() {
         crate::view::AVATAR_PICKER_SIZE,
     );
 }
+
+#[test]
+fn game_pass_line_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Settings::default());
+    app.account = signed_in();
+    let game = openbnet_content::Game {
+        id: "ARK".to_owned(),
+        name: "An Outside Game".to_owned(),
+        products: vec!["ark".to_owned()],
+        game_pass: true,
+        ..Default::default()
+    };
+    app.shelf.update(&[game], |_| None);
+    let id = crate::shelf::intern(&crate::shelf::outside_id("ARK"));
+    let _ = app.update(Message::SelectTitle(id));
+    let _ = app.update(Message::GamePassChecked(id, crate::app::GamePass::Given));
+    assert!(app.only_through_game_pass("ark"));
+    render(&app, "game-pass-words");
+    // With `OPENBNET_SNAPSHOT_GAME_PASS_LOGO` naming a copy of the real logo,
+    // that one, for a look by eye: it stays out of the repository.
+    let logo = match std::env::var_os("OPENBNET_SNAPSHOT_GAME_PASS_LOGO") {
+        Some(path) => std::fs::read(path).unwrap(),
+        None => concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 189 32">"#,
+            r#"<circle cx="16" cy="16" r="16" fill="currentColor"/>"#,
+            r#"<rect x="40" y="6" width="149" height="20" fill="currentColor"/></svg>"#,
+        )
+        .as_bytes()
+        .to_vec(),
+    };
+    let key = Key {
+        image: ImageRef::Web { url: openbnet_content::GAME_PASS_LOGO.to_owned() },
+        slot: Slot::Mark,
+    };
+    let picture = crate::media::decode(openbnet_content::Image::Svg(logo), Slot::Mark).unwrap();
+    app.gallery.request(std::slice::from_ref(&key), 0);
+    app.gallery.finish(&key, Some(picture), 0);
+    render(&app, "game-pass-logo");
+}
