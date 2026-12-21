@@ -125,6 +125,9 @@ pub fn unbound_license(product: &str, region: &str) -> Option<License> {
         "gryphon" => ("GRY", "GLOBAL"),
         "w1r" => ("W1R", "GLOBAL"),
         "w2r" => ("W2R", "GLOBAL"),
+        // The Outer Worlds 2, of Xbox Game Pass: `ARK:retail region=GLOBAL
+        // unbound` in the official client's log.
+        "ark" => ("ARK", "GLOBAL"),
         "rtro" => ("RTRO", region),
         // The test realm of Diablo II: Resurrected, for those who have it.
         "osit" => ("OSI", region),

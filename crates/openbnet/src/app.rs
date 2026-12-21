@@ -9275,9 +9275,15 @@ impl App {
             None if title.free_to_play || self.library().is_some_and(|l| title.is_owned(|id| l.owns(id))) => {
                 handoff::unbound_license(product, &client)?
             }
-            // A game of the publisher's catalog in Game Pass, which the account
-            // site does not list: under the code the catalog files it under.
-            // The login server says whether the account may play it.
+            // A game in Game Pass the official client's log names.
+            None if self.only_through_game_pass(product) && !variant.test
+                && let Some(license) = handoff::unbound_license(product, &client) =>
+            {
+                license
+            }
+            // Another game of the publisher's catalog in Game Pass, which the
+            // account site does not list: under the code the catalog files it
+            // under. The login server says whether the account may play it.
             None if self.only_through_game_pass(product) && !variant.test => {
                 let entry = self.shelf.get(title.id)?;
                 let program = entry.game.as_ref().filter(|_| entry.is_outside())?.id.clone();
@@ -10784,7 +10790,7 @@ mod tests {
         assert_eq!(app.primary("ark").press, Some(Press::Install));
         assert!(app.button_hint("ark").unwrap().contains("Game Pass"));
         let (handoff, license) = app.handoff("ark").unwrap();
-        assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "US"));
+        assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "GLOBAL"));
         // Its page has Install, not the shop's choice of products.
         assert_eq!(app.product(), "ark");
         assert!(app.starter().is_none());
