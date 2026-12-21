@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         args: login::wow_arguments(product),
         proton: proton::proton_path(None, None),
         game_id: game_id(product),
-        apart: false,
+        prefix: None,
         log: Some(data_dir.join("logs/wow-login-test.log")),
         options: Default::default(),
     };
