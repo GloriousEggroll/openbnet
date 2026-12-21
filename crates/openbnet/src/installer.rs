@@ -32,7 +32,7 @@ impl Facts {
             locales: classic::LOCALES.map(str::to_owned).into(),
             required: Some(classic.space),
             shared: classic.needs.is_some(),
-            packs: Vec::new(),
+            packs: classic::expansion_of(classic.product).map(expansion_pack).into_iter().collect(),
         }
     }
 
@@ -45,6 +45,26 @@ impl Facts {
             packs: config.packs,
         }
     }
+}
+
+/// The expansion of a game with a CD key, as a part of it that comes with a
+/// license: its tag is its product.
+pub fn expansion_pack(expansion: &Classic) -> Pack {
+    let name = openbnet_core::catalog::title_for_product(expansion.product)
+        .map_or(expansion.product, |(_, variant)| variant.label);
+    Pack {
+        tags: vec![expansion.product.to_owned()],
+        is_default: false,
+        is_licensed: true,
+        titles: [("default".to_owned(), name.to_owned())].into(),
+        blurbs: Default::default(),
+    }
+}
+
+/// The expansion that `pack` stands for, if it is one.
+pub fn expansion_in(pack: &Pack) -> Option<&'static Classic> {
+    let [tag] = &pack.tags[..] else { return None };
+    classic::find(tag).filter(|classic| classic.needs.is_some())
 }
 
 fn is_folder_name(name: &str) -> bool {
@@ -81,6 +101,8 @@ pub struct Dialog {
     pub packs: Packs,
     /// What its files take, counted from its current build.
     pub measured: Option<u64>,
+    /// They are being counted, which takes some seconds.
+    pub counting: bool,
 }
 
 /// Optional parts of a game, as the user ticks them.
@@ -114,6 +136,17 @@ impl Packs {
             owned: false,
         };
         Packs { choices: packs.iter().map(choice).collect(), ..Packs::default() }
+    }
+
+    /// Keeps the choices that `keep` says, and their sizes.
+    pub fn retain(&mut self, keep: impl Fn(&Choice) -> bool) {
+        let kept: Vec<bool> = self.choices.iter().map(&keep).collect();
+        if let Some(sizes) = &mut self.sizes {
+            let mut kept = kept.iter();
+            sizes.retain(|_| kept.next().copied().unwrap_or(true));
+        }
+        let mut kept = kept.iter();
+        self.choices.retain(|_| kept.next().copied().unwrap_or(true));
     }
 
     pub fn choose(&mut self, index: usize, wanted: bool) {
@@ -205,6 +238,7 @@ impl Dialog {
             place: None,
             packs: Packs::default(),
             measured: None,
+            counting: false,
         }
     }
 
@@ -224,7 +258,11 @@ impl Dialog {
 
     /// The room the game needs: what the publisher asks for, or what its
     /// files take if that is more.
+    /// `None` also while the files are being counted.
     pub fn required(&self) -> Option<u64> {
+        if self.counting {
+            return None;
+        }
         let asked = self.facts().and_then(|facts| facts.required);
         asked.max(self.measured)
     }
@@ -411,6 +449,10 @@ pub mod tests {
         assert!(dialog.is_tight());
         dialog.measured = Some(1);
         assert_eq!(dialog.required(), Some(30_000_000_000));
+        // Not what the publisher asks for, while they are being counted.
+        dialog.counting = true;
+        assert_eq!(dialog.required(), None);
+        assert!(!dialog.is_tight());
         dialog.fixed = true;
         assert_eq!(dialog.warning(), None);
     }

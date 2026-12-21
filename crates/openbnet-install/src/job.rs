@@ -604,7 +604,7 @@ impl Loader<'_> {
     fn frameless_object(&self, key: &Key, place: Option<Place>) -> Result<Vec<u8>, Error> {
         match place {
             Some(Place { archive: Some(archive), offset, size }) => {
-                let check = |bytes: &[u8]| Ok(key.verify("object", bytes)?);
+                let check = |bytes: &[u8]| Ok(blte::verify_stored(bytes, key)?);
                 self.range(archive as usize, offset, size, check)
             }
             _ => self.retry(|| Ok(self.cdn.frameless_object(key)?)),
@@ -622,7 +622,7 @@ impl Loader<'_> {
         let Some((header_key, _)) = plain.frameless else { return Err(Error::Incomplete) };
         let stored = self.frameless_object(&plain.encoding, place)?;
         self.count_download(stored.len() as u64);
-        let header = blte::decode_frameless(&stored, HEADER_LIMIT)?;
+        let header = blte::frameless_header(&stored, HEADER_LIMIT)?;
         header_key.verify("BLTE header", &header)?;
         let chunks = blte::chunk_table(&header)?;
         if chunks.iter().map(|chunk| u64::from(chunk.decoded_size)).sum::<u64>() != plain.size {
@@ -659,9 +659,15 @@ impl Loader<'_> {
         let key = *key.ok_or(Error::Incomplete)?;
         let place = self.places.get(&key).copied();
         let stored = self.frameless_object(&key, place)?;
-        let encoded = blte::decode_frameless(&stored, u64::from(chunk.encoded_size))?;
-        let content = blte::decode_one(chunk, &encoded)?;
         self.count_download(stored.len() as u64);
+        // Some builds store the chunk as the header gives it, others wrapped
+        // in a chunk of its own.
+        let encoded = if Key::md5(&stored) == chunk.checksum {
+            stored
+        } else {
+            blte::decode_frameless(&stored, u64::from(chunk.encoded_size))?
+        };
+        let content = blte::decode_one(chunk, &encoded)?;
         let written = split.file.write_all_at(&content, at);
         written.map_err(|error| Error::write(&split.staged, error))?;
         self.count_write(content.len() as u64);

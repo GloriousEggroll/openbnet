@@ -95,6 +95,7 @@
   "Auto-login: Required": "自動登入：必要",
   "Auto-login: Optional": "自動登入：選用",
   "Auto-login: Not used": "自動登入：不使用",
+  "Its Wine prefix is deleted as well, with the settings and saves that the game keeps there.": "其 Wine 前綴也會被刪除，遊戲存放在其中的設定與存檔也會一併刪除。",
   "Not compatible: Ricochet Anti-Cheat": "不相容：Ricochet 反作弊",
   "A single-player game: there is nothing to sign in to.": "單人遊戲：無需登入。",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "此遊戲使用動視的反作弊系統 Ricochet，它無法在 Linux 上執行。無法安裝此遊戲。",

@@ -468,6 +468,7 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
             .filter(|_| classic.version_in(&request.root).is_some())
             .ok_or_else(|| LaunchError::NotInstalled(request.root.clone()))?;
         let launch = classic_launch(exe, &request, options);
+        adopt_old_prefix(&launch);
         let umu = Umu::resolve(&request.data_dir)?;
         // In a new prefix, or after the game was moved.
         if launch.prefix().is_none_or(|prefix| !is_registered(&prefix, &request.root)) {
@@ -508,6 +509,7 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
     } else if request.login.is_some() {
         launch.args = model::signed_in_arguments(&config, launch.args);
     }
+    adopt_old_prefix(&launch);
     let umu = Umu::resolve(&request.data_dir)?;
     // In a new prefix, or where the game once ran without them.
     let is_there = |prefix: PathBuf| has_keys(&prefix, &config.registry);
@@ -524,6 +526,47 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
     Ok(handoff::start(&umu, launch, product, root, data_dir, languages, login.clone())?)
 }
 
+/// Moves the prefix that umu made for the game before it had one of its own,
+/// `~/Games/umu/<id>`, to its own place, so that its settings and saves stay
+/// with it. Only if nothing is there yet, and nothing runs in the old one.
+fn adopt_old_prefix(launch: &Launch) {
+    let Some(own) = launch.own_prefix().filter(|own| !own.exists()) else { return };
+    let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) else { return };
+    let old = Path::new(&home).join("Games/umu").join(&launch.game_id);
+    let is_folder = std::fs::symlink_metadata(&old).is_ok_and(|it| it.is_dir());
+    if !is_folder || openbnet_runner::prefix::is_in_use(&old) {
+        return;
+    }
+    let moved = own.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
+        std::fs::rename(&old, &own)
+    });
+    match moved {
+        Ok(()) => eprintln!("openbnet: moved the prefix {} to {}", old.display(), own.display()),
+        Err(error) => eprintln!("openbnet: could not move the prefix {}: {error}", old.display()),
+    }
+}
+
+/// Deletes a game's own prefix, unless something runs in it. A link there is
+/// taken away, not what it leads to.
+pub fn remove_prefix(prefix: &PathBuf) {
+    let Ok(found) = std::fs::symlink_metadata(prefix) else { return };
+    if openbnet_runner::prefix::is_in_use(prefix) {
+        eprintln!("openbnet: kept the prefix {}: something runs in it", prefix.display());
+        return;
+    }
+    let removed = if found.is_dir() {
+        std::fs::remove_dir_all(prefix)
+    } else {
+        std::fs::remove_file(prefix)
+    };
+    match removed {
+        Ok(()) => eprintln!("openbnet: deleted the prefix {}", prefix.display()),
+        Err(error) => {
+            eprintln!("openbnet: could not delete the prefix {}: {error}", prefix.display());
+        }
+    }
+}
+
 fn classic_launch(exe: PathBuf, request: &LaunchRequest, options: Options) -> Launch {
     Launch {
         exe,
@@ -533,7 +576,7 @@ fn classic_launch(exe: PathBuf, request: &LaunchRequest, options: Options) -> La
             request.proton.as_deref(),
         ),
         game_id: openbnet_runner::game_id(classic::PREFIX),
-        apart: true,
+        prefix: model::game_prefix(&request.product),
         log: Some(model::log_path(&request.data_dir, request.title)),
         options,
     }

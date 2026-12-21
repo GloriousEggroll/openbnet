@@ -127,6 +127,9 @@ pub struct Installer {
     /// The game's folder.
     pub root: PathBuf,
     pub locale: String,
+    /// Its expansion is installed after it.
+    #[serde(default)]
+    pub expansion: bool,
 }
 
 /// Settings › App, as in the official client.

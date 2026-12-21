@@ -1892,7 +1892,8 @@ impl App {
             let timer = iced::time::every(Duration::from_millis(500));
             all.push(timer.map(|_| Message::TurnDownloads));
         }
-        if self.flow.login() == Some(&model::Login::Checking) {
+        let counting = self.install.as_ref().is_some_and(|dialog| dialog.counting);
+        if self.flow.login() == Some(&model::Login::Checking) || counting {
             all.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Spin));
         }
         let banners = self.banners();
@@ -4533,6 +4534,7 @@ impl App {
             Message::GameSize(product, size) => {
                 if let Some(dialog) = self.install.as_mut().filter(|it| it.product == product) {
                     dialog.measured = size;
+                    dialog.counting = false;
                 }
                 Task::none()
             }
@@ -4593,14 +4595,7 @@ impl App {
                 self.downloads.pause_all();
                 self.turn_downloads(true)
             }
-            Message::StartDownloads => {
-                self.downloads.start_all();
-                for product in self.updates() {
-                    self.queue_update(product);
-                }
-                self.load_in_game();
-                self.turn_downloads(true)
-            }
+            Message::StartDownloads => self.start_all_downloads(),
             Message::TurnDownloads => self.turn_downloads(false),
             Message::Downloaded(saved, installed) => self.downloaded(saved, installed),
             Message::Launch { product, event } => self.launch_event(product, event),
@@ -7926,7 +7921,6 @@ impl App {
                     Ok(None) => GamePass::NotKnown("a sign-in is needed first".to_owned()),
                     Err(error) => GamePass::NotKnown(error.to_string()),
                 };
-                eprintln!("openbnet: Game Pass login for {program}: {answer:?}");
                 Ok(answer)
             }),
             move |answer| {
@@ -8671,10 +8665,28 @@ impl App {
         self.save()
     }
 
-    /// What downloads by itself once the client is there.
+    /// What downloads by itself once the client is there. With automatic
+    /// updates on, what waits in the queue goes on, as if the user pressed
+    /// "Start All".
     fn begin_downloads(&mut self) -> Task<Message> {
         self.downloads.wake();
-        Task::batch([self.scan(false), self.auto_update(), self.play_asked()])
+        let waiting = !self.downloads.entries().is_empty();
+        let all = if waiting && self.settings.downloading.updates != settings::AutoUpdates::Never {
+            self.start_all_downloads()
+        } else {
+            Task::none()
+        };
+        Task::batch([all, self.scan(false), self.auto_update(), self.play_asked()])
+    }
+
+    /// "Start All": every download in the queue, and every update.
+    fn start_all_downloads(&mut self) -> Task<Message> {
+        self.downloads.start_all();
+        for product in self.updates() {
+            self.queue_update(product);
+        }
+        self.load_in_game();
+        self.turn_downloads(true)
     }
 
     /// Looks at the queue, and starts what is next. `changed`: the user
@@ -8764,9 +8776,40 @@ impl App {
         let Some(classic) = classic::find(&saved.product) else {
             return Task::none();
         };
-        let installer = crate::settings::Installer { root: saved.root, locale: saved.locale };
+        let expansion = classic::expansion_of(classic.product).is_some_and(|expansion| {
+            saved.packs.as_ref().is_some_and(|packs| packs.get(expansion.product) == Some(&true))
+        });
+        let installer =
+            crate::settings::Installer { root: saved.root, locale: saved.locale, expansion };
         self.settings.installers.insert(saved.product, installer);
         Task::batch([self.save(), self.find_key(classic)])
+    }
+
+    /// The expansion of the installed game `product` that the account has a
+    /// CD key for, if it is not installed or on its way.
+    fn expansion_offer(&self, product: &str) -> Option<&'static Classic> {
+        let expansion = classic::expansion_of(product)?;
+        let is_new = !self.is_present(expansion.product)
+            && self.downloads.get(expansion.product).is_none()
+            && self.installer_of(expansion.product).is_none();
+        (self.is_present(product) && is_new && self.has_classic(expansion.product) == Some(true))
+            .then_some(expansion)
+    }
+
+    /// Downloads the expansion of `product` into its folder, which then is
+    /// installed as the game was.
+    fn install_expansion(&mut self, product: &str) -> Task<Message> {
+        let Some(expansion) = self.expansion_offer(product) else {
+            return Task::none();
+        };
+        let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
+            return Task::none();
+        };
+        let locale = self.settings.installers.get(product).map(|it| it.locale.clone());
+        let locale = locale.unwrap_or_else(|| installer::DEFAULT_LOCALE.to_owned());
+        let saved = Saved::new(expansion.product, root.clone(), locale, Kind::Install);
+        self.downloads.add(saved);
+        self.turn_downloads(true)
     }
 
     /// Whether the games in the folder let one be unpacked there.
@@ -8848,7 +8891,16 @@ impl App {
                 if let Installed::Present { root, .. } = &installed {
                     let (root, text) = (root.clone(), t!("Installed and ready to play.").to_owned());
                     self.make_icons(product);
-                    return self.adopt(product, root, installed, text);
+                    let adopted = self.adopt(product, root, installed, text);
+                    let wanted = self.settings.installers.get_mut(product).map(|it| {
+                        std::mem::take(&mut it.expansion)
+                    });
+                    let expansion = if wanted == Some(true) {
+                        self.install_expansion(product)
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([adopted, expansion]);
                 }
                 t!("the files are not as expected").to_owned()
             }
@@ -9000,13 +9052,14 @@ impl App {
 
     /// Counts what the files of a game to be installed take, which takes
     /// some seconds: some publishers ask for far less room than that.
-    fn measure_game(&self, product: &'static str) -> Task<Message> {
-        let dialog = self.install.as_ref().filter(|dialog| dialog.facts().is_some());
+    fn measure_game(&mut self, product: &'static str) -> Task<Message> {
+        let dialog = self.install.as_mut().filter(|dialog| dialog.facts().is_some());
         let Some(dialog) = dialog.filter(|_| classic::find(product).is_none()) else {
             return Task::none();
         };
         let (transport, region) = (self.transport.clone(), self.settings.region);
         let locale = dialog.locale.clone();
+        dialog.counting = true;
         Task::perform(
             backend::detached(move || {
                 openbnet_install::game_size(product, region, &locale, &transport)
@@ -9032,6 +9085,11 @@ impl App {
         if packs.is_empty() {
             return Task::none();
         }
+        if classic::find(product).is_some() {
+            let space = |pack: &Pack| installer::expansion_in(pack).map_or(0, |it| it.space);
+            let sizes = Some(packs.iter().map(space).collect());
+            return Task::done(Message::PackSizes { product, sizes });
+        }
         let (transport, region) = (self.transport.clone(), self.settings.region);
         Task::perform(
             backend::detached(move || {
@@ -9051,6 +9109,9 @@ impl App {
     /// Whether an installed game has something to choose, whether or not it
     /// can be changed now.
     pub fn is_modifiable(&self, product: &str) -> bool {
+        if classic::find(product).is_some() {
+            return self.expansion_offer(product).is_some();
+        }
         let known = self.game_languages.get(product).filter(|_| self.is_present(product));
         known.is_some_and(|it| !it.packs.is_empty() || it.installed.is_some() && it.offered.len() > 1)
     }
@@ -9063,6 +9124,25 @@ impl App {
 
     fn open_modify(&mut self, product: &'static str) -> Task<Message> {
         self.menu = None;
+        // A game with a CD key has its expansion to add, and nothing else.
+        if let Some(expansion) = self.expansion_offer(product).filter(|_| self.may_modify(product))
+        {
+            let pack = installer::expansion_pack(expansion);
+            let choice = installer::Choice { pack, had: false, wanted: false, owned: false };
+            self.modify = Some(installer::ModifyDialog {
+                product,
+                had: None,
+                languages: None,
+                offered: Vec::new(),
+                packs: installer::Packs {
+                    choices: vec![choice],
+                    sizes: Some(vec![expansion.space]),
+                    sizes_failed: false,
+                },
+                shared: false,
+            });
+            return self.licensed_packs();
+        }
         let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
             return Task::none();
         };
@@ -9100,15 +9180,31 @@ impl App {
     fn licensed_packs(&mut self) -> Task<Message> {
         let owned = self.mine.cards.values().flat_map(|card| &card.owned_editions);
         let names: Vec<&str> = owned.map(String::as_str).collect();
-        let has = |pack: &Pack| pack.titles.values().any(|title| names.contains(&title.as_str()));
+        // An expansion with a CD key is the account's if the key is.
+        let keys: Vec<&str> = classic::ALL
+            .iter()
+            .filter(|it| it.needs.is_some() && self.has_classic(it.product) == Some(true))
+            .map(|it| it.product)
+            .collect();
+        let has = |pack: &Pack| match installer::expansion_in(pack) {
+            Some(expansion) => keys.contains(&expansion.product),
+            None => pack.titles.values().any(|title| names.contains(&title.as_str())),
+        };
+        // Offered only to those who have it.
+        let mine = |choice: &installer::Choice| {
+            installer::expansion_in(&choice.pack).is_none_or(|it| keys.contains(&it.product))
+        };
         let mut product = None;
         if let Some(dialog) = &mut self.modify {
+            dialog.packs.retain(mine);
             dialog.packs.owned(has);
             product = Some(dialog.product).filter(|_| dialog.packs.has_licensed());
         } else if let Some(dialog) = &mut self.install {
+            dialog.packs.retain(mine);
             dialog.packs.owned(has);
             product = Some(dialog.product).filter(|_| dialog.packs.has_licensed());
         }
+        let product = product.filter(|product| classic::find(product).is_none());
         let Some(product) = product.filter(|_| self.signed_in()) else {
             return Task::none();
         };
@@ -9135,6 +9231,10 @@ impl App {
         let Some(dialog) = self.modify.take_if(|dialog| dialog.is_changed()) else {
             return Task::none();
         };
+        if classic::find(dialog.product).is_some() {
+            let wanted = dialog.packs.choices.iter().any(|choice| choice.wanted && !choice.had);
+            return if wanted { self.install_expansion(dialog.product) } else { Task::none() };
+        }
         let Some(Installed::Present { root, .. }) =
             self.installs.get(dialog.product).filter(|_| self.may_modify(dialog.product))
         else {
@@ -9210,7 +9310,8 @@ impl App {
                 } else {
                     vec![product]
                 };
-                self.take_off(product, &gone, Some(root).filter(|_| is_left))
+                let taken = self.take_off(product, &gone, Some(root).filter(|_| is_left));
+                Task::batch([taken, self.remove_prefixes(&gone)])
             }
             Err(error) => {
                 let name = self.shelf.product_name(product);
@@ -9219,6 +9320,28 @@ impl App {
                 Task::batch([told, self.read_installs()])
             }
         }
+    }
+
+    /// Deletes the prefixes of games whose files were deleted, unless another
+    /// game on the list has the same one.
+    fn remove_prefixes(&self, gone: &[&str]) -> Task<Message> {
+        let used: BTreeSet<PathBuf> =
+            self.settings.installs.keys().filter_map(|it| model::game_prefix(it)).collect();
+        let prefixes: BTreeSet<PathBuf> = gone
+            .iter()
+            .filter_map(|product| model::game_prefix(product))
+            .filter(|prefix| !used.contains(prefix))
+            .collect();
+        if prefixes.is_empty() {
+            return Task::none();
+        }
+        Task::perform(
+            backend::detached(move || {
+                prefixes.iter().for_each(backend::remove_prefix);
+                Ok(())
+            }),
+            |_: Result<(), String>| Message::Redraw,
+        )
     }
 
     /// Takes games off the list. `left`: the folder in which the deletion of
@@ -12104,6 +12227,24 @@ mod tests {
     }
 
     #[test]
+    fn with_automatic_updates_the_queue_goes_on_at_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = outdated(dir.path());
+        send(&mut app, Message::Update("fenris"));
+        send(&mut app, Message::PauseDownloads);
+        fake(&app).state(openbnet_install::State::Paused);
+        send(&mut app, Message::TurnDownloads);
+        let stage = |app: &App| app.downloads.get("fenris").unwrap().stage();
+        assert_eq!(stage(&app), Stage::Paused);
+        app.settings.downloading.updates = settings::AutoUpdates::Never;
+        let _ = app.begin_downloads();
+        assert_eq!(stage(&app), Stage::Paused, "not without automatic updates");
+        app.settings.downloading.updates = settings::AutoUpdates::Latest;
+        let _ = app.begin_downloads();
+        assert!(stage(&app).is_active(), "{:?}", stage(&app));
+    }
+
+    #[test]
     fn a_game_is_installed_where_the_user_says() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
@@ -12200,6 +12341,11 @@ mod tests {
         let facts = |product| Facts::classic(classic::find(product).unwrap());
         send(&mut app, Message::InstallFacts { product: "d2", result: Ok(facts("d2")) });
         assert_eq!(app.install.as_ref().unwrap().locale, "koKR");
+        // The expansion that the account has a key for, ticked.
+        let choices = &app.install.as_ref().unwrap().packs.choices;
+        assert_eq!(choices.len(), 1);
+        assert!(choices[0].wanted && choices[0].pack.tags == ["d2lod"]);
+        send(&mut app, Message::ChoosePack(0, false));
         let root = dir.path().join("Diablo II");
         send(&mut app, Message::FolderChosen(Some(dir.path().into())));
         let place = Place { free: Some(1 << 40), holds: installer::Holds::Nothing };
@@ -12261,6 +12407,49 @@ mod tests {
         app.launching.clear();
         send(&mut app, Message::Play("d2"));
         assert_eq!(app.starts.last().unwrap(), &("d2".to_owned(), None));
+    }
+
+    #[test]
+    fn an_expansion_is_a_part_of_its_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let library = |names: &[&str]| openbnet_account::Library {
+            fetched_at: 1,
+            entries: names
+                .iter()
+                .map(|name| openbnet_account::Owned {
+                    title: None,
+                    name: (*name).to_owned(),
+                    evidence: openbnet_account::Evidence::ClassicGame,
+                    status: None,
+                    region: None,
+                })
+                .collect(),
+            skipped: Vec::new(),
+            licenses: Vec::new(),
+        };
+        let has = |app: &mut App, names: &[&str]| {
+            let profile = Profile { account_id: None, battle_tag: None };
+            app.account = Some(AccountState::new(profile, Some(library(names))));
+        };
+        app.installs.insert("d2".to_owned(), present("1.14.3"));
+        has(&mut app, &["Diablo II"]);
+        assert!(!app.is_modifiable("d2"), "without a key for the expansion");
+        let facts = Facts::classic(classic::find("d2").unwrap());
+        app.install = Some(installer::Dialog::new("d2"));
+        send(&mut app, Message::InstallFacts { product: "d2", result: Ok(facts) });
+        assert!(app.install.as_ref().unwrap().packs.choices.is_empty(), "offered to owners only");
+        app.install = None;
+
+        has(&mut app, &["Diablo II", "Diablo II: Lord of Destruction"]);
+        assert!(app.may_modify("d2"));
+        send(&mut app, Message::Modify("d2"));
+        let choices = &app.modify.as_ref().unwrap().packs.choices;
+        assert!(choices.len() == 1 && choices[0].wanted && !choices[0].had);
+        send(&mut app, Message::StartModify);
+        let queued = app.downloads.get("d2lod").expect("the expansion is downloaded");
+        assert_eq!(queued.root(), std::path::Path::new("/games/example"));
+        assert!(!app.is_modifiable("d2"), "on its way");
     }
 
     #[test]

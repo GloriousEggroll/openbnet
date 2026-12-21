@@ -220,7 +220,7 @@ mod tests {
             args: ["-n", "12", "127.0.0.1"].map(str::to_owned).into(),
             proton: std::env::var("PROTONPATH").unwrap(),
             game_id: "umu-d2".to_owned(),
-            apart: false,
+            prefix: None,
             log: None,
             options: Default::default(),
         };

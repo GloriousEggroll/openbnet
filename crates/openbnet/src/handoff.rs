@@ -345,7 +345,7 @@ pub mod tests {
             args: vec!["-from-the-config".to_owned()],
             proton: "GE-Proton".to_owned(),
             game_id: "umu-wow".to_owned(),
-            apart: false,
+            prefix: None,
             log: None,
             options: Default::default(),
         };

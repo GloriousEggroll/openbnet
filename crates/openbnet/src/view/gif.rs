@@ -74,7 +74,7 @@ fn hex(color: Color) -> String {
 }
 
 /// The circle that turns while something loads: `.giphy-loader`.
-fn spinner<'a>(clock: u64, size: f32) -> Element<'a, Message> {
+pub fn spinner<'a>(clock: u64, size: f32) -> Element<'a, Message> {
     let drawing = format!(
         concat!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">"#,

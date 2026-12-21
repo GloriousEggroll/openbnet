@@ -166,7 +166,10 @@ pub fn version_menu<'a>(
 ) -> Vec<MenuEntry<&'static str>> {
     let mut entries = Vec::new();
     let mut group = None;
-    let listed = |variant: &&Variant| variant.product == current || offered(variant.product);
+    let listed = |variant: &&Variant| {
+        variant.product == current
+            || offered(variant.product) && !classic::is_expansion(variant.product)
+    };
     for variant in title.variants.iter().filter(listed) {
         if group.is_some_and(|group| group != variant.group) {
             entries.push(MenuEntry::Separator);
@@ -186,6 +189,9 @@ pub fn version_menu<'a>(
 /// The variant to show on `title`: the one last chosen there, or the
 /// default. `remembered` may be a variant that is shown on another title.
 pub fn remembered_variant(title: &Title, remembered: Option<&str>) -> &'static Variant {
+    // An expansion is a part of its game, not a version of its own.
+    let remembered =
+        remembered.map(|product| classic::find(product).and_then(|it| it.needs).unwrap_or(product));
     remembered
         .and_then(|product| title.variant(product))
         .filter(|variant| title.is_home_of(variant))
@@ -536,10 +542,35 @@ pub fn plan_launch(
         args: game.launch_arguments.clone(),
         proton: proton.to_owned(),
         game_id: openbnet_runner::game_id(product),
-        apart: false,
+        prefix: game_prefix(product),
         log: Some(log_path(data_dir, title)),
         options: Options::default(),
     })
+}
+
+/// Where every game has a prefix of its own.
+pub const PREFIXES: &str = "Games/openbattlenet";
+
+/// The prefix of `product`: `~/Games/openbattlenet/<product>-<name>`, such as
+/// `fenris-diablo-iv`. The two Diablo II share one, as they share a folder.
+/// None in tests, which must not touch the user's prefixes.
+pub fn game_prefix(product: &str) -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    Some(Path::new(&home).join(PREFIXES).join(prefix_name(product)))
+}
+
+fn prefix_name(product: &str) -> String {
+    let product = classic::find(product).and_then(|classic| classic.needs).unwrap_or(product);
+    let name = catalog::title_for_product(product).map_or("", |(title, _)| title.name);
+    let mut folder = product.to_ascii_lowercase();
+    for word in name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()) {
+        folder.push('-');
+        folder.push_str(&word.to_ascii_lowercase());
+    }
+    folder
 }
 
 /// The game's own arguments when it is handed a login: those that the
@@ -1955,5 +1986,31 @@ eu|1|1.0|zzz
             assert_eq!(super::auto_login(product), tag, "{product}");
         }
         assert!(super::takes_no_login("war1") && !super::takes_no_login("zeus"));
+    }
+
+    #[test]
+    fn an_expansion_is_no_version_of_its_own() {
+        let title = catalog::title("diablo2r").unwrap();
+        let menu = super::version_menu(title, "d2", |_| None, |_| true);
+        let values: Vec<&str> = menu
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item { value, .. } => Some(*value),
+                MenuEntry::Separator => None,
+            })
+            .collect();
+        assert!(values.contains(&"d2") && !values.contains(&"d2lod"), "{values:?}");
+        assert_eq!(super::remembered_variant(title, Some("d2lod")).product, "d2");
+    }
+
+    #[test]
+    fn every_game_has_a_prefix_of_its_own() {
+        assert_eq!(super::prefix_name("fenris"), "fenris-diablo-iv");
+        assert_eq!(super::prefix_name("w3"), "w3-warcraft-iii-reforged");
+        // The expansion is in the folder of its game.
+        assert_eq!(super::prefix_name("d2lod"), super::prefix_name("d2"));
+        assert!(super::prefix_name("d2").starts_with("d2-diablo-ii"));
+        assert_eq!(super::prefix_name("unknown"), "unknown");
+        assert_eq!(super::game_prefix("fenris"), None, "not in tests");
     }
 }

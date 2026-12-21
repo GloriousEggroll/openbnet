@@ -32,8 +32,7 @@ pub const DEFAULT_PROTON: &str = proton::LATEST_GE;
 /// `GAMEID` umu uses for a game it has no specific fixes for.
 pub const DEFAULT_GAME_ID: &str = "umu-default";
 
-/// `STORE` of everything started here. umu keeps one Wine prefix for a store,
-/// `~/Games/battlenet`.
+/// `STORE` of everything started here, with which umu finds a game's fixes.
 pub const STORE: &str = "battlenet";
 
 /// The umu id of a product: `umu-` and its version-service code, so every
@@ -95,8 +94,9 @@ pub struct Launch {
     /// `GAMEID`, see [`game_id`]. With it and [`STORE`], umu finds the fixes
     /// for a game.
     pub game_id: String,
-    /// Whether it gets a prefix of its own instead of the one of [`STORE`].
-    pub apart: bool,
+    /// The prefix that openbnet keeps for it, which umu is given as
+    /// `WINEPREFIX` unless the user names another.
+    pub prefix: Option<PathBuf>,
     /// File that receives the combined output of umu and the game. Inherits
     /// the launcher's own output when `None`.
     pub log: Option<PathBuf>,
@@ -258,8 +258,8 @@ fn surround(command: &mut Command, launch: &Launch) {
         .stdin(Stdio::null());
 }
 
-/// All games share a prefix, often with the official client. Proton would
-/// wait for the end of whatever runs there, and show nothing.
+/// A prefix that the user chose can be shared, also with the official client.
+/// Proton would wait for the end of whatever runs there, and show nothing.
 fn join(command: &mut Command, launch: &Launch) {
     let is_set = launch.options.env.iter().any(|(name, _)| name == "PROTON_VERB");
     if !is_set && launch.prefix().is_some_and(|prefix| prefix::is_in_use(&prefix)) {
@@ -594,7 +594,7 @@ mod tests {
             ],
             proton: DEFAULT_PROTON.to_owned(),
             game_id: DEFAULT_GAME_ID.to_owned(),
-            apart: false,
+            prefix: None,
             log: Some(root.join("logs").join("wow.log")),
             options: options::Options::default(),
         }
