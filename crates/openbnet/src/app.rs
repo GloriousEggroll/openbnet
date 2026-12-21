@@ -4593,14 +4593,7 @@ impl App {
                 self.downloads.pause_all();
                 self.turn_downloads(true)
             }
-            Message::StartDownloads => {
-                self.downloads.start_all();
-                for product in self.updates() {
-                    self.queue_update(product);
-                }
-                self.load_in_game();
-                self.turn_downloads(true)
-            }
+            Message::StartDownloads => self.start_all_downloads(),
             Message::TurnDownloads => self.turn_downloads(false),
             Message::Downloaded(saved, installed) => self.downloaded(saved, installed),
             Message::Launch { product, event } => self.launch_event(product, event),
@@ -8671,10 +8664,28 @@ impl App {
         self.save()
     }
 
-    /// What downloads by itself once the client is there.
+    /// What downloads by itself once the client is there. With automatic
+    /// updates on, what waits in the queue goes on, as if the user pressed
+    /// "Start All".
     fn begin_downloads(&mut self) -> Task<Message> {
         self.downloads.wake();
-        Task::batch([self.scan(false), self.auto_update(), self.play_asked()])
+        let waiting = !self.downloads.entries().is_empty();
+        let all = if waiting && self.settings.downloading.updates != settings::AutoUpdates::Never {
+            self.start_all_downloads()
+        } else {
+            Task::none()
+        };
+        Task::batch([all, self.scan(false), self.auto_update(), self.play_asked()])
+    }
+
+    /// "Start All": every download in the queue, and every update.
+    fn start_all_downloads(&mut self) -> Task<Message> {
+        self.downloads.start_all();
+        for product in self.updates() {
+            self.queue_update(product);
+        }
+        self.load_in_game();
+        self.turn_downloads(true)
     }
 
     /// Looks at the queue, and starts what is next. `changed`: the user
@@ -12101,6 +12112,24 @@ mod tests {
         live(&mut app, "fenris", Ok("3.0"));
         send(&mut app, Message::StartDownloads);
         assert_eq!(app.downloads.get("fenris").unwrap().stage(), Stage::Preparing);
+    }
+
+    #[test]
+    fn with_automatic_updates_the_queue_goes_on_at_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = outdated(dir.path());
+        send(&mut app, Message::Update("fenris"));
+        send(&mut app, Message::PauseDownloads);
+        fake(&app).state(openbnet_install::State::Paused);
+        send(&mut app, Message::TurnDownloads);
+        let stage = |app: &App| app.downloads.get("fenris").unwrap().stage();
+        assert_eq!(stage(&app), Stage::Paused);
+        app.settings.downloading.updates = settings::AutoUpdates::Never;
+        let _ = app.begin_downloads();
+        assert_eq!(stage(&app), Stage::Paused, "not without automatic updates");
+        app.settings.downloading.updates = settings::AutoUpdates::Latest;
+        let _ = app.begin_downloads();
+        assert!(stage(&app).is_active(), "{:?}", stage(&app));
     }
 
     #[test]
