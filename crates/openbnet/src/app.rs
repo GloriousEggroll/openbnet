@@ -2202,7 +2202,7 @@ impl App {
             classic::find(variant.product).is_none() && self.is_present(variant.product)
         };
         if title.own_variants().any(is_there)
-            || library.zip(entry).is_some_and(|(library, entry)| entry.is_owned(library))
+            || library.zip(entry).is_some_and(|(library, entry)| entry.is_bought(library))
             || self.shop_says_owned(title)
         {
             return Some(true);
@@ -2505,13 +2505,13 @@ impl App {
 
     /// Whether the account site or the shop says the account has `title`.
     /// Unlike [`Self::has_game`], a game that is installed is not the
-    /// account's for that: one from Game Pass is installed, too.
+    /// account's for that: one from Game Pass is installed, too. Nor is one
+    /// of another publisher the account has only played, see [`Self::bought`]:
+    /// ownership goes before Game Pass, and without it Game Pass decides.
     fn account_has(&self, title: &Title) -> bool {
-        let library = self.library();
-        let entry = self.shelf.get(title.id);
-        library.zip(entry).is_some_and(|(library, entry)| entry.is_owned(library))
-            || self.shop_says_owned(title)
+        self.bought(title)
     }
+
 
     /// Whether `product` is in Game Pass and the account site does not list
     /// it among the account's games, member or not.
@@ -2530,15 +2530,12 @@ impl App {
         })
     }
 
-    /// Whether "Included with Xbox Game Pass" shows above Play: the game is
-    /// in Game Pass, and nothing says the account bought it. Either the login
-    /// server gave its login to the account, or the account has played it:
-    /// it has a game account, which playing through Game Pass makes too.
+    /// Whether "Included with Xbox Game Pass" shows above Play: as in the
+    /// official client, whenever the catalog says Game Pass includes the
+    /// game, also for an account that bought it.
     pub fn shows_game_pass(&self, product: &str) -> bool {
-        self.shelf.title_for_product(product).is_some_and(|(title, _)| {
-            let through = self.in_game_pass(title) || self.account_has(title);
-            self.listed_in_game_pass(title) && through && !title.free_to_play && !self.bought(title)
-        })
+        let listed = |(title, _): (&Title, _)| self.listed_in_game_pass(title);
+        self.shelf.title_for_product(product).is_some_and(listed)
     }
 
     /// Says, once each, what the shop answered about the games of Xbox Game
@@ -11437,7 +11434,7 @@ mod tests {
     }
 
     #[test]
-    fn a_game_of_game_pass_that_was_only_played_still_says_so() {
+    fn ownership_goes_before_game_pass_and_without_it_game_pass_decides() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
         let game = openbnet_content::Game {
@@ -11461,21 +11458,27 @@ mod tests {
             skipped: Vec::new(),
             licenses: Vec::new(),
         };
-        assert!(!app.shows_game_pass("ark"), "nothing says the account may play it");
-        let id = shelf::intern(&shelf::outside_id("ARK"));
-        send(&mut app, Message::GamePassChecked(id, GamePass::Given));
+        // In Game Pass, which says so whoever has it.
         assert!(app.shows_game_pass("ark"));
-        app.game_pass.clear();
         // Playing it through Game Pass made a game account.
         let played = vec![owned(openbnet_account::Evidence::GameAccount)];
         app.account.as_mut().unwrap().library = Some(library(played.clone()));
-        assert!(!app.only_through_game_pass("ark"), "who may play it is as before");
         assert!(app.shows_game_pass("ark"));
+        // Not bought, and without Game Pass: it cannot be installed.
+        assert_eq!(app.primary("ark").press, None);
+        let id = shelf::intern(&shelf::outside_id("ARK"));
+        send(&mut app, Message::GamePassChecked(id, GamePass::Refused));
+        assert_eq!(app.primary("ark").press, None);
+        send(&mut app, Message::GamePassChecked(id, GamePass::Given));
+        assert_eq!(app.primary("ark").press, Some(Press::Install));
+        assert!(app.only_through_game_pass("ark") && app.shows_game_pass("ark"));
         // Bought, it no longer says so.
         let mut bought = played;
         bought.push(owned(openbnet_account::Evidence::Purchase));
         app.account.as_mut().unwrap().library = Some(library(bought));
-        assert!(!app.shows_game_pass("ark"));
+        assert!(app.shows_game_pass("ark") && !app.only_through_game_pass("ark"));
+        app.game_pass.clear();
+        assert_eq!(app.primary("ark").press, Some(Press::Install), "owned goes before Game Pass");
     }
 
     #[test]
