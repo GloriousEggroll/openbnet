@@ -407,8 +407,12 @@ pub fn refresh_library(account: &Account) -> Result<Library, AccountError> {
 }
 
 /// Whether the saved session still works.
+/// [`AccountError::Lapsed`] for a stored session the site refused.
 pub fn resume(account: &Account) -> Result<(), AccountError> {
-    account.resume().map_err(account_error)
+    account.resume().map_err(|error| match error {
+        openbnet_account::Error::SessionExpired => AccountError::Lapsed,
+        error => account_error(error),
+    })
 }
 
 pub fn keep_alive(account: &Account) -> Result<(), AccountError> {
@@ -527,14 +531,18 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
 }
 
 /// Moves the prefix that umu made for the game before it had one of its own,
-/// `~/Games/umu/<id>`, to its own place, so that its settings and saves stay
-/// with it. Only if nothing is there yet, and nothing runs in the old one.
+/// `~/Games/umu/<id>`, or one that it had under an earlier name, to its own
+/// place, so that its settings and saves stay with it. Only if nothing is
+/// there yet, and nothing runs in the old one.
 fn adopt_old_prefix(launch: &Launch) {
     let Some(own) = launch.own_prefix().filter(|own| !own.exists()) else { return };
     let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) else { return };
-    let old = Path::new(&home).join("Games/umu").join(&launch.game_id);
-    let is_folder = std::fs::symlink_metadata(&old).is_ok_and(|it| it.is_dir());
-    if !is_folder || openbnet_runner::prefix::is_in_use(&old) {
+    let umu = Path::new(&home).join("Games/umu").join(&launch.game_id);
+    let name = own.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let renamed = model::former_prefix(name).map(|former| own.with_file_name(former));
+    let is_folder = |old: &PathBuf| std::fs::symlink_metadata(old).is_ok_and(|it| it.is_dir());
+    let Some(old) = renamed.into_iter().chain([umu]).find(is_folder) else { return };
+    if openbnet_runner::prefix::is_in_use(&old) {
         return;
     }
     let moved = own.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {

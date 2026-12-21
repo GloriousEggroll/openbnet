@@ -68,6 +68,13 @@ client, and a new BattleTag shows once the page is left. Account Settings
 opens in the browser, signed in with a token the login server makes for
 that one use.
 
+Pressing the account's picture opens "Select an Avatar", as in the
+official client: Blizzard's avatars, filtered by game if you like, from its
+public avatar list. The one you press goes into the status friends see, so
+their clients show it. How the server takes it is still to be confirmed
+on a real account; if friends do not see it, the lines starting with
+`openbnet: the avatar` in the terminal say how it was sent.
+
 Friends, their status and the bell come over the connection to Blizzard's
 login server that the official client also keeps open while it runs
 (`crates/openbnet-social`): the friends list with favorites, whether each
@@ -204,6 +211,15 @@ ask by itself, as `openbattlenet/<version>`.
 
 Without "Keep me logged in", openbnet asks you to sign in again the next time
 it starts.
+
+With Battle.net's services off, the account site's session lasts only as long
+as the site keeps it, about half a day as seen so far, because nothing can
+renew it. When it ends, the client stays open, also at the next start: the
+library as it was last read, your games, downloads and the pages all work.
+Only the library's refresh and the shop's prices for you wait until you choose
+"Log In" in the Battle.net menu. With the services on, openbnet renews the
+session from its stored login, and asks you to sign in only when the login
+server no longer takes that either.
 
 The credentials are the session's cookies, which are as good as a password
 for the account site, and the tokens described under
@@ -384,8 +400,10 @@ reads the line, so `~` and `$HOME` are not replaced.
 
 ## Diablo II and Lord of Destruction
 
-The version menu of Diablo II: Resurrected also has the two classic games,
-which the official client does not offer. They can only be installed if your
+Diablo II is a game of its own here, beside Diablo II: Resurrected, which the
+official client does not offer. Its page is made from the shop's public page of
+the game, with its art and features, and from that of Lord of Destruction once
+the expansion is installed. They can only be installed if your
 account has a CD key for them: Resurrected alone is not enough. Install
 downloads the game in one of its nine languages (German, English US and EU,
 Spanish, French, Italian, Korean, Polish, Traditional Chinese) and then does

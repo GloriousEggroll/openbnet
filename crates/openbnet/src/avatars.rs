@@ -46,6 +46,12 @@ const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 pub const SIZE: u32 = 96;
 /// How long something that failed is left alone, in seconds.
 const PAUSE: u64 = 5 * 60;
+/// The default avatar, which stands for none chosen.
+pub const DEFAULT: u32 = openbnet_social::presence::DEFAULT_AVATAR as u32;
+/// The manifest's collection of the default avatar alone.
+pub const DEFAULT_COLLECTION: &str = "app";
+/// The manifest's collection of Battle.net's own avatars.
+pub const BATTLE_NET: &str = "bnet";
 /// How many pictures load at the same time.
 const PARALLEL: usize = 4;
 
@@ -56,6 +62,11 @@ pub struct Manifest {
     template: String,
     /// By the avatar's number: 32 hexadecimal digits.
     hashes: HashMap<u32, String>,
+    /// The avatars of each game, by the game's product code, in the
+    /// manifest's order; only those with a picture.
+    collections: BTreeMap<String, Vec<u32>>,
+    /// What each avatar is called, in English: the manifest has no other.
+    names: HashMap<u32, String>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +75,16 @@ struct RawManifest {
     url: String,
     #[serde(rename = "avatarHashes")]
     hashes: HashMap<String, String>,
+    #[serde(rename = "avatarCollection", default)]
+    collections: BTreeMap<String, Vec<String>>,
+    #[serde(rename = "avatarMetaData", default)]
+    metadata: HashMap<String, RawMetadata>,
+}
+
+#[derive(Deserialize)]
+struct RawMetadata {
+    #[serde(default)]
+    name: String,
 }
 
 impl Manifest {
@@ -88,8 +109,44 @@ impl Manifest {
             .into_iter()
             .filter(|(_, value)| hash(value))
             .filter_map(|(id, value)| Some((id.parse().ok()?, value.to_ascii_lowercase())))
+            .collect::<HashMap<u32, String>>();
+        let collections = raw
+            .collections
+            .into_iter()
+            .map(|(game, ids)| {
+                let ids = ids.iter().filter_map(|id| id.parse().ok());
+                let mut listed: Vec<u32> = Vec::new();
+                for id in ids.filter(|id| hashes.contains_key(id)) {
+                    if !listed.contains(&id) {
+                        listed.push(id);
+                    }
+                }
+                (game, listed)
+            })
+            .filter(|(game, ids)| {
+                let plain = game.len() <= 16 && game.chars().all(|c| c.is_ascii_alphanumeric());
+                plain && !ids.is_empty()
+            })
             .collect();
-        Ok(Manifest { template: raw.url, hashes })
+        let names = raw
+            .metadata
+            .into_iter()
+            .filter_map(|(id, data)| {
+                let name = data.name.trim().chars().take(80).collect::<String>();
+                Some((id.parse().ok()?, name)).filter(|(_, name)| !name.is_empty())
+            })
+            .collect();
+        Ok(Manifest { template: raw.url, hashes, collections, names })
+    }
+
+    /// The avatars of each game, by the game's product code.
+    pub fn collections(&self) -> &BTreeMap<String, Vec<u32>> {
+        &self.collections
+    }
+
+    /// What avatar `id` is called, in English.
+    pub fn name(&self, id: u32) -> Option<&str> {
+        self.names.get(&id).map(String::as_str)
     }
 
     /// The hash of avatar `id`'s picture.
@@ -268,6 +325,8 @@ pub struct Avatars {
     manifest: Load<Arc<Manifest>>,
     /// By avatar.
     pictures: HashMap<u32, Load<Handle>>,
+    /// Avatars shown though no account has them: those to choose from.
+    wanted: Vec<u32>,
 }
 
 /// What to load now.
@@ -283,17 +342,51 @@ impl Avatars {
         self.accounts = accounts;
     }
 
+    /// Avatar `avatar` is now `account`'s, as the server took it; the
+    /// default one is none.
+    pub fn set_account(&mut self, account: u64, avatar: u32) {
+        if u64::from(avatar) == openbnet_social::presence::DEFAULT_AVATAR {
+            self.accounts.remove(&account);
+        } else {
+            self.accounts.insert(account, avatar);
+        }
+    }
+
+    /// The avatar of `account`: `None` for the default one.
+    pub fn of(&self, account: u64) -> Option<u32> {
+        self.accounts.get(&account).copied()
+    }
+
     /// The round picture of `account`'s avatar, once it is loaded.
     pub fn picture(&self, account: u64) -> Option<&Handle> {
-        match self.pictures.get(self.accounts.get(&account)?)? {
+        self.picture_of(*self.accounts.get(&account)?)
+    }
+
+    /// The round picture of avatar `id`, once it is loaded.
+    pub fn picture_of(&self, id: u32) -> Option<&Handle> {
+        match self.pictures.get(&id)? {
             Load::Ready(handle) => Some(handle),
             _ => None,
         }
     }
 
+    /// The manifest, once it is loaded.
+    pub fn manifest(&self) -> Option<&Manifest> {
+        match &self.manifest {
+            Load::Ready(manifest) => Some(manifest),
+            _ => None,
+        }
+    }
+
+    /// Loads these avatars too, in this order, though no account has them;
+    /// and the manifest, should no account have one either.
+    pub fn want(&mut self, avatars: Vec<u32>) {
+        self.wanted = avatars;
+    }
+
     /// Notes what starts loading now.
     fn due(&mut self, now: u64) -> Due {
-        if self.accounts.is_empty() {
+        if self.accounts.is_empty() && self.wanted.is_empty() {
             return Due::default();
         }
         let manifest = match &self.manifest {
@@ -310,7 +403,7 @@ impl Avatars {
         let loading = self.pictures.values().filter(|load| matches!(load, Load::Loading));
         let mut free = PARALLEL.saturating_sub(loading.count());
         let mut pictures: Vec<u32> = Vec::new();
-        for id in self.accounts.values() {
+        for id in self.accounts.values().chain(&self.wanted) {
             let load = self.pictures.entry(*id).or_default();
             if free > 0 && load.due(now) {
                 *load = Load::Loading;
@@ -404,6 +497,37 @@ mod tests {
         assert!(Manifest::parse(elsewhere).is_err());
         let without = br#"{"avatarUrl":"/static/x.jpg","avatarHashes":{}}"#;
         assert!(Manifest::parse(without).is_err());
+    }
+
+    #[test]
+    fn the_manifest_says_which_avatars_each_game_has() {
+        let bytes = format!(
+            r#"{{"avatarUrl":"/static/avatar/hashed/{{avatarId}}.jpg",
+            "avatarHashes":{{"7":"{HASH}","9":"{HASH}"}},
+            "avatarMetaData":{{"7":{{"name":" Made up "}},"9":{{"name":""}}}},
+            "avatarCollection":{{"xyz":["9","7","8","9"],"none":["8"],"../a":["7"]}}}}"#
+        );
+        let manifest = Manifest::parse(bytes.as_bytes()).unwrap();
+        // In the manifest's order; without those that have no picture, nor
+        // twice, and without games of no plain code.
+        let games: Vec<_> = manifest.collections().iter().collect();
+        assert_eq!(games, [(&"xyz".to_owned(), &vec![9, 7])]);
+        assert_eq!(manifest.name(7), Some("Made up"));
+        assert_eq!(manifest.name(9), None);
+    }
+
+    #[test]
+    fn avatars_to_choose_from_load_though_no_account_has_them() {
+        let mut avatars = Avatars::default();
+        assert_eq!(avatars.due(1_000), Due::default());
+        avatars.want(vec![7, 8]);
+        assert!(avatars.due(1_000).manifest);
+        avatars.manifest_loaded(Ok(Arc::new(Manifest::parse(&manifest_bytes()).unwrap())));
+        assert_eq!(avatars.due(1_000).pictures, [7, 8]);
+        avatars.set_account(5, 7);
+        assert_eq!(avatars.of(5), Some(7));
+        avatars.set_account(5, 1);
+        assert_eq!(avatars.of(5), None);
     }
 
     #[test]

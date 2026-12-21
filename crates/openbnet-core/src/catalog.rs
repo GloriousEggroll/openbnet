@@ -81,18 +81,6 @@ const fn release(product: &'static str, label: &'static str) -> Variant {
     }
 }
 
-/// A game of old that is not on the version service (see [`crate::classic`]),
-/// listed with its remaster under its own name.
-const fn classic(product: &'static str, label: &'static str) -> Variant {
-    Variant {
-        product,
-        label,
-        home: Some("diablo2r"),
-        group: 2,
-        test: false,
-    }
-}
-
 /// Label of the variant that is simply the game.
 pub const LIVE: &str = "Live";
 
@@ -260,8 +248,6 @@ pub static TITLES: &[Title] = &[
         variants: &[
             test_realm("osit"),
             live("osi"),
-            classic("d2", "Diablo II"),
-            classic("d2lod", "Diablo II: Lord of Destruction"),
         ],
         default: "osi",
     },
@@ -286,6 +272,19 @@ pub static TITLES: &[Title] = &[
         library_id: "diablo",
         variants: &[live("drtl"), release("drtl2", "Diablo: Hellfire")],
         default: "drtl",
+    },
+    // With a CD key, as `crate::classic` has them; the expansion is a part of
+    // the game rather than a version of its own.
+    Title {
+        id: "diablo2",
+        name: "Diablo II",
+        mark: "D2",
+        franchise: Franchise::Diablo,
+        summary: "The 2000 action role-playing game, and its expansion Lord of Destruction.",
+        free_to_play: false,
+        library_id: "diablo2",
+        variants: &[live("d2"), release("d2lod", "Diablo II: Lord of Destruction")],
+        default: "d2",
     },
     Title {
         id: "starcraft2",
@@ -515,7 +514,7 @@ mod tests {
             assert_eq!(listed(id), [(test, 0), (live, 1)]);
             assert_eq!(super::title(id).unwrap().default, live);
         }
-        assert_eq!(listed("diablo2r"), [("osit", 0), ("osi", 1), ("d2", 2), ("d2lod", 2)]);
+        assert_eq!(listed("diablo2r"), [("osit", 0), ("osi", 1)]);
         assert_eq!(listed("warcraft3"), [("w3t", 0), ("w3-legacy-tft", 1), ("w3", 1)]);
         for title in TITLES {
             assert!(!title.default_variant().test, "{}", title.id);

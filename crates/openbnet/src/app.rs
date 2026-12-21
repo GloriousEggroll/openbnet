@@ -499,6 +499,30 @@ pub struct FriendsOf {
     pub pending: Vec<String>,
 }
 
+/// "Select an Avatar", the window for choosing the account's avatar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarPicker {
+    pub window: window::Id,
+    /// The game whose avatars alone show, by its product code.
+    pub game: Option<String>,
+    /// What the filter offers: every game, then each game.
+    pub games: Vec<AvatarGame>,
+}
+
+/// A game in the filter of "Select an Avatar".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarGame {
+    /// Its product code, as the manifest has it.
+    pub code: String,
+    pub name: String,
+}
+
+impl std::fmt::Display for AvatarGame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
 /// The "Add a Friend" window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddFriend {
@@ -681,6 +705,12 @@ pub enum Message {
     OpenChats,
     /// Opens the conversation with the friend with this id.
     StartChat(String),
+    /// Opens "Select an Avatar", or brings it forward.
+    OpenAvatarPicker,
+    /// Shows only the avatars of this game, or with `None` all.
+    AvatarFilter(Option<String>),
+    /// Makes this avatar the account's, and closes the window.
+    ChooseAvatar(u32),
     /// Opens the "Add a Friend" window, or brings it forward.
     OpenAddFriend,
     AddFriendTarget(String),
@@ -835,6 +865,12 @@ pub enum Message {
     PageCached {
         content_id: String,
         page: Option<content::Page>,
+    },
+    /// The shop's page of a game with a CD key; `cached`: from the disk.
+    ShopProductLoaded {
+        product: &'static str,
+        result: Result<content::Product, String>,
+        cached: bool,
     },
     PageLoaded {
         content_id: String,
@@ -1495,6 +1531,7 @@ pub struct App {
     pub friend_card: Option<FriendCard>,
     pub friend_menu: Option<FriendMenu>,
     pub add_friend: Option<AddFriend>,
+    pub avatar_picker: Option<AvatarPicker>,
     pub profile: Option<ProfileWindow>,
     pub friends_of: Option<FriendsOf>,
     pub friend_dialog: Option<FriendDialog>,
@@ -1514,6 +1551,9 @@ pub struct App {
     pub catalog: Fetch,
     /// Game pages by content id.
     pub pages: HashMap<String, PageState>,
+    /// How the games with a CD key look, from the shop's pages of them,
+    /// whose features are in `pages` under [`Classic::page`].
+    pub shop_presentations: BTreeMap<&'static str, Presentation>,
     pub mine: Mine,
     /// When the library was last asked for, in seconds since the Unix epoch.
     last_look: Option<u64>,
@@ -1722,6 +1762,7 @@ impl App {
             friend_card: None,
             friend_menu: None,
             add_friend: None,
+            avatar_picker: None,
             profile: None,
             friends_of: None,
             friend_dialog: None,
@@ -1734,6 +1775,7 @@ impl App {
             presentations: None,
             catalog: Fetch::default(),
             pages: HashMap::new(),
+            shop_presentations: BTreeMap::new(),
             mine: Mine::default(),
             last_look: None,
             library_due: false,
@@ -1938,6 +1980,8 @@ impl App {
             t!("Chats and Groups · OpenBattlenet").to_owned()
         } else if Some(id) == self.window(Window::AddFriend) {
             t!("Add a Friend · OpenBattlenet").to_owned()
+        } else if Some(id) == self.window(Window::AvatarPicker) {
+            t!("Select an Avatar · OpenBattlenet").to_owned()
         } else if Some(id) == self.friends_window {
             t!("Friends · OpenBattlenet").to_owned()
         } else if Some(id) == self.window(Window::SentRequests) {
@@ -1971,6 +2015,8 @@ impl App {
             crate::view::popout(self, *popout)
         } else if let Some(add) = self.add_friend.as_ref().filter(|add| add.window == id) {
             crate::view::add_friend(self, add)
+        } else if let Some(picker) = self.avatar_picker.as_ref().filter(|p| p.window == id) {
+            crate::view::avatar_picker(self, picker)
         } else if Some(id) == self.friends_window {
             crate::view::friends_window(self)
         } else if let Some(sent) = self.sent_requests.as_ref().filter(|s| s.window == id) {
@@ -2453,11 +2499,21 @@ impl App {
         self.listed_in_game_pass(title) && self.game_pass.get(title.id) == Some(&GamePass::Given)
     }
 
+    /// Whether the account site or the shop says the account has `title`.
+    /// Unlike [`Self::has_game`], a game that is installed is not the
+    /// account's for that: one from Game Pass is installed, too.
+    fn account_has(&self, title: &Title) -> bool {
+        let library = self.library();
+        let entry = self.shelf.get(title.id);
+        library.zip(entry).is_some_and(|(library, entry)| entry.is_owned(library))
+            || self.shop_says_owned(title)
+    }
+
     /// Whether `product` is in Game Pass and the account site does not list
     /// it among the account's games, member or not.
     fn listed_only_in_game_pass(&self, product: &str) -> bool {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
-            let unlisted = !title.free_to_play && self.has_game(title) != Some(true);
+            let unlisted = !title.free_to_play && !self.account_has(title);
             self.listed_in_game_pass(title) && unlisted
         })
     }
@@ -2466,7 +2522,7 @@ impl App {
     /// as openbnet can tell.
     pub fn only_through_game_pass(&self, product: &str) -> bool {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
-            self.in_game_pass(title) && !title.free_to_play && self.has_game(title) != Some(true)
+            self.in_game_pass(title) && !title.free_to_play && !self.account_has(title)
         })
     }
 
@@ -2547,7 +2603,8 @@ impl App {
     }
 
     pub fn presentation(&self, product: &str) -> Option<&Presentation> {
-        self.presentations.as_ref()?.products.get(product)
+        let catalog = self.presentations.as_ref().and_then(|it| it.products.get(product));
+        catalog.or_else(|| self.shop_presentations.get(product))
     }
 
     /// How the game showing looks to those with the account's expansion.
@@ -2556,15 +2613,12 @@ impl App {
         editions.iter().find(|edition| self.settings.expansions.contains(&edition.id))
     }
 
-    /// What the page of the game showing has. The publisher has no page for
-    /// the classic games, so they have that of their title, like a test
-    /// version.
+    /// What the page of the game showing has. That of a game with a CD key
+    /// is the shop's page of its expansion once that is installed.
     fn shown(&self) -> Option<&Presentation> {
-        let product = match classic::find(self.product()) {
-            Some(_) => self.title.default,
-            None => self.product(),
-        };
-        self.presentation(product)
+        let product = self.product();
+        let expansion = classic::expansion_of(product).filter(|it| self.is_present(it.product));
+        self.presentation(expansion.map_or(product, |expansion| expansion.product))
     }
 
     /// The art behind the page of the game showing.
@@ -2594,6 +2648,12 @@ impl App {
     }
 
     fn content_id(&self) -> Option<&str> {
+        // That of a game with a CD key is known before its page is there.
+        let product = self.product();
+        let expansion = classic::expansion_of(product).filter(|it| self.is_present(it.product));
+        if let Some(classic) = expansion.or_else(|| classic::find(product)) {
+            return Some(classic.page);
+        }
         self.shown()?.content_id.as_deref()
     }
 
@@ -2658,7 +2718,9 @@ impl App {
 
     /// The upright picture of a game.
     pub fn cover(&self, entry: &shelf::Entry) -> Option<Key> {
-        let image = entry.game.as_ref()?.key_art.clone()?;
+        // That of a game with a CD key is the shop's picture of it.
+        let shop = || self.shop_presentations.get(entry.title.default)?.background.clone();
+        let image = entry.game.as_ref().and_then(|game| game.key_art.clone()).or_else(shop)?;
         Some(Key {
             image,
             slot: Slot::Cover,
@@ -2720,6 +2782,11 @@ impl App {
             }
             for card in page.featured.iter().take(news::MAX_CARDS) {
                 push(&card.image, Slot::Card);
+            }
+            for (_, cards) in &page.features {
+                for card in cards {
+                    push(&card.image, Slot::Card);
+                }
             }
             for (_, videos) in &page.videos {
                 for card in videos.iter().take(news::MAX_VIDEOS) {
@@ -3072,7 +3139,10 @@ impl App {
     }
 
     fn leave_if_signed_out(&mut self) -> Task<Message> {
+        // Offline, nothing in the client needs the session but the library's
+        // refresh and the shop's prices: it stays, with "Log In" in the menu.
         let ended = self.client_window.is_some()
+            && self.settings.client.online_services
             && self.launching.is_empty()
             && self.game_sign_in.is_none()
             && self.account.as_ref().is_some_and(|account| account.needs_sign_in);
@@ -3505,8 +3575,52 @@ impl App {
                 self.avatars.set_accounts(accounts);
                 self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
+            Message::Social(link::Update::AvatarSet(avatar)) => {
+                if let Some(own) = self.own_account() {
+                    self.avatars.set_account(own, avatar);
+                }
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
+            }
+            Message::OpenAvatarPicker => {
+                if let Some(picker) = &self.avatar_picker {
+                    return window::gain_focus(picker.window);
+                }
+                if !self.may_change_avatar() {
+                    return Task::none();
+                }
+                let size = crate::view::AVATAR_PICKER_SIZE;
+                let (id, open) = window::open(own_window(size, size, false));
+                self.avatar_picker =
+                    Some(AvatarPicker { window: id, game: None, games: Vec::new() });
+                self.refresh_avatar_picker();
+                Task::batch([
+                    open.discard(),
+                    self.avatars.load(&self.paths.cache_dir, &self.web_transport),
+                ])
+            }
+            Message::AvatarFilter(game) => {
+                if let Some(picker) = &mut self.avatar_picker {
+                    picker.game = game.filter(|code| !code.is_empty());
+                }
+                // Those of the game first, now that they show.
+                self.refresh_avatar_picker();
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
+            }
+            Message::ChooseAvatar(avatar) => {
+                // Closing it forgets it.
+                let Some(picker) = &self.avatar_picker else { return Task::none() };
+                let picker = picker.clone();
+                if self.may_change_avatar() {
+                    self.ask_link(link::Request::SetAvatar(avatar));
+                }
+                window::close(picker.window)
+            }
             Message::AvatarManifest(result) => {
                 self.avatars.manifest_loaded(result);
+                // Opened before the manifest was there.
+                if self.avatar_picker.is_some() {
+                    self.refresh_avatar_picker();
+                }
                 self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::AvatarLoaded { id, result } => {
@@ -4343,6 +4457,9 @@ impl App {
             Message::PageCached { content_id, page } => {
                 self.pages.entry(content_id).or_default().cached(page);
                 self.load_pictures()
+            }
+            Message::ShopProductLoaded { product, result, cached } => {
+                self.shop_product_loaded(product, result, cached)
             }
             Message::PageLoaded { content_id, result } => {
                 if let Err(error) = &result {
@@ -6617,6 +6734,20 @@ impl App {
                 let region = self.follow_region();
                 Task::batch([region, self.handle(Event::Loaded { saved: found })])
             }
+            Message::SessionChecked(Err(AccountError::Lapsed)) => {
+                // Offline, the client works without the session: the
+                // library as it was, the games, downloads. "Log In" is in
+                // the menu.
+                let checking = self.flow.login() == Some(&model::Login::Checking);
+                if checking && !self.settings.client.online_services
+                    && let Some(account) = &mut self.account
+                {
+                    eprintln!("openbnet: the session has ended; the client opens signed out");
+                    account.lapsed();
+                    return self.handle(Event::Checked(Ok(())));
+                }
+                self.handle(Event::Checked(Err(AccountError::SignedOut)))
+            }
             Message::SessionChecked(result) => {
                 if result.is_ok() {
                     self.last_renewal = Some(unix_now());
@@ -6740,6 +6871,10 @@ impl App {
                     return Task::none();
                 } else if self.window(Window::AddFriend) == Some(id) {
                     self.add_friend = None;
+                    return Task::none();
+                } else if self.window(Window::AvatarPicker) == Some(id) {
+                    self.avatar_picker = None;
+                    self.avatars.want(Vec::new());
                     return Task::none();
                 } else if self.friends_window == Some(id) {
                     // Closed by the user: the list goes back into the client.
@@ -6873,6 +7008,7 @@ impl App {
             Window::Chats => self.chats.window,
             Window::Popout(peer) => self.chats.popout(peer).map(|popout| popout.window),
             Window::AddFriend => self.add_friend.as_ref().map(|add| add.window),
+            Window::AvatarPicker => self.avatar_picker.as_ref().map(|picker| picker.window),
             Window::Friends => self.friends_window,
             Window::SentRequests => self.sent_requests.as_ref().map(|sent| sent.window),
             Window::Profile => self.profile.as_ref().map(|profile| profile.window),
@@ -7672,6 +7808,75 @@ impl App {
         self.keep_notification_marks()
     }
 
+    /// Whether the avatar can be changed now: only through the login
+    /// server, and with the friends list there, as the official client.
+    pub fn may_change_avatar(&self) -> bool {
+        self.link.is_some() && self.friends.is_some() && self.own_account().is_some()
+    }
+
+    /// What "Select an Avatar" offers, once the manifest is there; and
+    /// loading the pictures it shows.
+    fn refresh_avatar_picker(&mut self) {
+        let mut games = self.avatar_games();
+        if !games.is_empty() {
+            games.insert(0, AvatarGame { code: String::new(), name: t!("All Games").to_owned() });
+        }
+        if let Some(picker) = &mut self.avatar_picker {
+            picker.games = games;
+        }
+        self.avatars.want(self.avatars_to_choose());
+    }
+
+    /// The games in the filter of "Select an Avatar", by name.
+    pub fn avatar_games(&self) -> Vec<AvatarGame> {
+        let Some(manifest) = self.avatars.manifest() else { return Vec::new() };
+        let mut games: Vec<AvatarGame> = manifest
+            .collections()
+            .keys()
+            .filter(|code| code.as_str() != crate::avatars::DEFAULT_COLLECTION)
+            .map(|code| AvatarGame { code: code.clone(), name: self.avatar_game_name(code) })
+            .collect();
+        games.sort_by_key(|game| {
+            (game.code != crate::avatars::BATTLE_NET, game.name.to_lowercase())
+        });
+        games
+    }
+
+    /// What a game of the avatar manifest is called: the catalog's name,
+    /// else its code as it is.
+    fn avatar_game_name(&self, code: &str) -> String {
+        if code == crate::avatars::BATTLE_NET {
+            return "Battle.net".to_owned();
+        }
+        self.shelf
+            .title_for_product(code)
+            .map(|(title, _)| self.shelf.name_of(title).to_owned())
+            .unwrap_or_else(|| code.to_uppercase())
+    }
+
+    /// The avatars "Select an Avatar" shows, in order: the default one,
+    /// then those of the chosen game, or of every game.
+    pub fn avatars_to_choose(&self) -> Vec<u32> {
+        let Some(manifest) = self.avatars.manifest() else { return Vec::new() };
+        let default = crate::avatars::DEFAULT;
+        let game = self.avatar_picker.as_ref().and_then(|picker| picker.game.as_deref());
+        let mut shown = vec![default];
+        let games = self.avatar_games();
+        let codes = games
+            .iter()
+            .map(|game| game.code.as_str())
+            .filter(|code| game.is_none_or(|chosen| chosen == *code));
+        for code in codes {
+            let ids = manifest.collections().get(code).into_iter().flatten();
+            for id in ids {
+                if !shown.contains(id) {
+                    shown.push(*id);
+                }
+            }
+        }
+        shown
+    }
+
     fn ask_link(&mut self, request: link::Request) {
         if let Some(link) = &self.link
             && link.send(request).is_err()
@@ -7929,7 +8134,7 @@ impl App {
         let title = self.title;
         let asked = self.game_pass.contains_key(title.id);
         let may_ask = self.settings.client.online_services && !self.signed_in_elsewhere;
-        let unlisted = self.library().is_some() && self.has_game(title) != Some(true);
+        let unlisted = self.library().is_some() && !self.account_has(title);
         if asked || !may_ask || !self.listed_in_game_pass(title) || !unlisted {
             return Task::none();
         }
@@ -8178,6 +8383,7 @@ impl App {
         Task::batch([
             self.load_catalog(),
             self.load_home(),
+            self.load_shop_pages(),
             self.load_page(),
             self.load_alert(),
             self.load_rating(),
@@ -8316,11 +8522,93 @@ impl App {
         .chain(fetch)
     }
 
+    /// The pages of the games with a CD key, which their icons and covers
+    /// come from as well: first those kept, then the shop's.
+    fn load_shop_pages(&mut self) -> Task<Message> {
+        let (now, region) = (unix_now(), self.settings.region);
+        let mut tasks = Vec::new();
+        for classic in &classic::ALL {
+            let page = self.pages.entry(classic.page.to_owned()).or_default();
+            if !page.fetch.begin(now) {
+                continue;
+            }
+            let product = classic.product;
+            let slug = classic.page.trim_start_matches("shop:");
+            let content = self.content.clone();
+            let fetch = Task::perform(
+                backend::detached(move || {
+                    content.shop_product(slug, region).map_err(|error| error.to_string())
+                }),
+                move |result| Message::ShopProductLoaded { product, result, cached: false },
+            );
+            if self.shop_presentations.contains_key(product) {
+                tasks.push(fetch);
+                continue;
+            }
+            let content = self.content.clone();
+            let cached = Task::perform(
+                backend::detached(move || {
+                    content.cached_shop_product(slug, region).ok_or_else(String::new)
+                }),
+                move |result| Message::ShopProductLoaded { product, result, cached: true },
+            );
+            tasks.push(cached.chain(fetch));
+        }
+        Task::batch(tasks)
+    }
+
+    fn shop_product_loaded(
+        &mut self,
+        product: &'static str,
+        result: Result<content::Product, String>,
+        cached: bool,
+    ) -> Task<Message> {
+        let Some(classic) = classic::find(product) else { return Task::none() };
+        let page = self.pages.entry(classic.page.to_owned()).or_default();
+        let found = match result {
+            Ok(found) => found,
+            Err(error) => {
+                if !cached {
+                    eprintln!("openbnet: could not load the shop's page of {product}: {error}");
+                    page.fetched(None, unix_now());
+                }
+                return Task::none();
+            }
+        };
+        if cached {
+            page.cached(Some(found.page));
+        } else {
+            page.fetched(Some(found.page), unix_now());
+        }
+        let shop = Link {
+            id: "shop".to_owned(),
+            label: t!("Shop").to_owned(),
+            url: found.url,
+            icon: None,
+            external: false,
+            offer: false,
+            code: None,
+        };
+        let presentation = Presentation {
+            icon: found.icon,
+            background: found.art,
+            content_id: Some(classic.page.to_owned()),
+            links: vec![shop],
+            ..Presentation::default()
+        };
+        if !cached || !self.shop_presentations.contains_key(product) {
+            self.shop_presentations.insert(product, presentation);
+        }
+        self.load_pictures()
+    }
+
     fn load_page(&mut self) -> Task<Message> {
         if self.page != Page::Game {
             return Task::none();
         }
-        let Some(id) = self.content_id().map(str::to_owned) else {
+        // Those of the games with a CD key come with [`Self::load_shop_pages`].
+        let Some(id) = self.content_id().filter(|id| !id.starts_with("shop:")).map(str::to_owned)
+        else {
             return Task::none();
         };
         let page = self.pages.entry(id.clone()).or_default();
@@ -11125,6 +11413,11 @@ mod tests {
         // Its page has Install, not the shop's choice of products.
         assert_eq!(app.product(), "ark");
         assert!(app.starter().is_none());
+        // Once installed it is still signed in: that it is there does not
+        // make it the account's own.
+        app.installs.insert("ark".to_owned(), present("1.0"));
+        assert_eq!(app.primary("ark").press, Some(Press::Play));
+        assert!(app.only_through_game_pass("ark") && app.handoff("ark").is_some());
     }
 
     #[test]
@@ -11585,6 +11878,7 @@ mod tests {
     fn the_session_is_renewed_when_nothing_else_uses_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         open_client(&mut app);
         let offline = || Err(AccountError::Other("offline".to_owned()));
         send(&mut app, Message::LibraryRefreshed(offline()));
@@ -11622,6 +11916,7 @@ mod tests {
     fn the_client_only_shows_while_signed_in() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         let finished = |result| Message::SignInFinished {
             surface: Surface::Window,
             result,
@@ -11653,9 +11948,62 @@ mod tests {
     }
 
     #[test]
+    fn offline_an_ended_session_leaves_the_client_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        assert!(!app.settings.client.online_services);
+        open_client(&mut app);
+        send(&mut app, Message::LibraryRefreshed(Err(AccountError::Other("offline".to_owned()))));
+        for _ in 0..model::REFUSALS {
+            app.last_renewal = Some(unix_now() - updates::KEEP_ALIVE_EVERY);
+            send(&mut app, Message::Tick);
+            send(&mut app, Message::Renewed(Err(AccountError::SignedOut)));
+        }
+        let account = app.account.as_ref().unwrap();
+        assert!(account.needs_sign_in, "refused {}", account.refused);
+        assert!(app.client_window.is_some() && app.login_window.is_none());
+        assert!(!app.signed_in(), "nothing asks the site any more");
+        // "Log In" in the menu still signs in again.
+        send(&mut app, Message::SignInAgain);
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+    }
+
+    #[test]
+    fn offline_a_session_that_ended_meanwhile_still_opens_the_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        app.client_window = None;
+        let saved = SavedAccount { profile: Some(someone("Example#1")), library: None };
+        send(&mut app, Message::AccountLoaded(Ok(saved.clone())));
+        send(&mut app, Message::SessionChecked(Err(AccountError::Lapsed)));
+        assert!(app.client_window.is_some() && app.login_window.is_none());
+        assert!(app.account.as_ref().unwrap().needs_sign_in);
+
+        // Signed out on purpose, it asks for a sign-in.
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        app.client_window = None;
+        send(&mut app, Message::AccountLoaded(Ok(saved.clone())));
+        send(&mut app, Message::SessionChecked(Err(AccountError::SignedOut)));
+        assert!(app.client_window.is_none());
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+
+        // With the services on, a lapsed one too.
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        app.settings.client.online_services = true;
+        app.client_window = None;
+        send(&mut app, Message::AccountLoaded(Ok(saved)));
+        send(&mut app, Message::SessionChecked(Err(AccountError::Lapsed)));
+        assert!(app.client_window.is_none());
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+    }
+
+    #[test]
     fn a_refused_session_at_the_start_never_shows_the_client() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         app.client_window = None;
         let saved = SavedAccount {
             profile: Some(someone("Example#1")),
@@ -11698,6 +12046,7 @@ mod tests {
     fn a_running_game_keeps_the_client_until_it_ends() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         open_client(&mut app);
         app.launching.insert("fenris".to_owned(), Launching::Running);
         refuse_library(&mut app);
@@ -11971,6 +12320,50 @@ mod tests {
         app.settings.client.countdown = false;
         let _ = app.after_launch();
         assert_eq!(app.flow.phase, model::Phase::Exiting);
+    }
+
+    #[test]
+    fn the_avatar_chosen_goes_to_the_server_and_shows_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        app.account.as_mut().unwrap().profile.account_id = Some(42);
+        // Without the login server it cannot be changed.
+        send(&mut app, Message::OpenAvatarPicker);
+        assert!(app.avatar_picker.is_none());
+        let (sender, asked) = std::sync::mpsc::channel();
+        app.link = Some(sender);
+        app.friends = Some(Vec::new());
+        assert!(app.may_change_avatar());
+
+        let manifest = br#"{"avatarUrl":"/static/avatar/hashed/{avatarId}.jpg",
+            "avatarHashes":{"1":"00000000000000000000000000000001",
+                "20":"00000000000000000000000000000020","21":"00000000000000000000000000000021",
+                "662":"00000000000000000000000000000662"},
+            "avatarMetaData":{"21":{"name":"Made up"}},
+            "avatarCollection":{"wow":["21","20"],"bnet":["662"],"app":["1"]}}"#;
+        let manifest = crate::avatars::Manifest::parse(manifest).unwrap();
+        send(&mut app, Message::AvatarManifest(Ok(std::sync::Arc::new(manifest))));
+        send(&mut app, Message::OpenAvatarPicker);
+        let picker = app.avatar_picker.clone().unwrap();
+        // Every game, Battle.net's own first; and the default avatar first.
+        let codes: Vec<&str> = picker.games.iter().map(|game| game.code.as_str()).collect();
+        assert_eq!(codes, ["", "bnet", "wow"]);
+        assert_eq!(app.avatars_to_choose(), [1, 662, 21, 20]);
+        send(&mut app, Message::AvatarFilter(Some("wow".to_owned())));
+        assert_eq!(app.avatars_to_choose(), [1, 21, 20]);
+        send(&mut app, Message::AvatarFilter(Some(String::new())));
+        assert_eq!(app.avatars_to_choose(), [1, 662, 21, 20]);
+
+        send(&mut app, Message::ChooseAvatar(21));
+        assert!(matches!(asked.try_recv(), Ok(link::Request::SetAvatar(21))));
+        send(&mut app, Message::Social(link::Update::AvatarSet(21)));
+        assert_eq!(app.avatars.of(42), Some(21));
+        // The default one is none.
+        send(&mut app, Message::Social(link::Update::AvatarSet(1)));
+        assert_eq!(app.avatars.of(42), None);
+        send(&mut app, Message::WindowClosed(picker.window));
+        assert!(app.avatar_picker.is_none());
     }
 
     #[test]
@@ -12381,16 +12774,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
         open_client(&mut app);
-        send(&mut app, Message::SelectTitle("diablo2r"));
-        let page = |app: &App| {
-            let id = app.content_id().map(str::to_owned);
-            (app.art().clone(), app.logo().clone(), id, app.links().0.len())
-        };
+        send(&mut app, Message::SelectTitle("diablo2"));
         app.presentations = Some(catalog(&["osi"]));
-        let remaster = page(&app);
-        assert!(remaster.2.is_some());
-        send(&mut app, Message::SelectVersion("d2"));
-        assert_eq!(page(&app), remaster, "one page for all versions");
+        // Its page is made from the shop's, and that of the expansion once
+        // it is installed.
+        assert_eq!(app.content_id(), Some("shop:diablo-ii"));
+        assert_eq!(app.news(), News::Loading);
+        let art = |name: &str| ImageRef::Web { url: format!("https://images.example/{name}") };
+        for (product, name) in [("d2", "game"), ("d2lod", "expansion")] {
+            let feature = Card { title: name.to_owned(), ..Card::default() };
+            let found = content::Product {
+                url: format!("https://us.shop.battle.net/en-us/product/{name}"),
+                art: Some(art(name)),
+                icon: None,
+                page: content::Page {
+                    features: vec![("Features".to_owned(), vec![feature])],
+                    ..content::Page::default()
+                },
+            };
+            let result = Ok(found);
+            send(&mut app, Message::ShopProductLoaded { product, result, cached: false });
+        }
+        assert_eq!(app.art(), &Some(art("game")));
+        assert!(matches!(app.news(), News::Page { page, .. } if page.features[0].1[0].title == "game"));
+        let entry = app.shelf.get("diablo2").unwrap().clone();
+        assert_eq!(app.cover(&entry).map(|key| key.image), Some(art("game")));
+        app.installs.insert("d2lod".to_owned(), present("1.14.3"));
+        assert_eq!((app.art(), app.content_id()), (&Some(art("expansion")), Some("shop:diablo-ii-lord-of-destruction")));
+        app.installs.remove("d2lod");
         // Only with a key of its own, whatever else the account has.
         let library = |names: &[&str], skipped: &[&str]| openbnet_account::Library {
             fetched_at: 1,
@@ -12477,7 +12888,10 @@ mod tests {
         let result = Ok(present("1.14.1.68"));
         send(&mut app, Message::SetUp { product: "d2", result });
         assert_eq!(app.primary("d2").press, Some(Press::Play));
-        assert!(app.has_game(app.title) != Some(true), "says nothing about the remaster");
+        // The game is the account's with its key, and that says nothing about
+        // the remaster.
+        assert_eq!(app.has_game(app.title), Some(true));
+        assert!(app.has_game(catalog::title("diablo2r").unwrap()) != Some(true));
         assert!(app.handoff("d2").is_none());
         let saved = Settings::load(&app.paths.settings);
         assert_eq!(saved.installs["d2"], PathBuf::from("/games/example"));

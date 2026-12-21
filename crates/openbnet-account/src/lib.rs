@@ -829,7 +829,19 @@ impl Account {
         let http = http::Noted::new(&web);
         let result = work(&http);
         if let Err(error @ (Error::SessionExpired | Error::NotSignedIn)) = &result {
-            let line = format!("{} {what}: {error} [{}]", unix_seconds(), http.notes());
+            // Whether a new session could have come from the stored login.
+            let renewal = if !self.uses_services() {
+                "off with Battle.net's services"
+            } else if client::login(&self.store().quiet()).ok().flatten().is_none() {
+                "no stored login, or the server no longer took it"
+            } else {
+                "the stored login gave no new session"
+            };
+            let line = format!(
+                "{} {what}: {error} [{}; renewal through the login server: {renewal}]",
+                unix_seconds(),
+                http.notes(),
+            );
             eprintln!("openbnet: {line}");
             if let Some(data_dir) = self.dir.parent() {
                 add_line(&data_dir.join("logs"), &line);

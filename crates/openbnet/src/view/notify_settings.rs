@@ -156,7 +156,7 @@ impl std::fmt::Display for Monitor {
 }
 
 /// A dropdown, as `Phoenix--DarkComboBox`.
-fn combo<'a, T>(
+pub(super) fn combo<'a, T>(
     choices: &'a [T],
     chosen: Option<T>,
     on_select: impl Fn(T) -> Message + 'a,

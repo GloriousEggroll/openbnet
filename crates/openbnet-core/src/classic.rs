@@ -27,6 +27,9 @@ pub struct Classic {
     pub container: &'static str,
     pub parts: &'static str,
     pub key_file: &'static str,
+    /// The page id of its own game page, which is made from the shop's
+    /// page of the product: `shop:` and the name of that.
+    pub page: &'static str,
 }
 
 pub const ALL: [Classic; 2] = [
@@ -40,6 +43,7 @@ pub const ALL: [Classic; 2] = [
         container: "d2data.mpq",
         parts: "PC-100",
         key_file: "data\\global\\sfx\\cursor\\wavindx.wav",
+        page: "shop:diablo-ii",
     },
     Classic {
         product: "d2lod",
@@ -51,6 +55,7 @@ pub const ALL: [Classic; 2] = [
         container: "d2char.mpq",
         parts: "PC-100x",
         key_file: "data\\global\\chars\\am\\cof\\amblxbow.cof",
+        page: "shop:diablo-ii-lord-of-destruction",
     },
 ];
 
@@ -226,12 +231,14 @@ mod tests {
     }
 
     #[test]
-    fn they_are_versions_of_a_title() {
+    fn they_are_a_title_of_their_own() {
         for classic in &ALL {
             let (title, variant) = crate::catalog::title_for_product(classic.product).unwrap();
-            assert_eq!(title.id, "diablo2r");
-            assert!(!variant.test && title.default != classic.product);
+            assert_eq!(title.id, "diablo2");
+            // The game is what the title starts with, not its expansion.
+            assert!(!variant.test && (title.default == classic.product) == classic.needs.is_none());
             assert!(classic.needs.is_none_or(|needed| find(needed).is_some()));
+            assert!(classic.page.starts_with("shop:"));
         }
         assert_eq!(find("osi"), None);
     }

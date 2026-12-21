@@ -197,7 +197,8 @@ pub fn news<'a>(catalog: &Fetch, known: bool, page: Option<&'a PageState>) -> Ne
 
 /// Offers alone do not make a page.
 fn is_empty(page: &Page) -> bool {
-    page.banners.is_empty()
+    page.features.is_empty()
+        && page.banners.is_empty()
         && page.featured.is_empty()
         && page.videos.is_empty()
         && page.news.cards.is_empty()

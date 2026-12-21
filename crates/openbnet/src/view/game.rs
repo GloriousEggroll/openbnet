@@ -759,6 +759,13 @@ fn right(app: &App, size: Size) -> Element<'_, Message> {
                     .align_y(Alignment::Center),
                 );
             }
+            for (index, (heading, cards)) in page.features.iter().enumerate() {
+                let top = if index == 0 { 0 } else { 12 };
+                news = news.push(
+                    container(text(heading).size(17).font(bold())).padding(Padding::ZERO.top(top)),
+                );
+                news = news.push(features(app, cards, width));
+            }
             if !page.banners.is_empty() {
                 news = news.push(banner(app, page, width));
             }
@@ -1397,6 +1404,35 @@ fn article<'a>(app: &'a App, card: &'a Card, width: f32) -> Element<'a, Message>
     .style(theme::bare)
     .on_press_maybe(card_message(app, card))
     .into()
+}
+
+/// The features of a game, from the shop's page of it: a picture, a name and
+/// what it is about, in rows as the featured cards are.
+fn features<'a>(app: &'a App, cards: &'a [Card], width: f32) -> Element<'a, Message> {
+    let mut rest = cards;
+    let mut rows = column![].spacing(CARD_GAP);
+    for columns in news::card_rows(rest.len(), width) {
+        let (row_cards, following) = rest.split_at(columns);
+        rest = following;
+        let columns = columns.max(2);
+        let card_width = (width - CARD_GAP * (columns - 1) as f32) / columns as f32;
+        let feature = |card: &'a Card| -> Element<'a, Message> {
+            let words = column![
+                text(&card.title).size(CARD_TITLE_SIZE).font(bold()),
+                text(&card.summary).size(12).color(theme::TEXT_SOFT),
+            ]
+            .spacing(6);
+            container(column![
+                thumbnail(app, card, Slot::Card, card_width, theme::picture_top()),
+                container(words).padding([CARD_PADDING.0, CARD_PADDING.1]).width(Fill),
+            ])
+            .width(card_width)
+            .style(theme::feature_card)
+            .into()
+        };
+        rows = rows.push(row(row_cards.iter().map(feature)).spacing(CARD_GAP));
+    }
+    rows.into()
 }
 
 fn news_card<'a>(

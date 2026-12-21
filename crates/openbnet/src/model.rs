@@ -236,10 +236,14 @@ pub fn auto_login(product: &str) -> Option<AutoLogin> {
     Some(match product {
         "lazr" | "viper" | "zeus" | "wlby" | "rtro" | "w2r" | "w1r" | "gryphon" | "fenris"
         | "osi" | "osit" | "anbs" | "anbs-ptr" | "hsb" => AutoLogin::Required,
+        // Xbox Game Pass games: whether or not the account also owns them.
+        "ark" | "aris" | "scor" | "aqua" | "lbra" => AutoLogin::Required,
         "w3" | "s1" | "s2" | "pro" | "prott" | "hero" | "d3" | "wowf" => AutoLogin::Optional,
         _ if product.starts_with("wow") => AutoLogin::Optional,
         WARCRAFT_II | "drtl" => AutoLogin::Classic,
-        "war1" | "drtl2" => AutoLogin::SinglePlayer,
+        // Also Cyberpunk 2077 and The Witcher 3: Wild Hunt, which do not use
+        // Battle.net's login.
+        "war1" | "drtl2" | "malb" | "lyra" => AutoLogin::SinglePlayer,
         "auks" | "btlr" | "pinta" | "nina" | "fore" | "odin" => AutoLogin::Ricochet,
         _ => return None,
     })
@@ -461,6 +465,8 @@ pub fn found_message(
 /// game's name with them.
 pub fn product_name(product: &str) -> String {
     match catalog::title_for_product(product) {
+        // An expansion is a part of the game, and goes by its own name.
+        Some((_, variant)) if classic::is_expansion(product) => variant.label.to_owned(),
         Some((_, variant)) if variant.home.is_some() => {
             if variant.test {
                 format!("World of Warcraft {}", variant.label)
@@ -562,6 +568,12 @@ pub fn game_prefix(product: &str) -> Option<PathBuf> {
     Some(Path::new(&home).join(PREFIXES).join(prefix_name(product)))
 }
 
+/// What a prefix was called before its game's title had another name: the
+/// classic Diablo II was a version of Diablo II: Resurrected.
+pub fn former_prefix(name: &str) -> Option<&'static str> {
+    (name == "d2-diablo-ii").then_some("d2-diablo-ii-resurrected")
+}
+
 fn prefix_name(product: &str) -> String {
     let product = classic::find(product).and_then(|classic| classic.needs).unwrap_or(product);
     let name = catalog::title_for_product(product).map_or("", |(title, _)| title.name);
@@ -604,6 +616,10 @@ pub fn log_path(data_dir: &Path, title: &Title) -> PathBuf {
 pub enum AccountError {
     /// No session is stored, or the site no longer accepts it.
     SignedOut,
+    /// At the start: a session is stored, and the site no longer accepts
+    /// it. Without Battle.net's services the client opens anyway, signed
+    /// out; else it is [`AccountError::SignedOut`].
+    Lapsed,
     /// Sign-in was stopped through its cancel flag.
     Cancelled,
     /// The user closed the sign-in window (openbnet's own or the browser).
@@ -620,7 +636,9 @@ impl AccountError {
     /// The error as a sentence fragment for the login window.
     pub fn describe(&self) -> String {
         match self {
-            AccountError::SignedOut => t!("the session was not accepted").to_owned(),
+            AccountError::SignedOut | AccountError::Lapsed => {
+                t!("the session was not accepted").to_owned()
+            }
             AccountError::Cancelled => t!("sign-in was cancelled").to_owned(),
             AccountError::BrowserClosed => {
                 t!("the sign-in window was closed before sign-in finished").to_owned()
@@ -697,6 +715,8 @@ pub enum Window {
     Popout(u64),
     /// "Add a Friend".
     AddFriend,
+    /// "Select an Avatar".
+    AvatarPicker,
     /// A profile: a friend's, or the account's own.
     Profile,
     /// "Friends of …": a friend's friends.
@@ -1050,6 +1070,12 @@ impl AccountState {
                 eprintln!("openbnet: could not refresh the library: {}", other.describe());
             }
         }
+    }
+
+    /// The site no longer takes the session: until the user signs in again.
+    pub fn lapsed(&mut self) {
+        self.refused = REFUSALS;
+        self.needs_sign_in = true;
     }
 
     fn expired(&mut self) {
@@ -1980,7 +2006,9 @@ eu|1|1.0|zzz
             ("zeus", Some(Required)), ("hsb", Some(Required)), ("osit", Some(Required)),
             ("wow_anniversary", Some(Optional)), ("s1", Some(Optional)),
             ("d2lod", Some(Classic)), ("drtl", Some(Classic)), ("drtl2", Some(SinglePlayer)),
-            ("auks", Some(Ricochet)), ("pinta", Some(Ricochet)), ("lyra", None),
+            ("auks", Some(Ricochet)), ("pinta", Some(Ricochet)), ("aris", Some(Required)),
+            ("scor", Some(Required)), ("lyra", Some(SinglePlayer)), ("malb", Some(SinglePlayer)),
+            ("ricochet-free", None),
         ];
         for (product, tag) in tags {
             assert_eq!(super::auto_login(product), tag, "{product}");
@@ -1990,7 +2018,7 @@ eu|1|1.0|zzz
 
     #[test]
     fn an_expansion_is_no_version_of_its_own() {
-        let title = catalog::title("diablo2r").unwrap();
+        let title = catalog::title("diablo2").unwrap();
         let menu = super::version_menu(title, "d2", |_| None, |_| true);
         let values: Vec<&str> = menu
             .iter()
@@ -2009,7 +2037,8 @@ eu|1|1.0|zzz
         assert_eq!(super::prefix_name("w3"), "w3-warcraft-iii-reforged");
         // The expansion is in the folder of its game.
         assert_eq!(super::prefix_name("d2lod"), super::prefix_name("d2"));
-        assert!(super::prefix_name("d2").starts_with("d2-diablo-ii"));
+        assert_eq!(super::prefix_name("d2"), "d2-diablo-ii");
+        assert_eq!(super::former_prefix("d2-diablo-ii"), Some("d2-diablo-ii-resurrected"));
         assert_eq!(super::prefix_name("unknown"), "unknown");
         assert_eq!(super::game_prefix("fenris"), None, "not in tests");
     }

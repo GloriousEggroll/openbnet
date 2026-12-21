@@ -13,6 +13,7 @@ mod catalog;
 mod home;
 mod image;
 mod page;
+mod product;
 mod sale;
 pub mod patch_notes;
 mod web;
@@ -22,6 +23,7 @@ use std::sync::Arc;
 
 use cache::Cache;
 pub use catalog::{Catalog, Period, Promotion};
+pub use product::Product;
 
 use openbnet_core::ribbit::Region;
 use openbnet_core::transport::{HttpTransport, Transport};
@@ -214,6 +216,9 @@ pub struct HomeCard {
 /// bottom.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Page {
+    /// The features of a game with a CD key, under their headings: see
+    /// [`Content::shop_product`].
+    pub features: Vec<(String, Vec<Card>)>,
     pub banners: Vec<Card>,
     pub featured: Vec<Card>,
     /// Rows of videos, with their headings.
@@ -309,6 +314,17 @@ impl Content {
 
     pub fn page(&self, content_id: &str) -> Result<Page, Error> {
         page::fetch(&self.cache, &self.transport, content_id)
+    }
+
+    /// The page of a game with a CD key, which the content service has none
+    /// for, from the shop's page of the product named `slug`.
+    pub fn shop_product(&self, slug: &str, region: Region) -> Result<Product, Error> {
+        product::fetch(&self.cache, &self.transport, slug, region)
+    }
+
+    /// The last version of that fetched, without touching the network.
+    pub fn cached_shop_product(&self, slug: &str, region: Region) -> Option<Product> {
+        product::cached(&self.cache, slug, region)
     }
 
     /// The news that follow those of a page; `next` is from [`Feed::next`].

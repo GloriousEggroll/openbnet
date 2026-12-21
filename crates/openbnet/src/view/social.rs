@@ -467,7 +467,14 @@ fn header(app: &App) -> Element<'_, Message> {
         .style(theme::window_button)
         .on_press(message);
     let undock = tip(undock, Some(words.to_owned()), tooltip::Position::Bottom);
-    row![own_picture(app, 36.0, kind), control, undock]
+    // Pressed, it opens "Select an Avatar", as in the official client.
+    let picture = button(own_picture(app, 36.0, kind))
+        .padding(0)
+        .style(|_, _| button::Style::default())
+        .on_press_maybe(app.may_change_avatar().then_some(Message::OpenAvatarPicker));
+    let words = app.may_change_avatar().then(|| t!("Change Avatar").to_owned());
+    let picture = tip(picture, words, tooltip::Position::Bottom);
+    row![picture, control, undock]
         .spacing(6)
         .align_y(Alignment::Center)
         .into()

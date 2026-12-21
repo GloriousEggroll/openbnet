@@ -149,7 +149,8 @@ fn app_menu_entries(app: &App) -> Element<'_, Message> {
         .as_ref()
         .is_some_and(|account| can_sign_out(app, account))
         .then_some(Message::SignOut);
-    // Only while a game keeps the client open after the session has ended.
+    // While the client stays open after the session has ended: offline, or
+    // while a game keeps it.
     let again = app.account.as_ref().filter(|account| account.needs_sign_in);
     let again = again.map(|account| {
         let message = account.can_sign_in_again().then_some(Message::SignInAgain);

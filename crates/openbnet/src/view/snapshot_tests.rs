@@ -542,6 +542,7 @@ fn example_page() -> content::Page {
         icon: image_ref("icon"),
     };
     content::Page {
+        features: Vec::new(),
         banners: vec![first, card("banner-2", "Event", "Second example")],
         featured: vec![
             card("card-1", "Limited-Time Event", "The example festival has begun"),
@@ -2636,6 +2637,48 @@ fn menus_open_choose_and_close() {
     assert_eq!(app.product(), "wow_anniversary");
 }
 
+/// The page of Diablo II made from the shop's real pages, without and with
+/// its expansion, and its cover. As [`live_content`] needs.
+#[test]
+#[ignore = "needs network"]
+fn live_classic_page() {
+    let dir = PathBuf::from(std::env::var_os("OPENBNET_SNAPSHOT_DIR").expect("a directory"));
+    let content = openbnet_content::Content::new(&dir.join("live-cache"));
+    let settings = Settings { selected_title: Some("diablo2".to_owned()), ..Settings::default() };
+    let mut app = app(&dir.join("live-classic-settings"), settings);
+    app.account = with_licenses();
+    app.page = Page::Game;
+    for classic in &openbnet_core::classic::ALL {
+        let slug = classic.page.trim_start_matches("shop:");
+        let result = content.shop_product(slug, Region::Us).map_err(|error| error.to_string());
+        let product = classic.product;
+        let _ = app.update(Message::ShopProductLoaded { product, result, cached: false });
+    }
+    let load_pictures = |app: &mut App| loop {
+        let keys = app.gallery.request(&app.pictures(), 0);
+        if keys.is_empty() {
+            break;
+        }
+        for key in keys {
+            let picture = crate::backend::picture(&content, &key);
+            app.gallery.finish(&key, picture.ok(), 0);
+        }
+    };
+    app.installs.insert("d2".to_owned(), crate::model::Installed::Present {
+        root: "/games/Diablo II".into(),
+        version: "1.14.3".to_owned(),
+        unfinished: None,
+    });
+    load_pictures(&mut app);
+    render(&app, "live-diablo-ii");
+    app.installs.insert("d2lod".to_owned(), app.installs["d2"].clone());
+    load_pictures(&mut app);
+    render(&app, "live-diablo-ii-lod");
+    app.page = Page::Library;
+    load_pictures(&mut app);
+    render(&app, "live-diablo-ii-library");
+}
+
 /// Shows the publisher's real content, for checking the layout against it.
 /// Needs the network and `OPENBNET_SNAPSHOT_DIR`, where the pictures stay:
 /// they must not be added to the repository. Set `ICED_TEST_BACKEND` to
@@ -4140,4 +4183,89 @@ fn art_in_the_band() {
         let name = format!("art-{}", file.file_name().to_string_lossy());
         render_sized(&app, &name, Size::new(1280.0, 800.0));
     }
+}
+
+/// A round avatar of one colour, as the avatars come.
+fn avatar_handle(color: [u8; 3]) -> iced::widget::image::Handle {
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(RgbImage::from_pixel(64, 64, Rgb(color)))
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    let size = crate::avatars::SIZE;
+    iced::widget::image::Handle::from_rgba(
+        size,
+        size,
+        crate::avatars::round(bytes.get_ref(), size).unwrap(),
+    )
+}
+
+#[test]
+fn avatar_picker_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Settings::default());
+    app.account = signed_in();
+    // With `OPENBNET_SNAPSHOT_AVATARS` naming openbnet's avatar cache, the
+    // real ones, for a look by eye: they stay out of the repository.
+    let real = std::env::var_os("OPENBNET_SNAPSHOT_AVATARS").map(std::path::PathBuf::from);
+    let manifest = match &real {
+        Some(dir) => {
+            let transport = openbnet_core::transport::MemoryTransport::new();
+            crate::avatars::load_manifest(dir, &transport, std::time::SystemTime::now()).unwrap()
+        }
+        None => {
+            let hash = |n: u32| format!("{n:032x}");
+            let ids: Vec<u32> = (2..=31).collect();
+            let hashes = ids.iter().map(|id| format!("\"{id}\":\"{}\"", hash(*id)));
+            let list = |ids: &[u32]| {
+                ids.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(",")
+            };
+            let json = format!(
+                r#"{{"avatarUrl":"/static/avatar/hashed/{{avatarId}}.jpg",
+                "avatarHashes":{{"1":"{}",{}}},"avatarMetaData":{{"5":{{"name":"Made up"}}}},
+                "avatarCollection":{{"app":["1"],"bnet":["2"],"wow":[{}],"d3":[{}]}}}}"#,
+                hash(1),
+                hashes.collect::<Vec<_>>().join(","),
+                list(&ids[1..16]),
+                list(&ids[16..]),
+            );
+            crate::avatars::Manifest::parse(json.as_bytes()).unwrap()
+        }
+    };
+    let manifest = std::sync::Arc::new(manifest);
+    app.avatars.manifest_loaded(Ok(manifest.clone()));
+    let own = profile().account_id.unwrap();
+    let mut accounts = std::collections::BTreeMap::new();
+    accounts.insert(own, 5);
+    app.avatars.set_accounts(accounts);
+    let mut games = app.avatar_games();
+    games.insert(0, crate::app::AvatarGame { code: String::new(), name: "All Games".to_owned() });
+    app.avatar_picker =
+        Some(crate::app::AvatarPicker { window: iced::window::Id::unique(), game: None, games });
+    for (n, id) in app.avatars_to_choose().into_iter().enumerate() {
+        let picture = match &real {
+            Some(dir) => crate::avatars::load_picture(
+                dir,
+                &openbnet_core::transport::MemoryTransport::new(),
+                &manifest,
+                id,
+            ),
+            None => Ok(avatar_handle([(40 * n % 255) as u8, 90, 200 - (5 * n % 150) as u8])),
+        };
+        // One still loading shows its place.
+        if n != 7 && id != crate::avatars::DEFAULT {
+            app.avatars.picture_loaded(id, picture);
+        }
+    }
+    let picker = app.avatar_picker.clone().unwrap();
+    let size = crate::view::AVATAR_PICKER_SIZE;
+    write(crate::view::avatar_picker(&app, &picker), "avatar-picker", size);
+    let mut filtered = picker.clone();
+    filtered.game = Some("d3".to_owned());
+    app.avatar_picker = Some(filtered.clone());
+    write(
+        crate::view::avatar_picker(&app, &filtered),
+        "avatar-picker-filtered",
+        crate::view::AVATAR_PICKER_SIZE,
+    );
 }
