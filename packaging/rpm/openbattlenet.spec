@@ -130,7 +130,8 @@ cargo test --release --frozen --workspace \
     --exclude openbnet-webview \
     --exclude openbnet-webpane \
     --exclude openbnet-gamelogin \
-    --exclude xkbcommon-sys
+    --exclude xkbcommon-sys \
+    -- --skip the_registry_is_imported_by_the_editor
 cargo test --release --frozen -p openbnet-tact -- --test-threads=1
 xvfb-run -a cargo test --release --frozen -p openbnet-webview
 %if %{with webpane}

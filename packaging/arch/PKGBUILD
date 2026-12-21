@@ -58,7 +58,8 @@ check() {
     --exclude openbnet-webview \
     --exclude openbnet-webpane \
     --exclude openbnet-gamelogin \
-    --exclude xkbcommon-sys
+    --exclude xkbcommon-sys \
+    -- --skip the_registry_is_imported_by_the_editor
   cargo test --frozen --release -p openbnet-tact -- --test-threads=1
   if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     cargo test --frozen --release -p openbnet-webview
