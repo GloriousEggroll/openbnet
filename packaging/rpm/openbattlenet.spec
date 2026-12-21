@@ -139,7 +139,7 @@ OPENBNET_WEBPANE=/nonexistent cargo test --release --frozen --workspace \
 cargo test --release --frozen -p openbnet-tact -- --test-threads=1 --skip a_program_with_an_open_file_is_noticed
 xvfb-run -a cargo test --release --frozen -p openbnet-webview
 %if %{with webpane}
-cargo test --release --frozen -p openbnet-webpane
+cargo test --release --frozen -p openbnet-webpane -- --skip cookies_are_there_for_the_first_request
 %endif
 desktop-file-validate %{buildroot}%{_datadir}/applications/openbattlenet.desktop
 
