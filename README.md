@@ -212,6 +212,15 @@ ask by itself, as `openbattlenet/<version>`.
 Without "Keep me logged in", openbnet asks you to sign in again the next time
 it starts.
 
+With Battle.net's services off, the account site's session lasts only as long
+as the site keeps it, about half a day as seen so far, because nothing can
+renew it. When it ends, the client stays open, also at the next start: the
+library as it was last read, your games, downloads and the pages all work.
+Only the library's refresh and the shop's prices for you wait until you choose
+"Log In" in the Battle.net menu. With the services on, openbnet renews the
+session from its stored login, and asks you to sign in only when the login
+server no longer takes that either.
+
 The credentials are the session's cookies, which are as good as a password
 for the account site, and the tokens described under
 [Signing in to games](#signing-in-to-games). The shop's own session is kept

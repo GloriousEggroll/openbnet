@@ -3139,7 +3139,10 @@ impl App {
     }
 
     fn leave_if_signed_out(&mut self) -> Task<Message> {
+        // Offline, nothing in the client needs the session but the library's
+        // refresh and the shop's prices: it stays, with "Log In" in the menu.
         let ended = self.client_window.is_some()
+            && self.settings.client.online_services
             && self.launching.is_empty()
             && self.game_sign_in.is_none()
             && self.account.as_ref().is_some_and(|account| account.needs_sign_in);
@@ -6730,6 +6733,20 @@ impl App {
                 }
                 let region = self.follow_region();
                 Task::batch([region, self.handle(Event::Loaded { saved: found })])
+            }
+            Message::SessionChecked(Err(AccountError::Lapsed)) => {
+                // Offline, the client works without the session: the
+                // library as it was, the games, downloads. "Log In" is in
+                // the menu.
+                let checking = self.flow.login() == Some(&model::Login::Checking);
+                if checking && !self.settings.client.online_services
+                    && let Some(account) = &mut self.account
+                {
+                    eprintln!("openbnet: the session has ended; the client opens signed out");
+                    account.lapsed();
+                    return self.handle(Event::Checked(Ok(())));
+                }
+                self.handle(Event::Checked(Err(AccountError::SignedOut)))
             }
             Message::SessionChecked(result) => {
                 if result.is_ok() {
@@ -11861,6 +11878,7 @@ mod tests {
     fn the_session_is_renewed_when_nothing_else_uses_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         open_client(&mut app);
         let offline = || Err(AccountError::Other("offline".to_owned()));
         send(&mut app, Message::LibraryRefreshed(offline()));
@@ -11898,6 +11916,7 @@ mod tests {
     fn the_client_only_shows_while_signed_in() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         let finished = |result| Message::SignInFinished {
             surface: Surface::Window,
             result,
@@ -11929,9 +11948,62 @@ mod tests {
     }
 
     #[test]
+    fn offline_an_ended_session_leaves_the_client_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        assert!(!app.settings.client.online_services);
+        open_client(&mut app);
+        send(&mut app, Message::LibraryRefreshed(Err(AccountError::Other("offline".to_owned()))));
+        for _ in 0..model::REFUSALS {
+            app.last_renewal = Some(unix_now() - updates::KEEP_ALIVE_EVERY);
+            send(&mut app, Message::Tick);
+            send(&mut app, Message::Renewed(Err(AccountError::SignedOut)));
+        }
+        let account = app.account.as_ref().unwrap();
+        assert!(account.needs_sign_in, "refused {}", account.refused);
+        assert!(app.client_window.is_some() && app.login_window.is_none());
+        assert!(!app.signed_in(), "nothing asks the site any more");
+        // "Log In" in the menu still signs in again.
+        send(&mut app, Message::SignInAgain);
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+    }
+
+    #[test]
+    fn offline_a_session_that_ended_meanwhile_still_opens_the_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        app.client_window = None;
+        let saved = SavedAccount { profile: Some(someone("Example#1")), library: None };
+        send(&mut app, Message::AccountLoaded(Ok(saved.clone())));
+        send(&mut app, Message::SessionChecked(Err(AccountError::Lapsed)));
+        assert!(app.client_window.is_some() && app.login_window.is_none());
+        assert!(app.account.as_ref().unwrap().needs_sign_in);
+
+        // Signed out on purpose, it asks for a sign-in.
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        app.client_window = None;
+        send(&mut app, Message::AccountLoaded(Ok(saved.clone())));
+        send(&mut app, Message::SessionChecked(Err(AccountError::SignedOut)));
+        assert!(app.client_window.is_none());
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+
+        // With the services on, a lapsed one too.
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        app.settings.client.online_services = true;
+        app.client_window = None;
+        send(&mut app, Message::AccountLoaded(Ok(saved)));
+        send(&mut app, Message::SessionChecked(Err(AccountError::Lapsed)));
+        assert!(app.client_window.is_none());
+        assert_eq!(app.flow.phase, model::Phase::SigningIn);
+    }
+
+    #[test]
     fn a_refused_session_at_the_start_never_shows_the_client() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         app.client_window = None;
         let saved = SavedAccount {
             profile: Some(someone("Example#1")),
@@ -11974,6 +12046,7 @@ mod tests {
     fn a_running_game_keeps_the_client_until_it_ends() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
+        app.settings.client.online_services = true;
         open_client(&mut app);
         app.launching.insert("fenris".to_owned(), Launching::Running);
         refuse_library(&mut app);

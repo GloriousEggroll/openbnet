@@ -407,8 +407,12 @@ pub fn refresh_library(account: &Account) -> Result<Library, AccountError> {
 }
 
 /// Whether the saved session still works.
+/// [`AccountError::Lapsed`] for a stored session the site refused.
 pub fn resume(account: &Account) -> Result<(), AccountError> {
-    account.resume().map_err(account_error)
+    account.resume().map_err(|error| match error {
+        openbnet_account::Error::SessionExpired => AccountError::Lapsed,
+        error => account_error(error),
+    })
 }
 
 pub fn keep_alive(account: &Account) -> Result<(), AccountError> {

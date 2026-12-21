@@ -616,6 +616,10 @@ pub fn log_path(data_dir: &Path, title: &Title) -> PathBuf {
 pub enum AccountError {
     /// No session is stored, or the site no longer accepts it.
     SignedOut,
+    /// At the start: a session is stored, and the site no longer accepts
+    /// it. Without Battle.net's services the client opens anyway, signed
+    /// out; else it is [`AccountError::SignedOut`].
+    Lapsed,
     /// Sign-in was stopped through its cancel flag.
     Cancelled,
     /// The user closed the sign-in window (openbnet's own or the browser).
@@ -632,7 +636,9 @@ impl AccountError {
     /// The error as a sentence fragment for the login window.
     pub fn describe(&self) -> String {
         match self {
-            AccountError::SignedOut => t!("the session was not accepted").to_owned(),
+            AccountError::SignedOut | AccountError::Lapsed => {
+                t!("the session was not accepted").to_owned()
+            }
             AccountError::Cancelled => t!("sign-in was cancelled").to_owned(),
             AccountError::BrowserClosed => {
                 t!("the sign-in window was closed before sign-in finished").to_owned()
@@ -1064,6 +1070,12 @@ impl AccountState {
                 eprintln!("openbnet: could not refresh the library: {}", other.describe());
             }
         }
+    }
+
+    /// The site no longer takes the session: until the user signs in again.
+    pub fn lapsed(&mut self) {
+        self.refused = REFUSALS;
+        self.needs_sign_in = true;
     }
 
     fn expired(&mut self) {
