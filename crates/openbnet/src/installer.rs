@@ -81,6 +81,8 @@ pub struct Dialog {
     pub packs: Packs,
     /// What its files take, counted from its current build.
     pub measured: Option<u64>,
+    /// They are being counted, which takes some seconds.
+    pub counting: bool,
 }
 
 /// Optional parts of a game, as the user ticks them.
@@ -205,6 +207,7 @@ impl Dialog {
             place: None,
             packs: Packs::default(),
             measured: None,
+            counting: false,
         }
     }
 
@@ -224,7 +227,11 @@ impl Dialog {
 
     /// The room the game needs: what the publisher asks for, or what its
     /// files take if that is more.
+    /// `None` also while the files are being counted.
     pub fn required(&self) -> Option<u64> {
+        if self.counting {
+            return None;
+        }
         let asked = self.facts().and_then(|facts| facts.required);
         asked.max(self.measured)
     }
@@ -411,6 +418,10 @@ pub mod tests {
         assert!(dialog.is_tight());
         dialog.measured = Some(1);
         assert_eq!(dialog.required(), Some(30_000_000_000));
+        // Not what the publisher asks for, while they are being counted.
+        dialog.counting = true;
+        assert_eq!(dialog.required(), None);
+        assert!(!dialog.is_tight());
         dialog.fixed = true;
         assert_eq!(dialog.warning(), None);
     }

@@ -307,7 +307,8 @@ fn spaces<'a>(dialog: &Dialog, required: Option<u64>) -> Element<'a, Message> {
         ]
         .spacing(5)
     };
-    row![item(t!("Required:"), space_text(required)), item(t!("Free:"), free)].spacing(20).into()
+    let required = if dialog.counting { "…".to_owned() } else { space_text(required) };
+    row![item(t!("Required:"), required), item(t!("Free:"), free)].spacing(20).into()
 }
 
 fn buttons<'a>(dialog: &Dialog) -> Element<'a, Message> {

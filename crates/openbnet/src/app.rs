@@ -4533,6 +4533,7 @@ impl App {
             Message::GameSize(product, size) => {
                 if let Some(dialog) = self.install.as_mut().filter(|it| it.product == product) {
                     dialog.measured = size;
+                    dialog.counting = false;
                 }
                 Task::none()
             }
@@ -9011,13 +9012,14 @@ impl App {
 
     /// Counts what the files of a game to be installed take, which takes
     /// some seconds: some publishers ask for far less room than that.
-    fn measure_game(&self, product: &'static str) -> Task<Message> {
-        let dialog = self.install.as_ref().filter(|dialog| dialog.facts().is_some());
+    fn measure_game(&mut self, product: &'static str) -> Task<Message> {
+        let dialog = self.install.as_mut().filter(|dialog| dialog.facts().is_some());
         let Some(dialog) = dialog.filter(|_| classic::find(product).is_none()) else {
             return Task::none();
         };
         let (transport, region) = (self.transport.clone(), self.settings.region);
         let locale = dialog.locale.clone();
+        dialog.counting = true;
         Task::perform(
             backend::detached(move || {
                 openbnet_install::game_size(product, region, &locale, &transport)
