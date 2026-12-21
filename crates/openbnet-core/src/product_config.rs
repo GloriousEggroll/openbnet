@@ -152,6 +152,9 @@ impl ProductConfig {
             .into_iter()
             .flatten()
             .filter(|package| package["required"] != true)
+            // Such as a DLC that comes with a license (`"default_checked":
+            // "licensed"`), which the official client does not offer either.
+            .filter(|package| package["visible"] != false)
             .map(|package| Pack {
                 // They are written to a list of words.
                 tags: strings(&package["tags"])

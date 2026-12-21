@@ -18,6 +18,12 @@
 //!
 //! Diablo IV does the same in another way: everything is marked [`FULL`], and
 //! [`REDUCED`] is what an installation without those textures has.
+//!
+//! So does The Outer Worlds 2 for its DLC: everything is marked with the tag
+//! of the DLC (`ARX1`), and [`BASE`] of the same kind is the game without
+//! it, which an installation has unless it asks for the DLC. The official
+//! client took out the DLC files of an installation without that tag, and
+//! with them in, the game would not start.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -31,6 +37,9 @@ pub const EXTRA: u16 = 0x4000;
 pub const FULL: &str = "hires";
 /// Stands for [`FULL`] in an installation that does not name either.
 pub const REDUCED: &str = "lowres";
+/// The files of a game without its optional parts, in a kind of tags that
+/// the installation does not ask for.
+pub const BASE: &str = "_reserved_";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TagQuery {
@@ -99,6 +108,9 @@ impl TagQuery {
                 && full.kind == reduced.kind
             {
                 kinds.entry(full.kind).or_insert_with(|| reduced.bits().to_vec());
+            }
+            for base in tags.iter().filter(|tag| tag.name == BASE) {
+                kinds.entry(base.kind).or_insert_with(|| base.bits().to_vec());
             }
 
             let mut all = vec![0xff; length];
@@ -176,6 +188,20 @@ mod tests {
     #[test]
     fn missing_tags_do_not_limit() {
         assert_eq!(wanted("Windows US? x86_64 enUS"), (vec![0, 1, 8], vec!["x86_64".to_owned()]));
+    }
+
+    #[test]
+    fn without_its_tag_a_dlc_is_left_out() {
+        let entries: Vec<(&str, Key, u32)> = (0..4).map(|_| ("f", Key::default(), 1)).collect();
+        let tags: &[(&str, u16, &[usize])] =
+            &[("Windows", 1, &[0, 1, 2, 3]), (BASE, 3, &[0, 1]), ("ARX1", 3, &[0, 1, 2, 3])];
+        let manifest = InstallManifest::parse(&manifest(tags, &entries)).unwrap();
+        let wanted = |query| {
+            let wanted = TagQuery::parse(query).select(manifest.tags(), 4);
+            (0..4).filter(|&index| wanted.contains(index)).collect::<Vec<_>>()
+        };
+        assert_eq!(wanted("Win64 US?"), [0, 1]);
+        assert_eq!(wanted("Win64 ARX1? US?"), [0, 1, 2, 3]);
     }
 
     #[test]
