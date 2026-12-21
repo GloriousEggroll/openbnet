@@ -930,6 +930,8 @@ pub enum Message {
         product: &'static str,
         sizes: Option<Vec<u64>>,
     },
+    /// What the files of a game to be installed take.
+    GameSize(&'static str, Option<u64>),
     /// "Modify Install" of an installed game.
     Modify(&'static str),
     ModifyLanguages(Languages),
@@ -4525,6 +4527,12 @@ impl App {
                     dialog.packs.sized(sizes);
                 } else if let Some(dialog) = self.modify.as_mut().filter(|it| it.product == product) {
                     dialog.packs.sized(sizes);
+                }
+                Task::none()
+            }
+            Message::GameSize(product, size) => {
+                if let Some(dialog) = self.install.as_mut().filter(|it| it.product == product) {
+                    dialog.measured = size;
                 }
                 Task::none()
             }
@@ -8986,7 +8994,31 @@ impl App {
             dialog.folder = folder;
         }
         let sizes = self.look_up_sizes(product, None, packs);
-        Task::batch([self.look_at_place(), sizes, self.licensed_packs()])
+        let measure = self.measure_game(product);
+        Task::batch([self.look_at_place(), sizes, measure, self.licensed_packs()])
+    }
+
+    /// Counts what the files of a game to be installed take, which takes
+    /// some seconds: some publishers ask for far less room than that.
+    fn measure_game(&self, product: &'static str) -> Task<Message> {
+        let dialog = self.install.as_ref().filter(|dialog| dialog.facts().is_some());
+        let Some(dialog) = dialog.filter(|_| classic::find(product).is_none()) else {
+            return Task::none();
+        };
+        let (transport, region) = (self.transport.clone(), self.settings.region);
+        let locale = dialog.locale.clone();
+        Task::perform(
+            backend::detached(move || {
+                openbnet_install::game_size(product, region, &locale, &transport)
+                    .map_err(|error| error.to_string())
+            }),
+            move |size| {
+                if let Err(error) = &size {
+                    eprintln!("openbnet: could not count the files of {product}: {error}");
+                }
+                Message::GameSize(product, size.ok())
+            },
+        )
     }
 
     /// Asks how large the optional parts of a game are. That takes some

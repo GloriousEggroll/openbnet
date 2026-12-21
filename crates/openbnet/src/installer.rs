@@ -79,6 +79,8 @@ pub struct Dialog {
     pub place: Option<Place>,
     /// The optional parts of the game.
     pub packs: Packs,
+    /// What its files take, counted from its current build.
+    pub measured: Option<u64>,
 }
 
 /// Optional parts of a game, as the user ticks them.
@@ -202,6 +204,7 @@ impl Dialog {
             locale: DEFAULT_LOCALE.to_owned(),
             place: None,
             packs: Packs::default(),
+            measured: None,
         }
     }
 
@@ -219,9 +222,16 @@ impl Dialog {
         self.facts().is_some() && self.place.is_some()
     }
 
-    /// Whether the folder has less room than the publisher asks for.
+    /// The room the game needs: what the publisher asks for, or what its
+    /// files take if that is more.
+    pub fn required(&self) -> Option<u64> {
+        let asked = self.facts().and_then(|facts| facts.required);
+        asked.max(self.measured)
+    }
+
+    /// Whether the folder has less room than the game needs.
     pub fn is_tight(&self) -> bool {
-        let required = self.facts().and_then(|facts| facts.required);
+        let required = self.required();
         let free = self.place.as_ref().and_then(|place| place.free);
         required.zip(free).is_some_and(|(required, free)| free < required)
     }
@@ -395,6 +405,12 @@ pub mod tests {
         assert!(dialog.warning().unwrap().contains("not empty"));
         dialog.place = Some(Place { free: Some(40_000_000_000), holds: Holds::Game });
         assert!(!dialog.is_tight() && dialog.warning().unwrap().contains("already"));
+        // Its files take more than the publisher asks for.
+        dialog.measured = Some(80_000_000_000);
+        assert_eq!(dialog.required(), Some(80_000_000_000));
+        assert!(dialog.is_tight());
+        dialog.measured = Some(1);
+        assert_eq!(dialog.required(), Some(30_000_000_000));
         dialog.fixed = true;
         assert_eq!(dialog.warning(), None);
     }

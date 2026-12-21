@@ -89,12 +89,7 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     let (build_bytes, cdn_bytes) = (cdn.config_bytes(&build_key)?, cdn.config_bytes(&cdn_key)?);
     let build = BuildConfig::parse(&build_bytes)?;
     let cdn_config = CdnConfig::parse(&cdn_bytes)?;
-    // Some games keep part of their files encrypted, under keys the version's
-    // key ring on the CDN gives.
-    if let Some(ring) = version.key_ring.as_deref().filter(|ring| !ring.is_empty()) {
-        let text = cdn.config_bytes(&Key::parse(ring, "KeyRing")?)?;
-        openbnet_tact::keys::add_key_ring(&String::from_utf8_lossy(&text));
-    }
+    add_key_ring(&cdn, version.key_ring.as_deref())?;
 
     let installed = Install::detect(root)?;
     let old = installed.as_ref().and_then(|install| install.build(&order.product));
@@ -260,6 +255,46 @@ pub fn pack_sizes(
         .unwrap_or_else(|| plan::tags(&config, region, &plan::locale(&config, "enUS")));
     let download = cdn.download_manifest(&build, &cdn.encoding_table(&build)?)?;
     Ok(plan::pack_sizes(&download, &tags, packs))
+}
+
+/// Some games keep part of their files encrypted, under keys the version's key
+/// ring on the CDN gives.
+fn add_key_ring<T: Transport>(cdn: &Cdn<T>, ring: Option<&str>) -> Result<(), Error> {
+    if let Some(ring) = ring.filter(|ring| !ring.is_empty()) {
+        let text = cdn.config_bytes(&Key::parse(ring, "KeyRing")?)?;
+        openbnet_tact::keys::add_key_ring(&String::from_utf8_lossy(&text));
+    }
+    Ok(())
+}
+
+/// How many bytes a new installation of `product` in `locale` takes, counted
+/// from the files of its current build: some product configs ask for far less
+/// room than their games take.
+pub fn game_size(
+    product: &str,
+    region: Region,
+    locale: &str,
+    transport: &dyn Transport,
+) -> Result<u64, Error> {
+    let ribbit = Ribbit::new(transport, region);
+    let (version, record) = (ribbit.version(product)?, ribbit.cdn(product)?);
+    let config = fetch_product_config(&transport, &record, &version.product_config)?;
+    let cdn = Cdn::new(transport, record)?;
+    let build = cdn.build_config(&Key::parse(&version.build_config, "BuildConfig")?)?;
+    let cdn_bytes = cdn.config_bytes(&Key::parse(&version.cdn_config, "CDNConfig")?)?;
+    let cdn_config = CdnConfig::parse(&cdn_bytes)?;
+    add_key_ring(&cdn, version.key_ring.as_deref())?;
+    let tags = plan::tags(&config, region, &plan::locale(&config, locale));
+    let query = TagQuery::parse(&tags);
+    let encoding = cdn.encoding_table(&build)?;
+    if config.containerless || plan::is_frameless(&build) {
+        let counters = Counters::new();
+        let files =
+            plan::plain_files(&cdn, &cdn_config, &build, &encoding, &config, &query, &counters)?;
+        return Ok(files.iter().map(|file| file.size).sum());
+    }
+    let download = cdn.download_manifest(&build, &encoding)?;
+    Ok(download.wanted(&query).map(|entry| entry.size).sum())
 }
 
 pub(crate) fn check(counters: &Counters) -> Result<(), Error> {
