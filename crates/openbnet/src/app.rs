@@ -2463,11 +2463,21 @@ impl App {
         self.listed_in_game_pass(title) && self.game_pass.get(title.id) == Some(&GamePass::Given)
     }
 
+    /// Whether the account site or the shop says the account has `title`.
+    /// Unlike [`Self::has_game`], a game that is installed is not the
+    /// account's for that: one from Game Pass is installed, too.
+    fn account_has(&self, title: &Title) -> bool {
+        let library = self.library();
+        let entry = self.shelf.get(title.id);
+        library.zip(entry).is_some_and(|(library, entry)| entry.is_owned(library))
+            || self.shop_says_owned(title)
+    }
+
     /// Whether `product` is in Game Pass and the account site does not list
     /// it among the account's games, member or not.
     fn listed_only_in_game_pass(&self, product: &str) -> bool {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
-            let unlisted = !title.free_to_play && self.has_game(title) != Some(true);
+            let unlisted = !title.free_to_play && !self.account_has(title);
             self.listed_in_game_pass(title) && unlisted
         })
     }
@@ -2476,7 +2486,7 @@ impl App {
     /// as openbnet can tell.
     pub fn only_through_game_pass(&self, product: &str) -> bool {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
-            self.in_game_pass(title) && !title.free_to_play && self.has_game(title) != Some(true)
+            self.in_game_pass(title) && !title.free_to_play && !self.account_has(title)
         })
     }
 
@@ -7953,7 +7963,7 @@ impl App {
         let title = self.title;
         let asked = self.game_pass.contains_key(title.id);
         let may_ask = self.settings.client.online_services && !self.signed_in_elsewhere;
-        let unlisted = self.library().is_some() && self.has_game(title) != Some(true);
+        let unlisted = self.library().is_some() && !self.account_has(title);
         if asked || !may_ask || !self.listed_in_game_pass(title) || !unlisted {
             return Task::none();
         }
@@ -11232,6 +11242,11 @@ mod tests {
         // Its page has Install, not the shop's choice of products.
         assert_eq!(app.product(), "ark");
         assert!(app.starter().is_none());
+        // Once installed it is still signed in: that it is there does not
+        // make it the account's own.
+        app.installs.insert("ark".to_owned(), present("1.0"));
+        assert_eq!(app.primary("ark").press, Some(Press::Play));
+        assert!(app.only_through_game_pass("ark") && app.handoff("ark").is_some());
     }
 
     #[test]
