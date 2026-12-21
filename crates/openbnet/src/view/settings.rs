@@ -212,14 +212,25 @@ fn page_of(app: &App) -> Element<'_, Message> {
         .spacing(8)
         .padding([12, 20])
         .align_y(Alignment::Center);
+    let page = scrollable(content)
+        .id(PAGE_SCROLL)
+        .style(theme::scroll_bar)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(5).scroller_width(5),
+        ))
+        .height(Shrink)
+        .width(Fill);
     column![
-        container(scroll(content, 0.0)).height(Fill),
+        container(page).height(Fill),
         line(),
         buttons,
     ]
     .width(Fill)
     .into()
 }
+
+/// What scrolls the page of the settings shown.
+pub const PAGE_SCROLL: &str = "settings-page";
 
 /// A heading of the settings, such as "Friends".
 pub(super) fn section<'a>(name: &'a str) -> Element<'a, Message> {

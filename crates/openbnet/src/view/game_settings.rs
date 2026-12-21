@@ -17,6 +17,19 @@ use iced::{Alignment, Element, Fill, Padding};
 use openbnet_core::install::Languages;
 use openbnet_runner::options::{self, Options};
 
+/// The bar of a game's section, and the room between two.
+const BAR_HEIGHT: f32 = 34.0;
+const BAR_GAP: f32 = 3.0;
+/// Above the first section: the page's margin, the heading, and the room
+/// below it.
+const ABOVE_SECTIONS: f32 = 4.0 + 12.0 + 20.0 + 12.0;
+
+/// How far down the page the section of the game at `index` in the list
+/// starts, while those above it are closed.
+pub fn section_offset(index: usize) -> f32 {
+    ABOVE_SECTIONS + index as f32 * (BAR_HEIGHT + BAR_GAP)
+}
+
 const LANGUAGE_WIDTH: f32 = 150.0;
 const WIDE: f32 = 308.0;
 const FIELD_HEIGHT: f32 = 26.0;
@@ -38,7 +51,7 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     let none = games
         .is_empty()
         .then(|| text(t!("No games are installed.")).size(12).color(theme::TEXT_MUTED));
-    let sections = column(games.into_iter().map(|game| section(app, game))).spacing(3);
+    let sections = column(games.into_iter().map(|game| section(app, game))).spacing(BAR_GAP);
     column![heading, none, sections, proton(app)]
         .spacing(12)
         .padding(Padding::new(0.0).top(12))
@@ -59,7 +72,7 @@ fn section(app: &App, game: InstalledGame) -> Element<'_, Message> {
         .align_y(Alignment::Center),
     )
     .width(Fill)
-    .height(34)
+    .height(BAR_HEIGHT)
     .padding([0, 12])
     .style(theme::section_bar)
     .on_press(Message::ToggleGameSettings(game.product));

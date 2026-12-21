@@ -735,6 +735,8 @@ pub use profile::{SENT_REQUESTS_SIZE, sent_requests};
 pub use setup::{SIZE as SETUP_SIZE, window as setup};
 pub use add_friend::{FIELD as ADD_FRIEND_FIELD, SIZE as ADD_FRIEND_SIZE, window as add_friend};
 pub use avatar_picker::{SIZE as AVATAR_PICKER_SIZE, window as avatar_picker};
+pub use game_settings::section_offset as game_settings_offset;
+pub use settings::PAGE_SCROLL as SETTINGS_PAGE_SCROLL;
 pub use social::NOTE_FIELD as FRIEND_NOTE;
 pub use group::DIALOG_FIELD;
 pub use gif::{SEARCH_ID as GIF_SEARCH, scroll_to as gif_scroll_to};

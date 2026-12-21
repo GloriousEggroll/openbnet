@@ -6682,7 +6682,14 @@ impl App {
             Message::OpenGameSettings(product) => {
                 self.settings_page = SettingsPage::GameSettings;
                 self.games_open = [product].into();
-                self.update(Message::OpenSettings)
+                // With only its section open, the game's bar at the top.
+                let index = self.installed_games().iter().position(|game| game.product == product);
+                let y = index.map_or(0.0, crate::view::game_settings_offset);
+                let place = AbsoluteOffset { x: 0.0, y };
+                Task::batch([
+                    self.update(Message::OpenSettings),
+                    operation::scroll_to(crate::view::SETTINGS_PAGE_SCROLL, place),
+                ])
             }
             Message::GameLanguages(product, languages) => {
                 self.game_languages.insert(product, languages);
