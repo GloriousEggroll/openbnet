@@ -126,7 +126,9 @@ export RUSTFLAGS="%{?build_rustflags}"
 export CARGO_PROFILE_RELEASE_STRIP=none
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
-cargo test --release --frozen --workspace \
+# With --with webpane, openbnet-webpane sits in target/release/ where the tests
+# would find it and run the pane tests headless; hide it as `just test` does.
+OPENBNET_WEBPANE=/nonexistent cargo test --release --frozen --workspace \
     --exclude openbnet-tact \
     --exclude openbnet-webview \
     --exclude openbnet-webpane \

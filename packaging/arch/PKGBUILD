@@ -53,7 +53,9 @@ check() {
   cd "$_srcname"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
-  cargo test --frozen --release --workspace \
+  # build() put openbnet-webpane in target/release/, where the tests would
+  # find it and run the pane tests headless; hide it as `just test` does.
+  OPENBNET_WEBPANE=/nonexistent cargo test --frozen --release --workspace \
     --exclude openbnet-tact \
     --exclude openbnet-webview \
     --exclude openbnet-webpane \
