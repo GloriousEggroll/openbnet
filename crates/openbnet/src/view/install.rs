@@ -61,6 +61,27 @@ pub fn key_dialog<'a>(app: &'a App, dialog: &'a KeyDialog) -> Element<'a, Messag
     card(app, content, Message::CloseKey)
 }
 
+/// Whether to cancel the download that is running and take it off the queue.
+pub fn remove_download_dialog<'a>(app: &'a App, product: &'static str) -> Element<'a, Message> {
+    let name = app.shelf.product_name(product);
+    let words = t!("The download of {name} stops and is taken off the queue.", name = name);
+    let close = Message::ConfirmRemoveDownload(false);
+    let keep = button(text(t!("Keep Downloading")).size(13).font(bold()))
+        .padding([8, 20])
+        .style(theme::secondary)
+        .on_press(close.clone());
+    let remove = button(text(t!("Cancel and Remove")).size(13).font(bold()))
+        .padding([8, 20])
+        .style(theme::primary)
+        .on_press(Message::ConfirmRemoveDownload(true));
+    let content = column![
+        heading(app, product, name.to_owned(), close.clone()),
+        text(words).size(13),
+        row![space::horizontal(), keep, remove].spacing(10),
+    ];
+    card(app, content, close)
+}
+
 /// With the rest of the window dimmed behind it.
 fn card<'a>(app: &'a App, content: Column<'a, Message>, close: Message) -> Element<'a, Message> {
     let scrim = container(space())

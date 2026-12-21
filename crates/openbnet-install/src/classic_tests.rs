@@ -91,7 +91,7 @@ fn an_installer_is_downloaded_and_mended() {
         run(classic::find("d2").unwrap(), &order, &server, &counters).unwrap();
         let progress = counters.look();
         assert_eq!((progress.downloaded, progress.written), (all.len() as u64, all.len() as u64));
-        let download = order.root.join(DOWNLOAD);
+        let download = order.root.join(classic::DOWNLOAD);
         assert_eq!(fs::read(download.join(TOME)).unwrap(), tome);
         assert_eq!(fs::read_dir(download).unwrap().count(), 1);
         std::mem::take(&mut *server.asked.lock().unwrap()).len()
@@ -99,9 +99,42 @@ fn an_installer_is_downloaded_and_mended() {
     assert_eq!(load(), all.len().div_ceil(PIECE));
     // Those with a part of another file.
     assert_eq!(load(), 2);
-    let damaged = OpenOptions::new().write(true).open(order.root.join(DOWNLOAD).join(TOME)).unwrap();
+    let damaged = OpenOptions::new().write(true).open(order.root.join(classic::DOWNLOAD).join(TOME)).unwrap();
     damaged.write_all_at(b"?", 350).unwrap();
     assert_eq!(load(), 3);
+}
+
+#[test]
+fn the_expansion_is_downloaded_with_its_game() {
+    let mut server = Server::default();
+    let mut all = 0;
+    for (code, base, fill) in [("D2DV", SERVER, 3u8), ("D2XP", "http://demo.blizzard.com.edgesuite.net/xp/deDE", 5)] {
+        let tome: Vec<u8> = (0..250).map(|number| (number as u8).wrapping_mul(fill)).collect();
+        let files: [(&[&str], &[u8]); 1] = [(&["Installer Tome.mpq"], &tome)];
+        server.answers.insert(format!("{PAGE}?os=win&locale=deDE&product={code}"), program(&files, base));
+        for (number, piece) in tome.chunks(PIECE).enumerate() {
+            server.answers.insert(format!("{base}/{number}"), piece.to_vec());
+        }
+        all += tome.len() as u64;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let order = Order {
+        product: "d2".to_owned(),
+        region: Region::Us,
+        root: dir.path().join("Diablo II"),
+        locale: "deDE".to_owned(),
+        languages: None,
+        packs: Some([("d2lod".to_owned(), true)].into()),
+        ahead: false,
+    };
+    let counters = Counters::new();
+    run(classic::find("d2").unwrap(), &order, &server, &counters).unwrap();
+    // One download, of both.
+    let progress = counters.look();
+    assert_eq!((progress.downloaded, progress.download_total), (all, all));
+    for folder in [classic::DOWNLOAD, classic::EXPANSION_DOWNLOAD] {
+        assert_eq!(fs::metadata(order.root.join(folder).join(TOME)).unwrap().len(), 250);
+    }
 }
 
 #[test]
@@ -126,7 +159,9 @@ fn only_what_is_as_expected_is_used() {
     assert!(Value::read("l".repeat(100_000).as_bytes(), 0).is_none());
 }
 
-/// Downloads the smallest installer, 530 MB, to `OPENBNET_CLASSIC_DIR`.
+/// Downloads the smallest installer, 530 MB, to `OPENBNET_CLASSIC_DIR`. With
+/// `OPENBNET_CLASSIC=d2` and `OPENBNET_CLASSIC_PACKS=d2lod`, the game's with
+/// its expansion's, as one.
 #[test]
 #[ignore = "needs network and room"]
 fn a_whole_installer_is_downloaded() {
@@ -137,7 +172,7 @@ fn a_whole_installer_is_downloaded() {
         root,
         locale: std::env::var("OPENBNET_CLASSIC_LOCALE").unwrap_or("enUS".to_owned()),
         languages: None,
-        packs: None,
+        packs: std::env::var("OPENBNET_CLASSIC_PACKS").ok().map(|pack| [(pack, true)].into()),
         ahead: false,
     };
     let job = crate::Job::start(order, std::sync::Arc::new(openbnet_core::transport::HttpTransport::new()));
@@ -147,6 +182,7 @@ fn a_whole_installer_is_downloaded() {
     let end = job.progress();
     assert_eq!(end.state, State::Done);
     assert_eq!((end.downloaded, end.written), (end.download_total, end.write_total));
+    eprintln!("downloaded {} bytes", end.download_total);
 }
 
 /// The installer of the expansion goes over what that of the game made.
@@ -155,7 +191,7 @@ fn a_game_is_unpacked_with_its_key() {
     use mpq::tests::make;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let download = root.join(DOWNLOAD);
+    let download = root.join(classic::DOWNLOAD);
     let inner = |name: &str, files: &[(&str, &[u8])]| {
         let path = root.join(name);
         make(&path, files);
@@ -193,6 +229,8 @@ fn a_game_is_unpacked_with_its_key() {
     };
     assert_eq!(there(root), ["Diablo II.exe", "d2char.mpq", "d2data.mpq"]);
 
+    // It waits in a folder of its own while the game is set up.
+    let download = expansion.download_in(root);
     fs::create_dir(&download).unwrap();
     make(&download.join(TOME), &[
         ("Common\\d2exp.mpq", b"more"),

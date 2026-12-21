@@ -1016,6 +1016,23 @@ fn take_renewed(
     }
 }
 
+/// Whether a cookie is the shop's own, not the sign-in service's.
+fn is_shop_cookie(cookie: &openbnet_weblogin::Cookie) -> bool {
+    let host = cookie.domain.trim_start_matches('.').to_ascii_lowercase();
+    host == "shop.battle.net" || host.ends_with(".shop.battle.net")
+}
+
+/// Keeps the shop's session with the stored one, in the keyring, so that the
+/// next question needs no sign-in at the shop: its cookies become those of
+/// `after`.
+fn keep_shop_session(
+    cookies: &mut Vec<openbnet_weblogin::Cookie>,
+    after: &[openbnet_weblogin::Cookie],
+) {
+    cookies.retain(|cookie| !is_shop_cookie(cookie));
+    cookies.extend(after.iter().filter(|cookie| is_shop_cookie(cookie)).cloned());
+}
+
 /// [`shop::cards`] with the stored session. Signing in to the shop can renew
 /// the long-lived sign-in cookie, and the old one may be worth nothing then.
 fn shop_cards(
@@ -1035,6 +1052,7 @@ fn shop_cards(
     if let Ok(Some(mut session)) = store.session() {
         let stored = session.cookies.clone();
         take_renewed(&mut session.cookies, &before, &after);
+        keep_shop_session(&mut session.cookies, &after);
         if session.cookies != stored
             && let Err(error) = store.save_session(&session)
         {
@@ -1382,6 +1400,20 @@ mod tests {
         let mut ours = vec![with("a", "1"), with("b", "3"), with("c", "1"), with("d", "1")];
         take_renewed(&mut ours, &before, &after);
         assert_eq!(ours, [with("a", "2"), with("b", "3"), with("c", "1"), with("d", "1")]);
+    }
+
+    #[test]
+    fn the_shops_session_is_kept_with_the_others() {
+        let on = |domain: &str, value: &str| openbnet_weblogin::Cookie {
+            domain: domain.to_owned(),
+            value: value.to_owned(),
+            ..cookie(domain)
+        };
+        let mut ours = vec![on(".battle.net", "1"), on("us.shop.battle.net", "old")];
+        let after = [on(".battle.net", "2"), on("us.shop.battle.net", "new"), on("x.com", "1")];
+        keep_shop_session(&mut ours, &after);
+        // Only the shop's come and go here.
+        assert_eq!(ours, [on(".battle.net", "1"), on("us.shop.battle.net", "new")]);
     }
 
     #[test]

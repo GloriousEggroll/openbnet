@@ -2015,6 +2015,11 @@ fn download_snapshots() {
         if name == "download-running" {
             let _ = app.update(Message::Update("wow"));
             render(&app, "download-waiting");
+            let _ = app.update(Message::RemoveDownload("fenris"));
+            app.menu = None;
+            render(&app, "download-remove-asked");
+            let _ = app.update(Message::ConfirmRemoveDownload(false));
+            app.menu = Some(Menu::Downloads);
             let _ = app.update(Message::PauseDownload("fenris"));
             app.downloads.fakes[0].1.state(State::Paused);
             let _ = app.update(Message::TurnDownloads);

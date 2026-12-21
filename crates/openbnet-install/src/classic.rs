@@ -24,7 +24,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
-use openbnet_core::classic::{Classic, DOWNLOAD, OWNER_FILE, PROGRAM, TOME};
+use openbnet_core::classic::{self as games, Classic, OWNER_FILE, PROGRAM, TOME};
 use openbnet_core::transport::Transport;
 use sha1::{Digest, Sha1};
 
@@ -50,27 +50,48 @@ const ATTEMPTS: u32 = 4;
 /// Kept free beyond what the download needs.
 const RESERVE: u64 = 256 << 20;
 
+/// Downloads the installer of `classic`, and that of its expansion if the
+/// order asks for it (its tag is the expansion's product), each into its own
+/// folder: one download, of all that is missing. That of a game that is in
+/// the folder already is left out.
 pub(crate) fn run(
     classic: &Classic,
     order: &Order,
     transport: &dyn Transport,
     counters: &Counters,
 ) -> Result<(), Error> {
-    let url = format!("{PAGE}?os=win&locale={}&product={}", order.locale, classic.code);
-    let program = transport.get_page(&url, PROGRAM_LIMIT)?;
-    let installer = Installer::read(&program).ok_or(Error::Incomplete)?;
-    drop(program);
-    check(counters)?;
-
-    let root = &order.root.join(DOWNLOAD);
-    let size = installer.pieces().into_iter().map(|piece| installer.piece_size(piece)).sum::<u64>();
-    let found = pool::map(&installer.pieces(), pool::LARGE, counters, |piece| {
-        Ok(installer.is_there(root, *piece))
-    })?;
-    let missing: Vec<usize> =
-        installer.pieces().into_iter().zip(found).filter(|(_, there)| !there).map(|it| it.0).collect();
-    let left: u64 = missing.iter().map(|piece| installer.piece_size(*piece)).sum();
-    if let Some(free) = disk::free_space(root)
+    let expansion = games::expansion_of(classic.product).filter(|expansion| {
+        order.packs.as_ref().is_some_and(|packs| packs.get(expansion.product) == Some(&true))
+    });
+    let is_there = classic.needs.is_none() && classic.version_in(&order.root).is_some();
+    let wanted: Vec<&Classic> =
+        [(!is_there).then_some(classic), expansion].into_iter().flatten().collect();
+    let mut downloads = Vec::new();
+    for game in wanted {
+        let url = format!("{PAGE}?os=win&locale={}&product={}", order.locale, game.code);
+        let program = transport.get_page(&url, PROGRAM_LIMIT)?;
+        let installer = Installer::read(&program).ok_or(Error::Incomplete)?;
+        drop(program);
+        check(counters)?;
+        let root = game.download_in(&order.root);
+        let found = pool::map(&installer.pieces(), pool::LARGE, counters, |piece| {
+            Ok(installer.is_there(&root, *piece))
+        })?;
+        let missing: Vec<usize> = installer
+            .pieces()
+            .into_iter()
+            .zip(found)
+            .filter(|(_, there)| !there)
+            .map(|it| it.0)
+            .collect();
+        downloads.push((installer, root, missing));
+    }
+    let of = |installer: &Installer, pieces: &[usize]| -> u64 {
+        pieces.iter().map(|piece| installer.piece_size(*piece)).sum()
+    };
+    let size: u64 = downloads.iter().map(|(it, _, _)| of(it, &it.pieces())).sum();
+    let left: u64 = downloads.iter().map(|(it, _, missing)| of(it, missing)).sum();
+    if let Some(free) = disk::free_space(&order.root)
         && free < left.saturating_add(RESERVE)
     {
         return Err(Error::Space { needed: bytes(left + RESERVE), free: bytes(free) });
@@ -82,8 +103,22 @@ pub(crate) fn run(
         total.store(size, Ordering::Relaxed);
         done.store(size - left, Ordering::Relaxed);
     }
-
     counters.set(State::Downloading);
+    for (installer, root, missing) in downloads {
+        download(&installer, &root, missing, transport, counters)?;
+    }
+    counters.set(State::Finishing);
+    Ok(())
+}
+
+/// Downloads the pieces `missing` of the installer into `root`.
+fn download(
+    installer: &Installer,
+    root: &Path,
+    missing: Vec<usize>,
+    transport: &dyn Transport,
+    counters: &Counters,
+) -> Result<(), Error> {
     let path = root.join(TOME);
     let open = || {
         fs::create_dir_all(root)?;
@@ -103,7 +138,6 @@ pub(crate) fn run(
         counters.written.fetch_add(size, Ordering::Relaxed);
         Ok(())
     })?;
-    counters.set(State::Finishing);
     file.sync_data().map_err(|error| Error::write(&path, error))
 }
 
@@ -111,7 +145,7 @@ pub(crate) fn run(
 /// already, and writes `cd_key` and its `owner` into it. The download is gone
 /// after that. If it fails, the folder is as before.
 pub fn set_up(classic: &Classic, root: &Path, cd_key: &str, owner: &str) -> Result<(), Error> {
-    let download = root.join(DOWNLOAD);
+    let download = classic.download_in(root);
     let tome = download.join(TOME);
     let tome = mpq::Archive::open(&tome).map_err(|error| Error::write(&tome, error))?;
     let unpacked = download.join("unpacked");
