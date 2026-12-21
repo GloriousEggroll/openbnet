@@ -2449,7 +2449,7 @@ impl App {
 
     /// Whether the account has `product` only through Xbox Game Pass, as far
     /// as openbnet can tell.
-    fn only_through_game_pass(&self, product: &str) -> bool {
+    pub fn only_through_game_pass(&self, product: &str) -> bool {
         self.shelf.title_for_product(product).is_some_and(|(title, _)| {
             self.in_game_pass(title) && !title.free_to_play && self.has_game(title) != Some(true)
         })
@@ -2494,10 +2494,6 @@ impl App {
                 let name = self.shelf.product_name(needed);
                 Some(t!("Install {name} first. This adds to it.", name = name))
             }
-            None if self.only_through_game_pass(product) => Some(
-                t!("Included with Xbox Game Pass. Playing it needs an active membership on the account.")
-                    .to_owned(),
-            ),
             Some(Installed::Missing { root }) => {
                 Some(t!("The game is no longer at {folder}.", folder = root.display()))
             }
@@ -10868,7 +10864,7 @@ mod tests {
         assert_eq!(app.primary("ark").press, None, "the login server refused");
         send(&mut app, Message::GamePassChecked(id, GamePass::Given));
         assert_eq!(app.primary("ark").press, Some(Press::Install));
-        assert!(app.button_hint("ark").unwrap().contains("Game Pass"));
+        assert!(app.only_through_game_pass("ark") && app.button_hint("ark").is_none());
         let (handoff, license) = app.handoff("ark").unwrap();
         assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "GLOBAL"));
         // Its page has Install, not the shop's choice of products.
