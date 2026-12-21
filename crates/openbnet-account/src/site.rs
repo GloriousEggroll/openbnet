@@ -133,7 +133,6 @@ pub(crate) fn library_entries(
 ) -> Result<Fetched, Error> {
     let games = fetch_json(http, cookies, GAMES_URL, "games-and-subs", dump)?;
     let accounts = parse::game_accounts(&games)?;
-    parse::describe_subscriptions(&games);
 
     let mut failures: Vec<String> = Vec::new();
     let classics = match fetch_json(http, cookies, CLASSIC_URL, "classic-games", dump) {
