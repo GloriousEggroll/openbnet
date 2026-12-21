@@ -113,6 +113,10 @@ impl Http for Noted<'_> {
     ) -> Result<Reply, Error> {
         let lasting = |cookies: &[Cookie]| cookies.iter().filter(|c| c.expires.is_some()).count();
         let before = (cookies.len(), lasting(cookies));
+        if self.notes.borrow().is_empty() {
+            let line = lasting_cookies(cookies, unix_now());
+            self.notes.borrow_mut().push(line);
+        }
         let result = self.http.send(url, json, cookies, limit);
         let answer = match &result {
             Ok(reply) => format!("HTTP {}", reply.status),
@@ -127,6 +131,32 @@ impl Http for Noted<'_> {
             lasting(cookies),
         ));
         result
+    }
+}
+
+/// Which cookies last beyond the session and how long each has left, the
+/// first to go first: names and hosts only, as their values are credentials.
+fn lasting_cookies(cookies: &[Cookie], now: i64) -> String {
+    let mut lasting: Vec<(i64, String)> = cookies
+        .iter()
+        .filter_map(|cookie| {
+            let left = cookie.expires? - now;
+            let host = cookie.domain.trim_start_matches('.');
+            Some((left, format!("{}@{host} {}", cookie.name, duration(left))))
+        })
+        .collect();
+    lasting.sort();
+    let named: Vec<String> = lasting.into_iter().map(|(_, named)| named).collect();
+    format!("lasting cookies: {}", if named.is_empty() { "none".to_owned() } else { named.join(", ") })
+}
+
+/// A span of seconds as the hours or days it is, roughly.
+fn duration(seconds: i64) -> String {
+    match seconds {
+        ..0 => "gone".to_owned(),
+        0..7_200 => format!("{}m", seconds / 60),
+        7_200..172_800 => format!("{}h", seconds / 3_600),
+        _ => format!("{}d", seconds / 86_400),
     }
 }
 
@@ -400,6 +430,20 @@ mod tests {
             http_only: false,
             expires: Some(unix_now() + 3_600),
         }
+    }
+
+    #[test]
+    fn the_lasting_cookies_are_named_without_their_values() {
+        let now = unix_now();
+        let mut long = cookie("long", ".example.org", "/");
+        long.expires = Some(now + 20 * 86_400);
+        let mut brief = cookie("brief", "example.org", "/");
+        brief.expires = None;
+        let soon = cookie("soon", "example.org", "/");
+        let line = lasting_cookies(&[long, brief, soon], now);
+        assert_eq!(line, "lasting cookies: soon@example.org 60m, long@example.org 20d");
+        assert!(!line.contains("value-of"));
+        assert_eq!(lasting_cookies(&[], now), "lasting cookies: none");
     }
 
     /// Loads cookies into a real ureq jar the way `Plain` does and

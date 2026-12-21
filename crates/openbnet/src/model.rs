@@ -236,10 +236,14 @@ pub fn auto_login(product: &str) -> Option<AutoLogin> {
     Some(match product {
         "lazr" | "viper" | "zeus" | "wlby" | "rtro" | "w2r" | "w1r" | "gryphon" | "fenris"
         | "osi" | "osit" | "anbs" | "anbs-ptr" | "hsb" => AutoLogin::Required,
+        // Xbox Game Pass games: whether or not the account also owns them.
+        "ark" | "aris" | "scor" | "aqua" | "lbra" => AutoLogin::Required,
         "w3" | "s1" | "s2" | "pro" | "prott" | "hero" | "d3" | "wowf" => AutoLogin::Optional,
         _ if product.starts_with("wow") => AutoLogin::Optional,
         WARCRAFT_II | "drtl" => AutoLogin::Classic,
-        "war1" | "drtl2" => AutoLogin::SinglePlayer,
+        // Also Cyberpunk 2077 and The Witcher 3: Wild Hunt, which do not use
+        // Battle.net's login.
+        "war1" | "drtl2" | "malb" | "lyra" => AutoLogin::SinglePlayer,
         "auks" | "btlr" | "pinta" | "nina" | "fore" | "odin" => AutoLogin::Ricochet,
         _ => return None,
     })
@@ -1990,7 +1994,9 @@ eu|1|1.0|zzz
             ("zeus", Some(Required)), ("hsb", Some(Required)), ("osit", Some(Required)),
             ("wow_anniversary", Some(Optional)), ("s1", Some(Optional)),
             ("d2lod", Some(Classic)), ("drtl", Some(Classic)), ("drtl2", Some(SinglePlayer)),
-            ("auks", Some(Ricochet)), ("pinta", Some(Ricochet)), ("lyra", None),
+            ("auks", Some(Ricochet)), ("pinta", Some(Ricochet)), ("aris", Some(Required)),
+            ("scor", Some(Required)), ("lyra", Some(SinglePlayer)), ("malb", Some(SinglePlayer)),
+            ("ricochet-free", None),
         ];
         for (product, tag) in tags {
             assert_eq!(super::auto_login(product), tag, "{product}");

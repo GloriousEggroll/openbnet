@@ -416,6 +416,14 @@ same above Play.
 - Diablo II: Resurrected
 - Diablo Immortal
 - Hearthstone
+- The Outer Worlds 2 (Xbox Game Pass)
+- Doom: The Dark Ages (Xbox Game Pass)
+- Sea of Thieves (Xbox Game Pass)
+- Avowed (Xbox Game Pass)
+- Tony Hawk's Pro Skater 3 + 4 (Xbox Game Pass)
+
+Every game played through Xbox Game Pass needs auto-login, also when the
+account owns it as well.
 
 **Auto-login: Optional** (Battle.net's modern in-game login for multiplayer):
 
@@ -441,6 +449,8 @@ multiplayer):
 
 - Warcraft: Orcs & Humans
 - Diablo: Hellfire
+- Cyberpunk 2077
+- The Witcher 3: Wild Hunt
 
 **Not compatible: Ricochet Anti-Cheat.** These cannot be installed:
 Ricochet, Activision's anti-cheat, does not run on Linux.
