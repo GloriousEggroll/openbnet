@@ -164,6 +164,11 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Reorder<'_, Message> {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
         );
         let dragging = matches!(state, State::Dragging { .. });
+        // Where the pointer is among the cells. Not the position the event
+        // gives: in a list that has been scrolled, only the cursor that the
+        // list hands down has the scroll taken off. Past the list's edge it
+        // floats, and still says where.
+        let pointer = cursor.land().position();
         match (event, *state) {
             (Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), _) => {
                 *state = cursor
@@ -171,18 +176,19 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Reorder<'_, Message> {
                     .and_then(|at| Some((self.cells.at(at - origin)?, at)))
                     .map_or(State::Idle, |(cell, at)| State::Pressed { cell, at });
             }
-            (Event::Mouse(mouse::Event::CursorMoved { position }), State::Pressed { cell, at }) => {
-                if position.distance(at) >= THRESHOLD {
-                    let gap = self.cells.gap(*position - origin);
+            (Event::Mouse(mouse::Event::CursorMoved { .. }), State::Pressed { cell, at }) => {
+                let moved = pointer.filter(|position| position.distance(at) >= THRESHOLD);
+                if let Some(position) = moved {
+                    let gap = self.cells.gap(position - origin);
                     *state = State::Dragging { cell, gap };
                     shell.request_redraw();
                 }
             }
             (
-                Event::Mouse(mouse::Event::CursorMoved { position }),
+                Event::Mouse(mouse::Event::CursorMoved { .. }),
                 State::Dragging { cell, gap: before },
             ) => {
-                let gap = self.cells.gap(*position - origin);
+                let gap = pointer.map_or(before, |position| self.cells.gap(position - origin));
                 if gap != before {
                     *state = State::Dragging { cell, gap };
                     shell.request_redraw();
