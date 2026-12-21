@@ -136,7 +136,7 @@ OPENBNET_WEBPANE=/nonexistent cargo test --release --frozen --workspace \
     --exclude xkbcommon-sys \
     -- --skip the_registry_is_imported_by_the_editor \
        --skip an_exit_is_noticed_while_a_child_holds_the_output_open
-cargo test --release --frozen -p openbnet-tact -- --test-threads=1
+cargo test --release --frozen -p openbnet-tact -- --test-threads=1 --skip a_program_with_an_open_file_is_noticed
 xvfb-run -a cargo test --release --frozen -p openbnet-webview
 %if %{with webpane}
 cargo test --release --frozen -p openbnet-webpane

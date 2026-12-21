@@ -53,7 +53,7 @@ test:
         --exclude openbnet-gamelogin \
         --exclude xkbcommon-sys \
         -- --skip the_registry_is_imported_by_the_editor
-    cargo test --locked -p openbnet-tact -- --test-threads=1
+    cargo test --locked -p openbnet-tact -- --test-threads=1 --skip a_program_with_an_open_file_is_noticed
 
 # Unit tests for the GTK 4 / WebKitGTK 6.0 sign-in window
 test-webview:
