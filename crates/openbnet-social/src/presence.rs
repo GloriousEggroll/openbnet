@@ -109,7 +109,7 @@ const IN_APP: u64 = 0;
 /// a field whose numbers all lie in here is likely the avatar.
 pub const AVATAR_NUMBERS: std::ops::RangeInclusive<u64> = 1..=662;
 /// The avatar that stands for none chosen.
-const DEFAULT_AVATAR: u64 = 1;
+pub const DEFAULT_AVATAR: u64 = 1;
 
 /// How many entities one subscription asks for.
 const BATCH: usize = 100;
@@ -201,7 +201,14 @@ struct AccountFields {
     /// The fields not known here that hold a whole number, by field number:
     /// among them is the avatar.
     numbers: BTreeMap<u32, u64>,
+    /// How each of those holds it: by field, the field of the value it is
+    /// in, [`SIGNED`] or [`UNSIGNED`].
+    kinds: BTreeMap<u32, u32>,
 }
+
+/// The fields of a value that hold a whole number: signed and unsigned.
+pub const SIGNED: u32 = 3;
+pub const UNSIGNED: u32 = 9;
 
 /// A game account's fields.
 #[derive(Debug, Default, Clone)]
@@ -276,9 +283,13 @@ fn fourcc_text(value: Option<&[u8]>) -> Option<u32> {
     (!code.is_empty() && code.len() <= 4).then(|| fourcc(code.as_bytes()))
 }
 
-/// A value's whole number: fields 3 (signed) and 9 (unsigned) of a variant.
-fn whole_number(value: Option<&[u8]>) -> Option<u64> {
-    value.and_then(|value| proto::number(value, 3).or_else(|| proto::number(value, 9)))
+/// A value's whole number, fields 3 (signed) and 9 (unsigned) of a
+/// variant, and which of [`SIGNED`] and [`UNSIGNED`] it is.
+fn number_and_kind(value: Option<&[u8]>) -> Option<(u64, u32)> {
+    let value = value?;
+    [SIGNED, UNSIGNED]
+        .into_iter()
+        .find_map(|kind| Some((proto::number(value, kind)?, kind)))
 }
 
 fn entity(value: Option<&[u8]>) -> Option<EntityId> {
@@ -311,12 +322,14 @@ impl AccountFields {
             key::AWAY_SINCE => self.away_since = seconds(value),
             key::BUSY => self.busy = boolean(value),
             key::APPEAR_OFFLINE => {}
-            field => match whole_number(value) {
-                Some(number) => {
+            field => match number_and_kind(value) {
+                Some((number, kind)) => {
                     self.numbers.insert(field, number);
+                    self.kinds.insert(field, kind);
                 }
                 None => {
                     self.numbers.remove(&field);
+                    self.kinds.remove(&field);
                 }
             },
         }
@@ -816,6 +829,19 @@ impl Presences {
             .collect()
     }
 
+    /// How the server holds avatars' numbers: [`SIGNED`] or [`UNSIGNED`],
+    /// as most accounts it told of have theirs. `None` until one has.
+    pub fn avatar_kind(&self) -> Option<u32> {
+        let field = self.avatar_field()?;
+        let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
+        for fields in self.accounts.values() {
+            if let Some(kind) = fields.kinds.get(&field) {
+                *counts.entry(*kind).or_default() += 1;
+            }
+        }
+        counts.into_iter().max_by_key(|(_, count)| *count).map(|(kind, _)| kind)
+    }
+
     /// The avatar of `account`: `None` if it has none, or the default one.
     pub fn avatar(&self, account: u64) -> Option<u32> {
         avatar_number(self.accounts.get(&account)?, self.avatar_field()?)
@@ -929,6 +955,24 @@ pub fn publish(rpc: &mut impl Rpc, own: u64, status: OwnStatus, now: u64) -> Res
         let since = Writer::new().number(3, now.saturating_mul(1_000_000));
         request = request.message(2, set(key::AWAY_SINCE, since));
     }
+    rpc.call(SERVICE, method::UPDATE, &request.finish())?;
+    Ok(())
+}
+
+/// Shows friends avatar `avatar` as the account's, written in its field as
+/// the server holds avatars: `kind`, from [`Presences::avatar_kind`]. The
+/// default avatar is [`DEFAULT_AVATAR`].
+pub fn publish_avatar(rpc: &mut impl Rpc, own: u64, avatar: u32, kind: u32) -> Result<(), Error> {
+    let Some(field) = key::AVATAR else {
+        return Err(Error::LoginServer("the avatar's field is not known".to_owned()));
+    };
+    if ![SIGNED, UNSIGNED].contains(&kind) {
+        return Err(Error::LoginServer("the avatar's number is of no known kind".to_owned()));
+    }
+    let value = Writer::new().number(kind, avatar.into());
+    let request = Writer::new()
+        .message(1, EntityId::account(own).write())
+        .message(2, set(field, value));
     rpc.call(SERVICE, method::UPDATE, &request.finish())?;
     Ok(())
 }
@@ -1270,6 +1314,33 @@ mod tests {
 
     fn number(value: u64) -> Option<Writer> {
         Some(Writer::new().number(3, value))
+    }
+
+    #[test]
+    fn the_avatar_is_written_as_the_server_holds_avatars() {
+        let mut presences = Presences::new();
+        assert_eq!(presences.avatar_kind(), None);
+        let unsigned = |value: u64| Some(Writer::new().number(UNSIGNED, value));
+        presences.apply(&account(1, vec![operation(1, 13, 0, unsigned(40))]));
+        presences.apply(&account(2, vec![operation(1, 13, 0, unsigned(1))]));
+        presences.apply(&account(3, vec![operation(1, 13, 0, number(7))]));
+        assert_eq!(presences.avatar_kind(), Some(UNSIGNED));
+        assert_eq!(presences.avatar(1), Some(40));
+
+        let mut server = FakeServer::default();
+        publish_avatar(&mut server, 77, 312, UNSIGNED).unwrap();
+        let (service, method, body) = &server.asked[0];
+        assert_eq!((*service, *method), (SERVICE, method::UPDATE));
+        assert_eq!(EntityId::read(proto::bytes(body, 1).unwrap()), Some(EntityId::account(77)));
+        let operations = proto::all_bytes(body, 2);
+        assert_eq!(operations.len(), 1);
+        let change = read_change(operations[0]).unwrap();
+        assert_eq!((change.program, change.group, change.field), (key::BATTLE_NET, 1, 13));
+        assert_eq!(proto::number(change.value.unwrap(), UNSIGNED), Some(312));
+        assert_eq!(proto::number(change.value.unwrap(), SIGNED), None);
+        // Nothing goes out in a form the server was not seen to use.
+        assert!(publish_avatar(&mut server, 77, 312, 5).is_err());
+        assert_eq!(server.asked.len(), 1);
     }
 
     fn account(account: u64, operations: Vec<Writer>) -> ServerCall {

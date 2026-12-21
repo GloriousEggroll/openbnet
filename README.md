@@ -68,6 +68,13 @@ client, and a new BattleTag shows once the page is left. Account Settings
 opens in the browser, signed in with a token the login server makes for
 that one use.
 
+Pressing the account's picture opens "Select an Avatar", as in the
+official client: Blizzard's avatars, filtered by game if you like, from its
+public avatar list. The one you press goes into the status friends see, so
+their clients show it. How the server takes it is still to be confirmed
+on a real account; if friends do not see it, the lines starting with
+`openbnet: the avatar` in the terminal say how it was sent.
+
 Friends, their status and the bell come over the connection to Blizzard's
 login server that the official client also keeps open while it runs
 (`crates/openbnet-social`): the friends list with favorites, whether each

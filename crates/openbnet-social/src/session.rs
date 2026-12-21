@@ -149,6 +149,15 @@ impl Social {
     ) -> Result<(), Error> {
         presence::publish(rpc, own, status, now)
     }
+
+    /// Shows friends `avatar` as the account's, in the form the server was
+    /// seen to hold avatars in: without one seen, nothing is sent.
+    pub fn publish_avatar<R: Rpc>(&self, rpc: &mut R, own: u64, avatar: u32) -> Result<(), Error> {
+        let Some(kind) = self.presences.avatar_kind() else {
+            return Err(Error::LoginServer("no account's avatar was seen yet".to_owned()));
+        };
+        presence::publish_avatar(rpc, own, avatar, kind)
+    }
 }
 
 /// Every change, so far; here so that the bell can leave some out later.

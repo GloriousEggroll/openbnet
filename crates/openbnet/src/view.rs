@@ -31,6 +31,7 @@ use crate::theme;
 use crate::web_pane::probe;
 
 mod add_friend;
+mod avatar_picker;
 mod profile;
 mod app_settings;
 mod chat;
@@ -733,6 +734,7 @@ pub use social::{FRIENDS_WINDOW_SIZE, friends_window, wish_list};
 pub use profile::{SENT_REQUESTS_SIZE, sent_requests};
 pub use setup::{SIZE as SETUP_SIZE, window as setup};
 pub use add_friend::{FIELD as ADD_FRIEND_FIELD, SIZE as ADD_FRIEND_SIZE, window as add_friend};
+pub use avatar_picker::{SIZE as AVATAR_PICKER_SIZE, window as avatar_picker};
 pub use social::NOTE_FIELD as FRIEND_NOTE;
 pub use group::DIALOG_FIELD;
 pub use gif::{SEARCH_ID as GIF_SEARCH, scroll_to as gif_scroll_to};

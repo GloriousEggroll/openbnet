@@ -705,6 +705,8 @@ pub enum Window {
     Popout(u64),
     /// "Add a Friend".
     AddFriend,
+    /// "Select an Avatar".
+    AvatarPicker,
     /// A profile: a friend's, or the account's own.
     Profile,
     /// "Friends of …": a friend's friends.

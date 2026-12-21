@@ -4184,3 +4184,88 @@ fn art_in_the_band() {
         render_sized(&app, &name, Size::new(1280.0, 800.0));
     }
 }
+
+/// A round avatar of one colour, as the avatars come.
+fn avatar_handle(color: [u8; 3]) -> iced::widget::image::Handle {
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(RgbImage::from_pixel(64, 64, Rgb(color)))
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    let size = crate::avatars::SIZE;
+    iced::widget::image::Handle::from_rgba(
+        size,
+        size,
+        crate::avatars::round(bytes.get_ref(), size).unwrap(),
+    )
+}
+
+#[test]
+fn avatar_picker_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), Settings::default());
+    app.account = signed_in();
+    // With `OPENBNET_SNAPSHOT_AVATARS` naming openbnet's avatar cache, the
+    // real ones, for a look by eye: they stay out of the repository.
+    let real = std::env::var_os("OPENBNET_SNAPSHOT_AVATARS").map(std::path::PathBuf::from);
+    let manifest = match &real {
+        Some(dir) => {
+            let transport = openbnet_core::transport::MemoryTransport::new();
+            crate::avatars::load_manifest(dir, &transport, std::time::SystemTime::now()).unwrap()
+        }
+        None => {
+            let hash = |n: u32| format!("{n:032x}");
+            let ids: Vec<u32> = (2..=31).collect();
+            let hashes = ids.iter().map(|id| format!("\"{id}\":\"{}\"", hash(*id)));
+            let list = |ids: &[u32]| {
+                ids.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(",")
+            };
+            let json = format!(
+                r#"{{"avatarUrl":"/static/avatar/hashed/{{avatarId}}.jpg",
+                "avatarHashes":{{"1":"{}",{}}},"avatarMetaData":{{"5":{{"name":"Made up"}}}},
+                "avatarCollection":{{"app":["1"],"bnet":["2"],"wow":[{}],"d3":[{}]}}}}"#,
+                hash(1),
+                hashes.collect::<Vec<_>>().join(","),
+                list(&ids[1..16]),
+                list(&ids[16..]),
+            );
+            crate::avatars::Manifest::parse(json.as_bytes()).unwrap()
+        }
+    };
+    let manifest = std::sync::Arc::new(manifest);
+    app.avatars.manifest_loaded(Ok(manifest.clone()));
+    let own = profile().account_id.unwrap();
+    let mut accounts = std::collections::BTreeMap::new();
+    accounts.insert(own, 5);
+    app.avatars.set_accounts(accounts);
+    let mut games = app.avatar_games();
+    games.insert(0, crate::app::AvatarGame { code: String::new(), name: "All Games".to_owned() });
+    app.avatar_picker =
+        Some(crate::app::AvatarPicker { window: iced::window::Id::unique(), game: None, games });
+    for (n, id) in app.avatars_to_choose().into_iter().enumerate() {
+        let picture = match &real {
+            Some(dir) => crate::avatars::load_picture(
+                dir,
+                &openbnet_core::transport::MemoryTransport::new(),
+                &manifest,
+                id,
+            ),
+            None => Ok(avatar_handle([(40 * n % 255) as u8, 90, 200 - (5 * n % 150) as u8])),
+        };
+        // One still loading shows its place.
+        if n != 7 && id != crate::avatars::DEFAULT {
+            app.avatars.picture_loaded(id, picture);
+        }
+    }
+    let picker = app.avatar_picker.clone().unwrap();
+    let size = crate::view::AVATAR_PICKER_SIZE;
+    write(crate::view::avatar_picker(&app, &picker), "avatar-picker", size);
+    let mut filtered = picker.clone();
+    filtered.game = Some("d3".to_owned());
+    app.avatar_picker = Some(filtered.clone());
+    write(
+        crate::view::avatar_picker(&app, &filtered),
+        "avatar-picker-filtered",
+        crate::view::AVATAR_PICKER_SIZE,
+    );
+}

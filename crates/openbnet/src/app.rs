@@ -499,6 +499,30 @@ pub struct FriendsOf {
     pub pending: Vec<String>,
 }
 
+/// "Select an Avatar", the window for choosing the account's avatar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarPicker {
+    pub window: window::Id,
+    /// The game whose avatars alone show, by its product code.
+    pub game: Option<String>,
+    /// What the filter offers: every game, then each game.
+    pub games: Vec<AvatarGame>,
+}
+
+/// A game in the filter of "Select an Avatar".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarGame {
+    /// Its product code, as the manifest has it.
+    pub code: String,
+    pub name: String,
+}
+
+impl std::fmt::Display for AvatarGame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
 /// The "Add a Friend" window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddFriend {
@@ -681,6 +705,12 @@ pub enum Message {
     OpenChats,
     /// Opens the conversation with the friend with this id.
     StartChat(String),
+    /// Opens "Select an Avatar", or brings it forward.
+    OpenAvatarPicker,
+    /// Shows only the avatars of this game, or with `None` all.
+    AvatarFilter(Option<String>),
+    /// Makes this avatar the account's, and closes the window.
+    ChooseAvatar(u32),
     /// Opens the "Add a Friend" window, or brings it forward.
     OpenAddFriend,
     AddFriendTarget(String),
@@ -1501,6 +1531,7 @@ pub struct App {
     pub friend_card: Option<FriendCard>,
     pub friend_menu: Option<FriendMenu>,
     pub add_friend: Option<AddFriend>,
+    pub avatar_picker: Option<AvatarPicker>,
     pub profile: Option<ProfileWindow>,
     pub friends_of: Option<FriendsOf>,
     pub friend_dialog: Option<FriendDialog>,
@@ -1731,6 +1762,7 @@ impl App {
             friend_card: None,
             friend_menu: None,
             add_friend: None,
+            avatar_picker: None,
             profile: None,
             friends_of: None,
             friend_dialog: None,
@@ -1948,6 +1980,8 @@ impl App {
             t!("Chats and Groups · OpenBattlenet").to_owned()
         } else if Some(id) == self.window(Window::AddFriend) {
             t!("Add a Friend · OpenBattlenet").to_owned()
+        } else if Some(id) == self.window(Window::AvatarPicker) {
+            t!("Select an Avatar · OpenBattlenet").to_owned()
         } else if Some(id) == self.friends_window {
             t!("Friends · OpenBattlenet").to_owned()
         } else if Some(id) == self.window(Window::SentRequests) {
@@ -1981,6 +2015,8 @@ impl App {
             crate::view::popout(self, *popout)
         } else if let Some(add) = self.add_friend.as_ref().filter(|add| add.window == id) {
             crate::view::add_friend(self, add)
+        } else if let Some(picker) = self.avatar_picker.as_ref().filter(|p| p.window == id) {
+            crate::view::avatar_picker(self, picker)
         } else if Some(id) == self.friends_window {
             crate::view::friends_window(self)
         } else if let Some(sent) = self.sent_requests.as_ref().filter(|s| s.window == id) {
@@ -3536,8 +3572,52 @@ impl App {
                 self.avatars.set_accounts(accounts);
                 self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
+            Message::Social(link::Update::AvatarSet(avatar)) => {
+                if let Some(own) = self.own_account() {
+                    self.avatars.set_account(own, avatar);
+                }
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
+            }
+            Message::OpenAvatarPicker => {
+                if let Some(picker) = &self.avatar_picker {
+                    return window::gain_focus(picker.window);
+                }
+                if !self.may_change_avatar() {
+                    return Task::none();
+                }
+                let size = crate::view::AVATAR_PICKER_SIZE;
+                let (id, open) = window::open(own_window(size, size, false));
+                self.avatar_picker =
+                    Some(AvatarPicker { window: id, game: None, games: Vec::new() });
+                self.refresh_avatar_picker();
+                Task::batch([
+                    open.discard(),
+                    self.avatars.load(&self.paths.cache_dir, &self.web_transport),
+                ])
+            }
+            Message::AvatarFilter(game) => {
+                if let Some(picker) = &mut self.avatar_picker {
+                    picker.game = game.filter(|code| !code.is_empty());
+                }
+                // Those of the game first, now that they show.
+                self.refresh_avatar_picker();
+                self.avatars.load(&self.paths.cache_dir, &self.web_transport)
+            }
+            Message::ChooseAvatar(avatar) => {
+                // Closing it forgets it.
+                let Some(picker) = &self.avatar_picker else { return Task::none() };
+                let picker = picker.clone();
+                if self.may_change_avatar() {
+                    self.ask_link(link::Request::SetAvatar(avatar));
+                }
+                window::close(picker.window)
+            }
             Message::AvatarManifest(result) => {
                 self.avatars.manifest_loaded(result);
+                // Opened before the manifest was there.
+                if self.avatar_picker.is_some() {
+                    self.refresh_avatar_picker();
+                }
                 self.avatars.load(&self.paths.cache_dir, &self.web_transport)
             }
             Message::AvatarLoaded { id, result } => {
@@ -6775,6 +6855,10 @@ impl App {
                 } else if self.window(Window::AddFriend) == Some(id) {
                     self.add_friend = None;
                     return Task::none();
+                } else if self.window(Window::AvatarPicker) == Some(id) {
+                    self.avatar_picker = None;
+                    self.avatars.want(Vec::new());
+                    return Task::none();
                 } else if self.friends_window == Some(id) {
                     // Closed by the user: the list goes back into the client.
                     self.friends_window = None;
@@ -6907,6 +6991,7 @@ impl App {
             Window::Chats => self.chats.window,
             Window::Popout(peer) => self.chats.popout(peer).map(|popout| popout.window),
             Window::AddFriend => self.add_friend.as_ref().map(|add| add.window),
+            Window::AvatarPicker => self.avatar_picker.as_ref().map(|picker| picker.window),
             Window::Friends => self.friends_window,
             Window::SentRequests => self.sent_requests.as_ref().map(|sent| sent.window),
             Window::Profile => self.profile.as_ref().map(|profile| profile.window),
@@ -7704,6 +7789,75 @@ impl App {
         self.notifications.apply([notifications::Change::Added(notification.clone())]);
         self.ask_link(link::Request::Notify(notification));
         self.keep_notification_marks()
+    }
+
+    /// Whether the avatar can be changed now: only through the login
+    /// server, and with the friends list there, as the official client.
+    pub fn may_change_avatar(&self) -> bool {
+        self.link.is_some() && self.friends.is_some() && self.own_account().is_some()
+    }
+
+    /// What "Select an Avatar" offers, once the manifest is there; and
+    /// loading the pictures it shows.
+    fn refresh_avatar_picker(&mut self) {
+        let mut games = self.avatar_games();
+        if !games.is_empty() {
+            games.insert(0, AvatarGame { code: String::new(), name: t!("All Games").to_owned() });
+        }
+        if let Some(picker) = &mut self.avatar_picker {
+            picker.games = games;
+        }
+        self.avatars.want(self.avatars_to_choose());
+    }
+
+    /// The games in the filter of "Select an Avatar", by name.
+    pub fn avatar_games(&self) -> Vec<AvatarGame> {
+        let Some(manifest) = self.avatars.manifest() else { return Vec::new() };
+        let mut games: Vec<AvatarGame> = manifest
+            .collections()
+            .keys()
+            .filter(|code| code.as_str() != crate::avatars::DEFAULT_COLLECTION)
+            .map(|code| AvatarGame { code: code.clone(), name: self.avatar_game_name(code) })
+            .collect();
+        games.sort_by_key(|game| {
+            (game.code != crate::avatars::BATTLE_NET, game.name.to_lowercase())
+        });
+        games
+    }
+
+    /// What a game of the avatar manifest is called: the catalog's name,
+    /// else its code as it is.
+    fn avatar_game_name(&self, code: &str) -> String {
+        if code == crate::avatars::BATTLE_NET {
+            return "Battle.net".to_owned();
+        }
+        self.shelf
+            .title_for_product(code)
+            .map(|(title, _)| self.shelf.name_of(title).to_owned())
+            .unwrap_or_else(|| code.to_uppercase())
+    }
+
+    /// The avatars "Select an Avatar" shows, in order: the default one,
+    /// then those of the chosen game, or of every game.
+    pub fn avatars_to_choose(&self) -> Vec<u32> {
+        let Some(manifest) = self.avatars.manifest() else { return Vec::new() };
+        let default = crate::avatars::DEFAULT;
+        let game = self.avatar_picker.as_ref().and_then(|picker| picker.game.as_deref());
+        let mut shown = vec![default];
+        let games = self.avatar_games();
+        let codes = games
+            .iter()
+            .map(|game| game.code.as_str())
+            .filter(|code| game.is_none_or(|chosen| chosen == *code));
+        for code in codes {
+            let ids = manifest.collections().get(code).into_iter().flatten();
+            for id in ids {
+                if !shown.contains(id) {
+                    shown.push(*id);
+                }
+            }
+        }
+        shown
     }
 
     fn ask_link(&mut self, request: link::Request) {
@@ -12093,6 +12247,50 @@ mod tests {
         app.settings.client.countdown = false;
         let _ = app.after_launch();
         assert_eq!(app.flow.phase, model::Phase::Exiting);
+    }
+
+    #[test]
+    fn the_avatar_chosen_goes_to_the_server_and_shows_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        app.account.as_mut().unwrap().profile.account_id = Some(42);
+        // Without the login server it cannot be changed.
+        send(&mut app, Message::OpenAvatarPicker);
+        assert!(app.avatar_picker.is_none());
+        let (sender, asked) = std::sync::mpsc::channel();
+        app.link = Some(sender);
+        app.friends = Some(Vec::new());
+        assert!(app.may_change_avatar());
+
+        let manifest = br#"{"avatarUrl":"/static/avatar/hashed/{avatarId}.jpg",
+            "avatarHashes":{"1":"00000000000000000000000000000001",
+                "20":"00000000000000000000000000000020","21":"00000000000000000000000000000021",
+                "662":"00000000000000000000000000000662"},
+            "avatarMetaData":{"21":{"name":"Made up"}},
+            "avatarCollection":{"wow":["21","20"],"bnet":["662"],"app":["1"]}}"#;
+        let manifest = crate::avatars::Manifest::parse(manifest).unwrap();
+        send(&mut app, Message::AvatarManifest(Ok(std::sync::Arc::new(manifest))));
+        send(&mut app, Message::OpenAvatarPicker);
+        let picker = app.avatar_picker.clone().unwrap();
+        // Every game, Battle.net's own first; and the default avatar first.
+        let codes: Vec<&str> = picker.games.iter().map(|game| game.code.as_str()).collect();
+        assert_eq!(codes, ["", "bnet", "wow"]);
+        assert_eq!(app.avatars_to_choose(), [1, 662, 21, 20]);
+        send(&mut app, Message::AvatarFilter(Some("wow".to_owned())));
+        assert_eq!(app.avatars_to_choose(), [1, 21, 20]);
+        send(&mut app, Message::AvatarFilter(Some(String::new())));
+        assert_eq!(app.avatars_to_choose(), [1, 662, 21, 20]);
+
+        send(&mut app, Message::ChooseAvatar(21));
+        assert!(matches!(asked.try_recv(), Ok(link::Request::SetAvatar(21))));
+        send(&mut app, Message::Social(link::Update::AvatarSet(21)));
+        assert_eq!(app.avatars.of(42), Some(21));
+        // The default one is none.
+        send(&mut app, Message::Social(link::Update::AvatarSet(1)));
+        assert_eq!(app.avatars.of(42), None);
+        send(&mut app, Message::WindowClosed(picker.window));
+        assert!(app.avatar_picker.is_none());
     }
 
     #[test]

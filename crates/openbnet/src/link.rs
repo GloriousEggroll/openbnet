@@ -57,6 +57,8 @@ pub enum Update {
     /// The avatar each account has chosen, by account: friends' and the
     /// account's own. Those without one are left out.
     Avatars(BTreeMap<u64, u32>),
+    /// The server took this avatar as the account's.
+    AvatarSet(u32),
     /// Where the texts are that say what friends do in a game.
     StatusTexts(rich_presence::File),
     /// The server refused something the user asked: what to tell them.
@@ -219,6 +221,9 @@ pub enum Request {
     GameToken { program: String, reply: TokenReply },
     /// Show friends this status.
     Publish(Presence),
+    /// Show friends this avatar as the account's: its number in the
+    /// manifest.
+    SetAvatar(u32),
     /// The bell was opened.
     Seen,
     /// A notification was taken off the bell.
@@ -875,6 +880,9 @@ fn follow(
                     if let Some(own) = own {
                         publish(connection, own, chosen);
                     }
+                }
+                Ok(Request::SetAvatar(avatar)) => {
+                    set_avatar(connection, &social, own, avatar, updates);
                 }
                 Ok(Request::Report { account, reason, text, block }) => {
                     let sent = submit_report(connection, account, reason, &text);
@@ -2358,6 +2366,34 @@ fn publish(connection: &mut LoginConnection, own: u64, presence: Presence) {
     }
 }
 
+/// Shows friends `avatar` as the account's, or tells the user it could not.
+fn set_avatar(
+    connection: &mut LoginConnection,
+    social: &Social,
+    own: Option<u64>,
+    avatar: u32,
+    updates: &UnboundedSender<Update>,
+) {
+    let set = match own {
+        Some(own) => social.publish_avatar(connection, own, avatar),
+        None => Err(AccountError::LoginServer("the account's number is not known".to_owned())),
+    };
+    match set {
+        Ok(()) => {
+            // How it went out, for when friends do not see it: no numbers.
+            let kind = social.presences.avatar_kind();
+            let how = if kind == Some(presence::UNSIGNED) { "unsigned" } else { "signed" };
+            eprintln!("openbnet: the avatar was set, as an {how} number");
+            let _ = updates.unbounded_send(Update::AvatarSet(avatar));
+        }
+        Err(error) => {
+            eprintln!("openbnet: the avatar was not set: {error}");
+            let refused = t!("The avatar could not be changed.").to_owned();
+            let _ = updates.unbounded_send(Update::Refused(refused));
+        }
+    }
+}
+
 fn show(social: &Social, updates: &UnboundedSender<Update>) {
     let friends = social
         .friends
@@ -2405,6 +2441,11 @@ fn print_field_counts(presences: &Presences) {
     match field {
         Some(field) => eprintln!("openbnet: the avatar field: {field} ({how})"),
         None => eprintln!("openbnet: no avatar field: none fits on its own"),
+    }
+    match presences.avatar_kind() {
+        Some(presence::UNSIGNED) => eprintln!("openbnet: avatars are held as unsigned numbers"),
+        Some(_) => eprintln!("openbnet: avatars are held as signed numbers"),
+        None => eprintln!("openbnet: no avatar seen yet"),
     }
 }
 
