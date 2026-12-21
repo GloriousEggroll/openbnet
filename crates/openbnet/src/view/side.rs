@@ -32,7 +32,7 @@ const HEADER: f32 = 46.0;
 const MARGIN: f32 = 10.0;
 /// Of a page's entry, and of a favorite's.
 const ENTRY: f32 = 36.0;
-const FAVORITE: f32 = 38.0;
+pub(crate) const FAVORITE: f32 = 38.0;
 /// Beside the favorites, for the bar that scrolls them.
 const SCROLLER: f32 = 8.0;
 /// Letters of a name that fit beside its icon and its badge.

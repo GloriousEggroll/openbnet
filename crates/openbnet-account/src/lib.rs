@@ -416,8 +416,8 @@ impl Error {
 
 impl Account {
     /// Uses `<data_dir>/account`, and the desktop's keyring (Secret Service)
-    /// for credentials; on a system without one, they are in owner-only
-    /// files there. Touches nothing until a method needs to.
+    /// for credentials, which are kept nowhere else: without a keyring, a
+    /// sign-in is not kept. Touches nothing until a method needs to.
     ///
     /// Methods that need credentials may ask the user to unlock the keyring
     /// and wait for it, so do not call them on a user interface's thread.

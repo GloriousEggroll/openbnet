@@ -116,6 +116,18 @@ impl<T: Transport> Cdn<T> {
         })
     }
 
+    /// Downloads the loose object `encoding_key` of a build with
+    /// `no-frame-encoding`, which has no BLTE header: the MD5 of what is
+    /// stored is the key. Not decoded.
+    pub fn frameless_object(&self, encoding_key: &Key) -> Result<Vec<u8>> {
+        self.first_success(|base| {
+            let url = self.data_url(base, encoding_key);
+            let bytes = self.transport.get(&url, DATA_LIMIT)?;
+            encoding_key.verify(url, &bytes)?;
+            Ok(bytes)
+        })
+    }
+
     /// Downloads, decodes and verifies the loose object `encoding_key`,
     /// whose decoded bytes must hash to `content_key`. Decoded output is
     /// bounded by `limit`.

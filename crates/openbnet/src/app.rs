@@ -89,6 +89,19 @@ impl Paths {
     }
 }
 
+/// What the login server said when asked for the login of a game the account
+/// has only through Xbox Game Pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GamePass {
+    Asking,
+    /// It gave one: the account may play the game.
+    Given,
+    /// It refused: the account may not, at least not now.
+    Refused,
+    /// No answer, for this reason.
+    NotKnown(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Home,
@@ -892,6 +905,8 @@ pub enum Message {
     HelperChecked(bool),
     /// What there is for signing a game in that is about to start.
     LoginFound(&'static str, Handoff, License, Found),
+    /// What the login server said about the game of a title in Game Pass.
+    GamePassChecked(&'static str, GamePass),
     CancelGameSignIn,
     GameSignedIn(Result<GameToken, AccountError>),
     /// "Update" on a product.
@@ -1334,6 +1349,9 @@ pub struct App {
     pub umu: Option<Result<String, String>>,
     /// A folder dialog is open.
     pub locating: bool,
+    /// What the login server said when asked for the login of a game the
+    /// account has only through Xbox Game Pass, if anything, by title id.
+    pub game_pass: BTreeMap<&'static str, GamePass>,
     /// Which window shows and what runs; see [`Flow`].
     pub flow: Flow,
     /// Steps the ring in the login window has turned.
@@ -1620,6 +1638,7 @@ impl App {
             next_toast: 0,
             umu: None,
             locating: false,
+            game_pass: BTreeMap::new(),
             flow: Flow::default(),
             spins: 0,
             account: None,
@@ -2144,8 +2163,9 @@ impl App {
 
     /// What the open game shows to those who do not have it.
     pub fn starter(&self) -> Option<&content::Starter> {
-        (self.has_game(self.title) == Some(false))
-            .then(|| self.presentation(self.product()).map(|shown| &shown.starter))?
+        // A game in Game Pass is shown as one of the account's own, to install.
+        let lacks = self.has_game(self.title) == Some(false) && !self.in_game_pass(self.title);
+        lacks.then(|| self.presentation(self.product()).map(|shown| &shown.starter))?
     }
 
     /// The shop's page in the place of the news.
@@ -2399,7 +2419,40 @@ impl App {
         let Some((title, _)) = self.shelf.title_for_product(product) else {
             return true;
         };
-        title.free_to_play || self.library().is_none() || self.has_game(title) == Some(true)
+        title.free_to_play
+            || self.library().is_none()
+            || self.has_game(title) == Some(true)
+            || self.in_game_pass(title)
+    }
+
+    /// Whether the catalog says Xbox Game Pass includes `title`.
+    fn listed_in_game_pass(&self, title: &Title) -> bool {
+        self.shelf.get(title.id).is_some_and(shelf::Entry::in_game_pass)
+    }
+
+    /// Whether the account may play `title` through Xbox Game Pass: the
+    /// catalog says Game Pass includes it, and the login server gave its login
+    /// (see [`App::check_game_pass`]). The account site does not list such
+    /// games among the account's own.
+    fn in_game_pass(&self, title: &Title) -> bool {
+        self.listed_in_game_pass(title) && self.game_pass.get(title.id) == Some(&GamePass::Given)
+    }
+
+    /// Whether `product` is in Game Pass and the account site does not list
+    /// it among the account's games, member or not.
+    fn listed_only_in_game_pass(&self, product: &str) -> bool {
+        self.shelf.title_for_product(product).is_some_and(|(title, _)| {
+            let unlisted = !title.free_to_play && self.has_game(title) != Some(true);
+            self.listed_in_game_pass(title) && unlisted
+        })
+    }
+
+    /// Whether the account has `product` only through Xbox Game Pass, as far
+    /// as openbnet can tell.
+    fn only_through_game_pass(&self, product: &str) -> bool {
+        self.shelf.title_for_product(product).is_some_and(|(title, _)| {
+            self.in_game_pass(title) && !title.free_to_play && self.has_game(title) != Some(true)
+        })
     }
 
     /// Whether a CD key for `product` is registered in the account.
@@ -2441,6 +2494,10 @@ impl App {
                 let name = self.shelf.product_name(needed);
                 Some(t!("Install {name} first. This adds to it.", name = name))
             }
+            None if self.only_through_game_pass(product) => Some(
+                t!("Included with Xbox Game Pass. Playing it needs an active membership on the account.")
+                    .to_owned(),
+            ),
             Some(Installed::Missing { root }) => {
                 Some(t!("The game is no longer at {folder}.", folder = root.display()))
             }
@@ -4400,6 +4457,10 @@ impl App {
             Message::Stop(product) => self.stop_game(product),
             Message::HelperChecked(has_helper) => {
                 self.has_helper = Some(has_helper);
+                Task::none()
+            }
+            Message::GamePassChecked(id, answer) => {
+                self.game_pass.insert(id, answer);
                 Task::none()
             }
             Message::LoginFound(product, handoff, license, found) => {
@@ -6588,6 +6649,7 @@ impl App {
                 };
                 Task::batch([
                     play,
+                    self.check_game_pass(),
                     self.catch_up_library(),
                     self.follow_region(),
                     self.open_game_sign_in(),
@@ -7830,7 +7892,43 @@ impl App {
         let show = self.show_page(Page::Game);
         self.settings.selected_title = Some(title.id.to_owned());
         let saved = self.save();
-        Task::batch([show, saved, self.look_up_new()])
+        Task::batch([show, saved, self.look_up_new(), self.check_game_pass()])
+    }
+
+    /// Asks the login server for the login of the open game, when the account
+    /// has it only through Xbox Game Pass: the account site lists no such game
+    /// and nothing else says whether the account is a member, but the login
+    /// server gives a login only to those who may play. The login is not used.
+    fn check_game_pass(&mut self) -> Task<Message> {
+        let title = self.title;
+        let asked = self.game_pass.contains_key(title.id);
+        let may_ask = self.settings.client.online_services && !self.signed_in_elsewhere;
+        let unlisted = self.library().is_some() && self.has_game(title) != Some(true);
+        if asked || !may_ask || !self.listed_in_game_pass(title) || !unlisted {
+            return Task::none();
+        }
+        let Some((handoff, _)) = self.handoff(self.product()) else {
+            return Task::none();
+        };
+        self.game_pass.insert(title.id, GamePass::Asking);
+        let store = self.store.clone();
+        let program = handoff.program();
+        Task::perform(
+            backend::blocking(move || {
+                let answer = match store.game_token(&program) {
+                    Ok(Some(_)) => GamePass::Given,
+                    Err(error) if error.is_refusal() => GamePass::Refused,
+                    Ok(None) => GamePass::NotKnown("a sign-in is needed first".to_owned()),
+                    Err(error) => GamePass::NotKnown(error.to_string()),
+                };
+                eprintln!("openbnet: Game Pass login for {program}: {answer:?}");
+                Ok(answer)
+            }),
+            move |answer| {
+                let answer = answer.unwrap_or_else(|error| GamePass::NotKnown(error.to_string()));
+                Message::GamePassChecked(title.id, answer)
+            },
+        )
     }
 
     /// Shows a version of a game: the page it belongs to, with it selected.
@@ -9247,6 +9345,28 @@ impl App {
             // Warcraft Rumble: the code the official client uses for them.
             None if title.free_to_play || self.library().is_some_and(|l| title.is_owned(|id| l.owns(id))) => {
                 handoff::unbound_license(product, &client)?
+            }
+            // A game in Game Pass the official client's log names.
+            None if self.listed_only_in_game_pass(product) && !variant.test
+                && let Some(license) = handoff::unbound_license(product, &client) =>
+            {
+                license
+            }
+            // Another game of the publisher's catalog in Game Pass, which the
+            // account site does not list: under the code the catalog files it
+            // under. The login server says whether the account may play it.
+            None if self.listed_only_in_game_pass(product) && !variant.test => {
+                let entry = self.shelf.get(title.id)?;
+                let program = entry.game.as_ref().filter(|_| entry.is_outside())?.id.clone();
+                License {
+                    key: format!("{program}-{client}"),
+                    program,
+                    title: None,
+                    name: String::new(),
+                    region: client.clone(),
+                    game: String::new(),
+                    status: None,
+                }
             }
             None => return None,
         };
@@ -10702,6 +10822,58 @@ mod tests {
         assert_eq!((primary.label, primary.press), ("Not Compatible", None));
         let _ = app.update(Message::Install("nina"));
         assert!(app.install.is_none());
+        // Not even when Game Pass includes it.
+        let game = openbnet_content::Game {
+            id: "NINA".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["nina".to_owned()],
+            game_pass: true,
+            ..Default::default()
+        };
+        app.shelf.update(&[game], |_| None);
+        app.game_pass.insert(shelf::intern(&shelf::outside_id("NINA")), GamePass::Given);
+        assert_eq!(app.primary("nina").press, None);
+        let _ = app.update(Message::Install("nina"));
+        assert!(app.install.is_none());
+    }
+
+    #[test]
+    fn a_game_in_game_pass_is_installed_and_signed_in_without_a_license() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let game = |game_pass| openbnet_content::Game {
+            id: "ARK".to_owned(),
+            name: "An Outside Game".to_owned(),
+            products: vec!["ark".to_owned()],
+            game_pass,
+            ..Default::default()
+        };
+        app.shelf.update(&[game(false)], |_| None);
+        assert_eq!(app.primary("ark").press, None, "the account does not have it");
+        assert!(app.handoff("ark").is_none());
+
+        app.shelf.update(&[game(true)], |_| None);
+        assert_eq!(app.primary("ark").press, None, "nothing says the account may play it");
+        // Battle.net's services are off, so the login server is not asked.
+        let id = shelf::intern(&shelf::outside_id("ARK"));
+        app.settings.client.online_services = false;
+        send(&mut app, Message::SelectTitle(id));
+        assert!(app.game_pass.is_empty());
+        // With them on, it is, once.
+        app.settings.client.online_services = true;
+        send(&mut app, Message::SelectTitle(id));
+        assert_eq!(app.game_pass.get(id), Some(&GamePass::Asking));
+
+        send(&mut app, Message::GamePassChecked(id, GamePass::Refused));
+        assert_eq!(app.primary("ark").press, None, "the login server refused");
+        send(&mut app, Message::GamePassChecked(id, GamePass::Given));
+        assert_eq!(app.primary("ark").press, Some(Press::Install));
+        assert!(app.button_hint("ark").unwrap().contains("Game Pass"));
+        let (handoff, license) = app.handoff("ark").unwrap();
+        assert_eq!((handoff.program().as_str(), license.region.as_str()), ("ARK", "GLOBAL"));
+        // Its page has Install, not the shop's choice of products.
+        assert_eq!(app.product(), "ark");
+        assert!(app.starter().is_none());
     }
 
     #[test]

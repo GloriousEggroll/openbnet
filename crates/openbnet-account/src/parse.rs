@@ -253,6 +253,75 @@ pub fn title_for_title_id(title_id: u32) -> Option<&'static Title> {
     catalog::title_for_product(&product_for_code(&code)).map(|(title, _)| title)
 }
 
+/// Prints the shape of the account's subscriptions to stderr, to learn how
+/// the site lists one such as Xbox Game Pass: the keys of each entry with the
+/// kind of their values, and the words of keys that name a kind or a state.
+/// Numbers, ids and dates are never printed.
+pub(crate) fn describe_subscriptions(value: &Value) {
+    let Some(subscriptions) = find_array(value, "subscriptions") else {
+        eprintln!("openbnet: subscriptions: none listed; the reply: {}", layout(value, 0));
+        return;
+    };
+    eprintln!("openbnet: subscriptions: {}", subscriptions.len());
+    for (index, entry) in subscriptions.iter().enumerate() {
+        eprintln!("openbnet: subscription {index}: {}", shape(entry, 0));
+    }
+}
+
+/// Only the field names of `value`, two levels deep, and how long its lists
+/// are: no values at all.
+fn layout(value: &Value, depth: usize) -> String {
+    match value {
+        Value::Object(map) if depth < 2 => {
+            let fields: Vec<String> =
+                map.iter().map(|(key, value)| format!("{key}:{}", layout(value, depth + 1))).collect();
+            format!("{{{}}}", fields.join(", "))
+        }
+        Value::Object(map) => format!("{{{} fields}}", map.len()),
+        Value::Array(items) => format!("[{}]", items.len()),
+        Value::String(_) => "string".to_owned(),
+        Value::Number(_) => "number".to_owned(),
+        Value::Bool(_) => "bool".to_owned(),
+        Value::Null => "null".to_owned(),
+    }
+}
+
+fn shape(value: &Value, depth: usize) -> String {
+    match value {
+        Value::Object(map) if depth < 3 => {
+            let fields: Vec<String> = map
+                .iter()
+                .map(|(key, value)| match value {
+                    Value::String(text) if is_wording(key) && !text.chars().any(|c| c == '@') => {
+                        format!("{key}={:?}", text.chars().take(40).collect::<String>())
+                    }
+                    _ => format!("{key}:{}", shape(value, depth + 1)),
+                })
+                .collect();
+            format!("{{{}}}", fields.join(", "))
+        }
+        Value::Object(_) => "object".to_owned(),
+        Value::Array(items) => match items.first() {
+            Some(first) if depth < 3 => format!("[{}; {}]", shape(first, depth + 1), items.len()),
+            _ => format!("[{}]", items.len()),
+        },
+        Value::String(_) => "string".to_owned(),
+        Value::Number(_) => "number".to_owned(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Null => "null".to_owned(),
+    }
+}
+
+/// Keys whose values are the site's words, not the account's data.
+fn is_wording(key: &str) -> bool {
+    const WORDS: [&str; 9] =
+        ["type", "status", "state", "name", "product", "title", "tier", "kind", "category"];
+    const PERSONAL: [&str; 6] = ["tag", "account", "email", "user", "date", "time"];
+    let key = key.to_ascii_lowercase();
+    WORDS.iter().any(|word| key.contains(word))
+        && !PERSONAL.iter().any(|word| key.contains(word))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +469,22 @@ mod tests {
         assert_eq!(accounts[1].account_name, None);
         assert_eq!(accounts[1].account_id, None);
         assert_eq!(accounts[1].region_id, None);
+    }
+
+    #[test]
+    fn a_subscription_is_described_without_its_data() {
+        let entry = json!({"id": 123, "productName": "Some Pass", "status": "ACTIVE",
+                           "battleTagName": "Someone#1", "endDate": "2027", "nested": {"a": [1]}});
+        let line = shape(&entry, 0);
+        assert!(line.contains(r#"productName="Some Pass""#) && line.contains(r#"status="ACTIVE""#));
+        assert!(!line.contains("123") && !line.contains("Someone") && !line.contains("2027"));
+        assert!(line.contains("nested:{a:[number; 1]}"));
+    }
+
+    #[test]
+    fn the_layout_has_no_values() {
+        let value = json!({"data": {"gameAccounts": [{"name": "Someone"}], "count": 4}});
+        assert_eq!(layout(&value, 0), "{data:{count:number, gameAccounts:[1]}}");
     }
 
     #[test]

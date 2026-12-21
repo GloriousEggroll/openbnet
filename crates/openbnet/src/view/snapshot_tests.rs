@@ -3816,6 +3816,44 @@ mod own_look {
         );
     }
 
+    /// Also where the list has been scrolled, which moves the rows but not
+    /// where the pointer is said to be.
+    #[test]
+    fn a_favorite_is_dragged_in_a_scrolled_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = own(with_installs(dir.path()));
+        let ids: Vec<_> = app.favorites().iter().map(|title| title.id).collect();
+        let name = app.shelf.name_of(app.favorites()[0]);
+        let size = Size::new(1280.0, 520.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, client(&app));
+        let first = ui.find(name).unwrap().bounds().center();
+        // Scrolled by one row, so that the second row is where the first was.
+        ui.point_at(first);
+        let down = mouse::ScrollDelta::Pixels { x: 0.0, y: -crate::view::side::FAVORITE };
+        ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: down })]);
+        let row = |index: usize| {
+            Point::new(first.x, first.y + (index as f32 - 1.0) * crate::view::side::FAVORITE)
+        };
+        let (from, to) = (row(4), row(2));
+        assert!(from.y < size.height - 60.0 && ids.len() * 38 > 260, "{ids:?}");
+        ui.point_at(from);
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+        // Above the middle of the one it goes before.
+        let to = Point::new(from.x, to.y - 5.0);
+        ui.point_at(to);
+        ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: to })]);
+        ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+        let moved: Vec<_> = ui
+            .into_messages()
+            .filter(|message| matches!(message, Message::MoveFavorite { .. }))
+            .collect();
+        assert!(
+            matches!(moved[..], [Message::MoveFavorite { id, before }]
+                if id == ids[4] && before == Some(ids[2])),
+            "{moved:?}"
+        );
+    }
+
     /// The card right of a favorite is reached from it, and starts the game.
     #[test]
     fn the_card_of_a_favorite_can_be_reached() {

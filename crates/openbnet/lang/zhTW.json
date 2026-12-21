@@ -449,6 +449,7 @@
   "Notification Categories": "通知類別",
   "Notification Settings": "通知設定",
   "Not Owned": "未擁有",
+  "Included with Xbox Game Pass. Playing it needs an active membership on the account.": "包含在 Xbox Game Pass 中。帳號需要有效的會員資格才能遊玩。",
   "Contains Ricochet anti-cheat, which is not compatible with Linux": "包含與 Linux 不相容的 Ricochet 反作弊",
   "OpenBattlenet needs a desktop keyring, such as GNOME Keyring or KDE Wallet, to keep your sign-in, and none is running.": "OpenBattlenet 需要桌面金鑰圈（例如 GNOME Keyring 或 KDE Wallet）來保存你的登入資訊，但目前沒有正在執行的金鑰圈。",
   "Xbox Game Pass": "Xbox Game Pass",

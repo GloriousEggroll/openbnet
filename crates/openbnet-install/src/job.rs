@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Brings a folder to the current build of a product.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::unix::fs::{FileExt, PermissionsExt};
@@ -33,6 +33,9 @@ use crate::{Error, Order, build_info, disk, pool};
 const REQUEST: u64 = 16 << 20;
 #[cfg(test)]
 const REQUEST: u64 = 4 << 10;
+/// The most a file's header may have where the chunks are objects of their
+/// own: one of 68 GB has 2.5 MB.
+const HEADER_LIMIT: u64 = 64 << 20;
 /// Unneeded bytes that are downloaded rather than starting a new request.
 const GAP: u64 = 256 << 10;
 /// Downloaded objects that may be lost if the computer is switched off.
@@ -45,7 +48,7 @@ const NOTE: &str = ".openbnet-install.json";
 
 /// Remembers the size of the whole, so that progress continues after a
 /// pause where it was.
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 struct Note {
     build: String,
     download: u64,
@@ -86,6 +89,12 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     let (build_bytes, cdn_bytes) = (cdn.config_bytes(&build_key)?, cdn.config_bytes(&cdn_key)?);
     let build = BuildConfig::parse(&build_bytes)?;
     let cdn_config = CdnConfig::parse(&cdn_bytes)?;
+    // Some games keep part of their files encrypted, under keys the version's
+    // key ring on the CDN gives.
+    if let Some(ring) = version.key_ring.as_deref().filter(|ring| !ring.is_empty()) {
+        let text = cdn.config_bytes(&Key::parse(ring, "KeyRing")?)?;
+        openbnet_tact::keys::add_key_ring(&String::from_utf8_lossy(&text));
+    }
 
     let installed = Install::detect(root)?;
     let old = installed.as_ref().and_then(|install| install.build(&order.product));
@@ -107,24 +116,35 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
         let all = packs.keys().map(|tag| (tag.clone(), true)).collect();
         TagQuery::parse(&with_packs(&tags, &all))
     });
+    // A build whose files are listed in a database of their own has them all
+    // in the folder, and no storage.
+    let containerless = config.containerless || plan::is_frameless(&build);
     let data = root.join(&config.data_dir);
     let objects_dir = data.join("data");
-    if !config.containerless && store::is_in_use(&objects_dir) {
+    if !containerless && store::is_in_use(&objects_dir) {
         return Err(Error::InUse("The game, or another program that uses its files,".into()));
     }
 
     check(counters)?;
     let encoding = cdn.encoding_table(&build)?;
-    let contents = plan::contents(&cdn, &build, &encoding, &config, &query, declined.as_ref())?;
+    let declined_query = declined.as_ref();
+    let contents = plan::contents(
+        &cdn, &cdn_config, &build, &encoding, &config, &query, declined_query, counters,
+    )?;
     drop(encoding);
     check(counters)?;
 
-    let store = (!config.containerless).then(|| open_store(&objects_dir, counters)).transpose()?;
+    let store = (!containerless).then(|| open_store(&objects_dir, counters)).transpose()?;
     let missing = Missing::find(root, &contents, store.as_ref(), counters)?;
     let wanted = missing.objects.iter().map(|(key, _)| *key);
-    let wanted: HashSet<Key> = wanted.chain(missing.files.iter().map(|f| f.encoding)).collect();
+    let mut wanted: HashSet<Key> =
+        wanted.chain(missing.files.iter().map(|f| f.encoding)).collect();
+    // The chunks of files to download, which only their headers name.
+    if let Some(chunks) = contents.chunks.as_ref().filter(|_| !missing.files.is_empty()) {
+        wanted.extend(chunks.values().copied());
+    }
     let keep = data.join("indices");
-    let keep = (!config.containerless).then_some(keep.as_path());
+    let keep = (!containerless).then_some(keep.as_path());
     let places = plan::places(&cdn, &cdn_config, &wanted, keep, counters)?;
     let place = |key: &Key| places.get(key).copied();
 
@@ -132,7 +152,9 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     let size = |key: &Key| place(key).map_or(0, |place| place.size);
     let object_bytes: u64 = missing.objects.iter().map(|(key, _)| size(key)).sum();
     let file_bytes: u64 = missing.files.iter().map(|file| file.size).sum();
-    let download = object_bytes + missing.files.iter().map(|f| size(&f.encoding)).sum::<u64>();
+    let chunks_of = |file: &PlainFile| file.frameless.map_or(0, |(_, stored)| stored);
+    let download = object_bytes
+        + missing.files.iter().map(|f| size(&f.encoding) + chunks_of(f)).sum::<u64>();
     let write = object_bytes + file_bytes;
     if let Some(free) = disk::free_space(root)
         && free < write.saturating_add(RESERVE)
@@ -146,6 +168,8 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     let loader = Loader {
         root,
         cdn: &cdn,
+        chunks: contents.chunks.as_ref(),
+        places: &places,
         archives: cdn_config.archives()?,
         store: store.as_ref(),
         unsaved: AtomicU64::new(0),
@@ -196,10 +220,11 @@ pub fn run(order: &Order, transport: &dyn Transport, counters: &Counters) -> Res
     // The game is complete from here on: what follows only tidies up.
     crate::record::write(root, &order.product);
     if let Some(old) = old_build.filter(|old| *old != version.build_config) {
-        let _ = remove_old_files(root, &cdn, &old, &config, &query, &contents.files);
+        let _ = remove_old_files(root, &cdn, &cdn_config, &old, &config, &query, &contents.files);
     }
     if let Some(all) = &declined {
-        let _ = remove_old_files(root, &cdn, &version.build_config, &config, all, &contents.files);
+        let build_key = &version.build_config;
+        let _ = remove_old_files(root, &cdn, &cdn_config, build_key, &config, all, &contents.files);
     }
     if let Some(store) = &store {
         // Other products in the folder may need objects this one does not.
@@ -398,6 +423,18 @@ enum Task {
     Object(Key, Option<Place>),
     File(PlainFile, Option<Place>),
     Part(Arc<Big>, Vec<(ChunkInfo, u64, u64)>),
+    /// A chunk of a file of a build with `no-frame-encoding`, which is an
+    /// object of its own, and where in the file it goes.
+    Chunk(Arc<Split>, ChunkInfo, u64),
+}
+
+/// A file of a build with `no-frame-encoding` that is being written.
+struct Split {
+    plain: PlainFile,
+    staged: PathBuf,
+    file: File,
+    /// Chunks still to come.
+    left: AtomicUsize,
 }
 
 /// Something too big to hold in memory, written in parts.
@@ -418,6 +455,9 @@ enum Target {
 struct Loader<'a> {
     root: &'a Path,
     cdn: &'a Cdn<&'a dyn Transport>,
+    /// See [`Contents::chunks`](plan::Contents::chunks).
+    chunks: Option<&'a HashMap<Key, Key>>,
+    places: &'a HashMap<Key, Place>,
     archives: Vec<Key>,
     store: Option<&'a Store>,
     /// Bytes written since the storage was last saved.
@@ -478,11 +518,15 @@ impl Loader<'_> {
                 self.store(&key, &bytes)?;
                 self.count_write(size);
             }
+            Task::File(file, place) if file.frameless.is_some() => {
+                self.frameless_file(file, place, queue)?;
+            }
             Task::File(file, place) => match place {
                 Some(place) if place.size > REQUEST => self.split(file, place, queue)?,
                 _ => self.small_file(&file, place)?,
             },
             Task::Part(big, chunks) => self.part(&big, &chunks)?,
+            Task::Chunk(split, chunk, at) => self.chunk(&split, &chunk, at)?,
         }
         Ok(())
     }
@@ -518,6 +562,78 @@ impl Loader<'_> {
         put(&staged, &content)?;
         make_executable(&file.path, &staged);
         self.count_write(file.size);
+        Ok(())
+    }
+
+    /// An object of a build with `no-frame-encoding`, as stored.
+    fn frameless_object(&self, key: &Key, place: Option<Place>) -> Result<Vec<u8>, Error> {
+        match place {
+            Some(Place { archive: Some(archive), offset, size }) => {
+                let check = |bytes: &[u8]| Ok(key.verify("object", bytes)?);
+                self.range(archive as usize, offset, size, check)
+            }
+            _ => self.retry(|| Ok(self.cdn.frameless_object(key)?)),
+        }
+    }
+
+    /// Reads the header of a file of a build with `no-frame-encoding`, and
+    /// makes a task of each of its chunks, which are objects of their own.
+    fn frameless_file(
+        &self,
+        plain: PlainFile,
+        place: Option<Place>,
+        queue: &pool::Queue<Task>,
+    ) -> Result<(), Error> {
+        let Some((header_key, _)) = plain.frameless else { return Err(Error::Incomplete) };
+        let stored = self.frameless_object(&plain.encoding, place)?;
+        self.count_download(stored.len() as u64);
+        let header = blte::decode_frameless(&stored, HEADER_LIMIT)?;
+        header_key.verify("BLTE header", &header)?;
+        let chunks = blte::chunk_table(&header)?;
+        if chunks.iter().map(|chunk| u64::from(chunk.decoded_size)).sum::<u64>() != plain.size {
+            return Err(Error::Incomplete);
+        }
+        let staged = disk::temporary(&disk::place(self.root, &plain.path));
+        let failed = |error| Error::write(&staged, error);
+        if let Some(folder) = staged.parent() {
+            fs::create_dir_all(folder).map_err(failed)?;
+        }
+        let file = File::create(&staged).map_err(failed)?;
+        file.set_len(plain.size).map_err(failed)?;
+        if chunks.is_empty() {
+            make_executable(&plain.path, &staged);
+            return Ok(());
+        }
+        let left = AtomicUsize::new(chunks.len());
+        let split = Arc::new(Split { plain, staged, file, left });
+        let mut at = 0;
+        let mut tasks = Vec::with_capacity(chunks.len());
+        for chunk in chunks {
+            tasks.push(Task::Chunk(split.clone(), chunk, at));
+            at += u64::from(chunk.decoded_size);
+        }
+        queue.add(tasks.into_iter().rev());
+        Ok(())
+    }
+
+    /// Downloads a chunk of a file of a build with `no-frame-encoding` and
+    /// writes it in its place.
+    fn chunk(&self, split: &Split, chunk: &ChunkInfo, at: u64) -> Result<(), Error> {
+        // The checksum of the chunk as stored is the content key of the object.
+        let key = self.chunks.and_then(|chunks| chunks.get(&chunk.checksum));
+        let key = *key.ok_or(Error::Incomplete)?;
+        let place = self.places.get(&key).copied();
+        let stored = self.frameless_object(&key, place)?;
+        let encoded = blte::decode_frameless(&stored, u64::from(chunk.encoded_size))?;
+        let content = blte::decode_one(chunk, &encoded)?;
+        self.count_download(stored.len() as u64);
+        let written = split.file.write_all_at(&content, at);
+        written.map_err(|error| Error::write(&split.staged, error))?;
+        self.count_write(content.len() as u64);
+        if split.left.fetch_sub(1, Ordering::AcqRel) == 1 {
+            split.file.sync_data().map_err(|error| Error::write(&split.staged, error))?;
+            make_executable(&split.plain.path, &split.staged);
+        }
         Ok(())
     }
 
@@ -779,6 +895,7 @@ fn ranges(objects: Vec<(Key, Option<Place>)>) -> Vec<Task> {
 fn remove_old_files(
     root: &Path,
     cdn: &Cdn<&dyn Transport>,
+    cdn_config: &CdnConfig,
     old: &str,
     config: &ProductConfig,
     query: &TagQuery,
@@ -789,7 +906,7 @@ fn remove_old_files(
     let lower = |path: &Path| path.to_string_lossy().to_lowercase();
     let needed: HashSet<String> = new.iter().map(|file| lower(&file.path)).collect();
     let counters = Counters::new();
-    for file in plan::plain_files(cdn, &build, &encoding, config, query)? {
+    for file in plan::plain_files(cdn, cdn_config, &build, &encoding, config, query, &counters)? {
         let path = disk::place(root, &file.path);
         if !needed.contains(&lower(&file.path)) && is_intact(&path, &file, &counters) {
             let _ = fs::remove_file(path);
