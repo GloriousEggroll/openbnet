@@ -200,12 +200,7 @@ jobs:
       - name: Build .src.rpm and .rpm
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          set -o pipefail
-          if ! just rpm 2>&1 | tee /tmp/rpm.log; then
-            msg=$(tail -n 60 /tmp/rpm.log | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
-            echo "::error title=rpm build failure::$msg"
-            exit 1
-          fi
+          just rpm
 
       - name: Lint
         run: just rpm-lint
