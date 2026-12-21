@@ -22,7 +22,7 @@ license=('GPL-3.0-or-later' 'GPL-3.0-only' 'CC-BY-4.0' 'Unicode-3.0')
 makedepends=('cairo' 'cargo' 'cmake' 'git' 'glib2' 'glibc' 'gtk4' 'libgcc'
              'libsoup3' 'libxkbcommon' 'pango' 'pkgconf' 'python'
              'webkitgtk-6.0' 'wpewebkit')
-checkdepends=('python' 'xorg-server-xvfb')
+checkdepends=('dbus' 'python' 'xorg-server-xvfb')
 options=('!lto' '!debug')
 source=("$_srcname::git+file://${startdir}/../..")
 sha256sums=('SKIP')

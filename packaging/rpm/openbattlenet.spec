@@ -32,6 +32,7 @@ BuildRequires:  cmake
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  /usr/bin/pkg-config
+BuildRequires:  dbus-daemon
 BuildRequires:  desktop-file-utils
 BuildRequires:  python3
 BuildRequires:  xorg-x11-server-Xvfb
