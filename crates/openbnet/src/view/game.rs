@@ -261,7 +261,7 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
 /// through it, like the official client: with Xbox Game Pass's logo as
 /// Battle.net serves it, and in words until that is there.
 fn game_pass_line<'a>(app: &App) -> Option<Element<'a, Message>> {
-    if !app.only_through_game_pass(app.product()) {
+    if !app.shows_game_pass(app.product()) {
         return None;
     }
     let info = icon(Icon::Info, 13, theme::TEXT_SOFT);

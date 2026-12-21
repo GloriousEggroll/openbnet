@@ -64,6 +64,12 @@ impl Entry {
         library.licenses.iter().find(|it| it.program.eq_ignore_ascii_case(&game.id))
     }
 
+    /// Whether the account bought the game, as far as its purchase history
+    /// says: see [`bought`].
+    pub fn is_bought(&self, library: &Library) -> bool {
+        bought(self, library)
+    }
+
     pub fn is_owned(&self, library: &Library) -> bool {
         // A game with a CD key is the account's with the key.
         let game = openbnet_core::classic::find(self.title.default);
@@ -87,6 +93,23 @@ impl Entry {
 }
 
 /// A name without trademark signs, case and double spaces, for comparing.
+/// Whether the account bought `entry`'s game, as far as the library says.
+/// For a game of another publisher, only its purchase history counts: a game
+/// account alone does not say it was bought, as playing it through Xbox Game
+/// Pass makes one too. Blizzard's own are owned as ever: one bought long ago
+/// or given may be missing from that history.
+fn bought(entry: &Entry, library: &Library) -> bool {
+    if !entry.is_outside() {
+        return entry.is_owned(library);
+    }
+    let Some(game) = &entry.game else { return false };
+    library.entries.iter().any(|owned| {
+        owned.evidence == openbnet_account::Evidence::Purchase
+            && owned.title.is_none()
+            && plain_name(&owned.name) == plain_name(&game.name)
+    })
+}
+
 fn plain_name(name: &str) -> String {
     let plain: String = name
         .chars()
