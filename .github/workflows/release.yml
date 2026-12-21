@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds OpenBattlenet's packages for Fedora 44 and 45, Ubuntu 26.04 and
+# 26.10 and Arch Linux, x86_64 only, each in a container of that release, and
+# attaches them to the GitHub release of the tag.
+#
+# Starts on a pushed tag "v<version>", whose version must be the workspace's
+# in Cargo.toml, or by hand for a tag that exists ("Run workflow").
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  CARGO_TERM_COLOR: never
+
+jobs:
+  source:
+    name: Source tarball
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      rpm: ${{ steps.version.outputs.rpm }}
+      arch: ${{ steps.version.outputs.arch }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - id: version
+        name: Version of the tag
+        run: |
+          version=${TAG#v}
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          if [ "$version" != "$cargo" ]; then
+            echo "::error::tag $TAG is not the version in Cargo.toml, $cargo"
+            exit 1
+          fi
+          case $version in
+            *[!0-9A-Za-z.-]*) echo "::error::odd version: $version"; exit 1 ;;
+          esac
+          {
+            echo "version=$version"
+            echo "rpm=$(echo "$version" | tr - '~')"
+            echo "arch=$(echo "$version" | tr - _)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Tarball
+        run: |
+          name=openbattlenet-${{ steps.version.outputs.version }}
+          git archive --format=tar.gz --prefix="$name/" -o "$name.tar.gz" HEAD
+      - uses: actions/upload-artifact@v5
+        with:
+          name: source
+          path: openbattlenet-*.tar.gz
+          if-no-files-found: error
+
+  gamelogin:
+    name: openbnet-gamelogin.exe
+    needs: source
+    runs-on: ubuntu-latest
+    # The Windows program is the same for every distribution: built once.
+    container: docker.io/library/fedora:44
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+      - name: Tools
+        run: >
+          dnf -y install cargo rust rust-std-static-x86_64-pc-windows-gnu
+          mingw64-gcc mingw64-winpthreads-static
+      - name: Build
+        run: |
+          tar xf openbattlenet-*.tar.gz
+          cd openbattlenet-${{ needs.source.outputs.version }}
+          cargo build --release --locked -p openbnet-gamelogin \
+            --target x86_64-pc-windows-gnu
+          cp target/x86_64-pc-windows-gnu/release/openbnet-gamelogin.exe "$GITHUB_WORKSPACE/"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: gamelogin
+          path: openbnet-gamelogin.exe
+          if-no-files-found: error
+
+  fedora:
+    name: Fedora ${{ matrix.release }}
+    needs: [source, gamelogin]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['44', '45']
+    container: docker.io/library/fedora:${{ matrix.release }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+          path: rpmbuild/SOURCES
+      - uses: actions/download-artifact@v5
+        with:
+          name: gamelogin
+          path: rpmbuild/SOURCES
+      - name: Tools
+        # Terra has the WPE WebKit that openbnet-webpane needs.
+        run: |
+          dnf -y install --nogpgcheck \
+            --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' terra-release
+          dnf -y install rpm-build 'dnf-command(builddep)'
+      - name: Build
+        run: |
+          top=$GITHUB_WORKSPACE/rpmbuild
+          tar xf "$top"/SOURCES/openbattlenet-*.tar.gz -C "$RUNNER_TEMP"
+          spec=$RUNNER_TEMP/openbattlenet-${{ needs.source.outputs.version }}/packaging/fedora/openbattlenet.spec
+          dnf -y builddep \
+            --define "pkg_version ${{ needs.source.outputs.rpm }}" \
+            --define "source_version ${{ needs.source.outputs.version }}" "$spec"
+          rpmbuild -bb --define "_topdir $top" \
+            --define "pkg_version ${{ needs.source.outputs.rpm }}" \
+            --define "source_version ${{ needs.source.outputs.version }}" "$spec"
+          mkdir out && cp "$top"/RPMS/x86_64/*.rpm out/
+      - uses: actions/upload-artifact@v5
+        with:
+          name: fedora-${{ matrix.release }}
+          path: out/*.rpm
+          if-no-files-found: error
+
+  ubuntu:
+    name: Ubuntu ${{ matrix.release }}
+    needs: [source, gamelogin]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['26.04', '26.10']
+    container: docker.io/library/ubuntu:${{ matrix.release }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+      - uses: actions/download-artifact@v5
+        with:
+          name: gamelogin
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get -y install --no-install-recommends ca-certificates build-essential \
+            cmake pkg-config cargo-1.97 rustc-1.97 dpkg-dev libgtk-4-dev libwebkitgtk-6.0-dev
+          # The default Rust of 26.04 is too old.
+          echo /usr/lib/rust-1.97/bin >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          tar xf openbattlenet-*.tar.gz
+          cd openbattlenet-${{ needs.source.outputs.version }}
+          cargo build --release --locked -p openbnet -p openbnet-webview -p openbnet-voice
+          sh packaging/debian/build-deb.sh ${{ needs.source.outputs.rpm }} \
+            "$GITHUB_WORKSPACE/openbnet-gamelogin.exe" "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ubuntu-${{ matrix.release }}
+          path: out/*.deb
+          if-no-files-found: error
+
+  arch:
+    name: Arch Linux
+    needs: [source, gamelogin]
+    runs-on: ubuntu-latest
+    container: docker.io/library/archlinux:latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+          path: build
+      - uses: actions/download-artifact@v5
+        with:
+          name: gamelogin
+          path: build
+      - name: Tools
+        # makepkg wants every dependency of the PKGBUILD installed.
+        run: |
+          version=${{ needs.source.outputs.version }}
+          tar xf build/openbattlenet-"$version".tar.gz -C build --strip-components=3 \
+            openbattlenet-"$version"/packaging/arch/PKGBUILD
+          pacman -Syu --noconfirm --needed base-devel $(
+            . build/PKGBUILD && echo "${depends[@]}" "${makedepends[@]}")
+          useradd -m builder
+      - name: Build
+        # makepkg does not run as root.
+        run: |
+          version=${{ needs.source.outputs.version }}
+          chown -R builder build
+          cd build
+          su builder -c "PKG_VERSION=${{ needs.source.outputs.arch }} SOURCE_VERSION=$version makepkg --noconfirm"
+          mkdir ../out && cp ./*.pkg.tar.zst ../out/
+      - uses: actions/upload-artifact@v5
+        with:
+          name: arch
+          path: out/*.pkg.tar.zst
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [source, fedora, ubuntu, arch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The Windows program is in every package; the source stays.
+          rm packages/openbnet-gamelogin.exe
+          ls -l packages
+          (cd packages && sha256sum -- * > SHA256SUMS)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" packages/* --clobber
+          else
+            case $TAG in *-*) pre=--prerelease ;; *) pre= ;; esac
+            gh release create "$TAG" packages/* --verify-tag --generate-notes \
+              --title "OpenBattlenet ${{ needs.source.outputs.version }}" $pre
+          fi

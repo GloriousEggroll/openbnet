@@ -125,6 +125,21 @@ friends, and answering friend requests. The first
 version of the install manifest is the only one supported, so products
 with a newer one (`scor`) cannot be installed. Games with encrypted plain files are untested.
 
+## Packages
+
+Each release on GitHub has packages for x86_64, built by
+`.github/workflows/release.yml` when a tag `v<version>` is pushed:
+
+| Distribution | Package |
+|---|---|
+| Fedora 44, 45 | `openbattlenet-<version>-1.fc<release>.x86_64.rpm`, and `openbattlenet-webpane`, the shop's pages, which needs WPE WebKit from [Terra](https://terra.fyralabs.com) |
+| Ubuntu 26.04, 26.10 | `openbattlenet_<version>-1~ubuntu<release>_amd64.deb`, without the shop's pages: Ubuntu has no WPE WebKit 2.x |
+| Arch Linux | `openbattlenet-<version>-1-x86_64.pkg.tar.zst` |
+
+The programs go to `/usr/bin` and `/usr/libexec/openbnet`. Without the
+shop's pages, openbattlenet opens the shop in the web browser. The packaging is
+in `packaging/`.
+
 ## Building
 
 ```sh
@@ -152,8 +167,7 @@ their own login screen.
 
 Requirements:
 
-- A Rust toolchain, 1.92 or newer (the minimum the GUI dependencies accept),
-  and a C compiler.
+- A Rust toolchain, 1.95 or newer, and a C compiler.
 - For the sign-in window, the GTK 4 and WebKitGTK 6.0 development files:
 
   | Distribution | Packages |

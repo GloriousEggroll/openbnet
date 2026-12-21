@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Built by .github/workflows/release.yml with `makepkg`, the source tarball
+# and openbnet-gamelogin.exe beside this file, and PKG_VERSION and
+# SOURCE_VERSION set: the second is the tag's, the first that with a "-" made
+# "_", which pkgver cannot hold.
+
+pkgname=openbattlenet
+pkgver=${PKG_VERSION:-0.1.0}
+_source=${SOURCE_VERSION:-$pkgver}
+pkgrel=1
+pkgdesc='Unofficial launcher for Battle.net games'
+arch=('x86_64')
+url='https://github.com/GloriousEggroll/openbnet'
+license=('GPL-3.0-or-later')
+depends=(
+    'gcc-libs'
+    'glibc'
+    'gtk4'
+    'libsoup3'
+    'libxkbcommon'
+    'python'
+    'webkitgtk-6.0'
+    'wpewebkit'
+    # Loaded while it runs: windows, drawing, sound.
+    'dbus'
+    'libglvnd'
+    'libpulse'
+    'libx11'
+    'libxcb'
+    'libxcursor'
+    'libxi'
+    'libxkbcommon-x11'
+    'wayland'
+)
+optdepends=('vulkan-icd-loader: drawing with Vulkan rather than OpenGL')
+makedepends=('cargo' 'cmake' 'pkgconf')
+# Cargo strips the programs (profile.release.strip).
+options=('!debug' '!lto')
+source=("$pkgname-$_source.tar.gz" 'openbnet-gamelogin.exe')
+noextract=('openbnet-gamelogin.exe')
+sha256sums=('SKIP' 'SKIP')
+
+build() {
+    cd "$pkgname-$_source"
+    cargo build --release --locked \
+        -p openbnet -p openbnet-webview -p openbnet-webpane -p openbnet-voice
+}
+
+package() {
+    cd "$pkgname-$_source"
+    sh packaging/install.sh "$pkgdir" /usr target/release "$srcdir/openbnet-gamelogin.exe"
+}
