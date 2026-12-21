@@ -259,12 +259,30 @@ pub fn title_for_title_id(title_id: u32) -> Option<&'static Title> {
 /// Numbers, ids and dates are never printed.
 pub(crate) fn describe_subscriptions(value: &Value) {
     let Some(subscriptions) = find_array(value, "subscriptions") else {
-        eprintln!("openbnet: subscriptions: none listed");
+        eprintln!("openbnet: subscriptions: none listed; the reply: {}", layout(value, 0));
         return;
     };
     eprintln!("openbnet: subscriptions: {}", subscriptions.len());
     for (index, entry) in subscriptions.iter().enumerate() {
         eprintln!("openbnet: subscription {index}: {}", shape(entry, 0));
+    }
+}
+
+/// Only the field names of `value`, two levels deep, and how long its lists
+/// are: no values at all.
+fn layout(value: &Value, depth: usize) -> String {
+    match value {
+        Value::Object(map) if depth < 2 => {
+            let fields: Vec<String> =
+                map.iter().map(|(key, value)| format!("{key}:{}", layout(value, depth + 1))).collect();
+            format!("{{{}}}", fields.join(", "))
+        }
+        Value::Object(map) => format!("{{{} fields}}", map.len()),
+        Value::Array(items) => format!("[{}]", items.len()),
+        Value::String(_) => "string".to_owned(),
+        Value::Number(_) => "number".to_owned(),
+        Value::Bool(_) => "bool".to_owned(),
+        Value::Null => "null".to_owned(),
     }
 }
 
@@ -461,6 +479,12 @@ mod tests {
         assert!(line.contains(r#"productName="Some Pass""#) && line.contains(r#"status="ACTIVE""#));
         assert!(!line.contains("123") && !line.contains("Someone") && !line.contains("2027"));
         assert!(line.contains("nested:{a:[number; 1]}"));
+    }
+
+    #[test]
+    fn the_layout_has_no_values() {
+        let value = json!({"data": {"gameAccounts": [{"name": "Someone"}], "count": 4}});
+        assert_eq!(layout(&value, 0), "{data:{count:number, gameAccounts:[1]}}");
     }
 
     #[test]
