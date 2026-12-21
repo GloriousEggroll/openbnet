@@ -55,7 +55,14 @@ jobs:
         run: just doc
 
       - name: Unit tests
-        run: just test
+        run: |
+          set -o pipefail
+          if ! just test 2>&1 | tee /tmp/test.log; then
+            msg=$(grep -A 20 -E '^failures:' /tmp/test.log | tail -n 50 || tail -n 50 /tmp/test.log)
+            enc=$(printf '%s\n' "$msg" | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+            echo "::error title=unit test failure::$enc"
+            exit 101
+          fi
 
       - name: Unit tests (openbnet-webview)
         env:
@@ -200,7 +207,12 @@ jobs:
       - name: Build .src.rpm and .rpm
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          just rpm
+          set -o pipefail
+          if ! just rpm 2>&1 | tee /tmp/rpm.log; then
+            msg=$(tail -n 60 /tmp/rpm.log | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+            echo "::error title=rpm build failure::$msg"
+            exit 1
+          fi
 
       - name: Lint
         run: just rpm-lint
