@@ -31,6 +31,9 @@ pub struct ShopCard {
     pub upgrade: bool,
     /// Ready to show: `From $29.99`.
     pub price: Option<String>,
+    /// Names of the editions of a product page that the account has, such as
+    /// `Cyberpunk 2077: Phantom Liberty`.
+    pub owned_editions: Vec<String>,
 }
 
 /// Asks about the cards `ids`, and about the products whose pages have the
@@ -53,7 +56,6 @@ pub(crate) fn cards(
         let url = format!("{PRODUCT_URL}?slug={name}&lang={lang}");
         let answer = http.get(&url, cookies, JSON_LIMIT);
         let (status, body) = answer.map(|reply| (reply.status, reply.body)).unwrap_or_default();
-        describe_editions(name, &body);
         if let Some(card) = product(&body) {
             found.insert(name.clone(), card);
         } else {
@@ -94,69 +96,18 @@ fn is_name(name: &str) -> bool {
 /// them is enough to have it. `None` if the shop does not say.
 fn product(body: &[u8]) -> Option<ShopCard> {
     let answer: ProductAnswer = serde_json::from_slice(body).ok()?;
-    let editions: Vec<Eligibility> =
-        answer.products.into_iter().filter_map(|edition| edition.eligibility).collect();
+    let editions: Vec<(Eligibility, Option<String>)> = answer
+        .products
+        .into_iter()
+        .filter_map(|edition| Some((edition.eligibility?, edition.name)))
+        .collect();
+    let owned = editions.iter().filter(|(edition, _)| edition.owned == Some(true));
     (!editions.is_empty()).then(|| ShopCard {
-        owned: editions.iter().any(|edition| edition.owned == Some(true)),
-        upgrade: editions.iter().any(|edition| edition.upgrade == Some(true)),
+        owned: owned.clone().next().is_some(),
+        upgrade: editions.iter().any(|(edition, _)| edition.upgrade == Some(true)),
         price: None,
+        owned_editions: owned.filter_map(|(_, name)| name.clone()).collect(),
     })
-}
-
-/// Prints what the shop says of the editions of `name` to stderr, to learn
-/// whether it tells the editions with a DLC apart: the keys of each with the
-/// kinds of their values, the words of keys that name or sort one, and its
-/// flags and license numbers. No prices, nothing about the account but whether
-/// it has the edition.
-fn describe_editions(name: &str, body: &[u8]) {
-    let value: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
-    let Some(editions) = value["products"].as_array() else { return };
-    for (index, edition) in editions.iter().enumerate() {
-        eprintln!("openbnet: shop {name} edition {index}: {}", shape(edition, 0));
-    }
-}
-
-fn shape(value: &serde_json::Value, depth: usize) -> String {
-    use serde_json::Value;
-    let wording = |key: &str| {
-        let key = key.to_ascii_lowercase();
-        ["name", "title", "type", "slug", "edition", "sku", "kind", "category"]
-            .iter()
-            .any(|word| key.contains(word))
-            && !["price", "user", "account", "email"].iter().any(|word| key.contains(word))
-    };
-    let counted = |key: &str| {
-        let key = key.to_ascii_lowercase();
-        ["licen", "entitle", "program", "title"].iter().any(|word| key.contains(word))
-    };
-    match value {
-        Value::Object(map) if depth < 3 => {
-            let fields: Vec<String> = map
-                .iter()
-                .filter(|(key, _)| !key.to_ascii_lowercase().contains("price"))
-                .map(|(key, value)| match value {
-                    Value::String(text) if wording(key) => {
-                        format!("{key}={:?}", text.chars().take(60).collect::<String>())
-                    }
-                    Value::Number(number) if counted(key) => format!("{key}={number}"),
-                    Value::Array(items) if counted(key) && items.iter().all(Value::is_number) => {
-                        format!("{key}={value}")
-                    }
-                    _ => format!("{key}:{}", shape(value, depth + 1)),
-                })
-                .collect();
-            format!("{{{}}}", fields.join(", "))
-        }
-        Value::Object(map) => format!("{{{} fields}}", map.len()),
-        Value::Array(items) => match items.first() {
-            Some(first) if depth < 3 => format!("[{}; {}]", shape(first, depth + 1), items.len()),
-            _ => format!("[{}]", items.len()),
-        },
-        Value::String(_) => "string".to_owned(),
-        Value::Number(_) => "number".to_owned(),
-        Value::Bool(flag) => flag.to_string(),
-        Value::Null => "null".to_owned(),
-    }
 }
 
 /// Visitors have the ID 0.
@@ -185,6 +136,7 @@ struct ProductAnswer {
 #[derive(Deserialize)]
 struct ProductEdition {
     eligibility: Option<Eligibility>,
+    name: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -217,6 +169,7 @@ fn parse(body: &[u8]) -> Result<HashMap<String, ShopCard>, Error> {
                 owned: eligibility.owned == Some(true),
                 upgrade: eligibility.upgrade == Some(true),
                 price: answer.price.and_then(price),
+                owned_editions: Vec::new(),
             };
             (answer.cms_id, card)
         })
@@ -264,10 +217,11 @@ mod tests {
         let some = card(
             r#"{"products":[{"id":1,"name":"Saga","eligibility":{"eligible":true,"owned":true,
                     "upgrade":false,"discounted":false,"purchaseLimitDetails":null}},
-                {"eligibility":{"upgrade":true},"x":1},{}]}"#,
+                {"name":"Saga: Gold","eligibility":{"upgrade":true},"x":1},{}]}"#,
         );
         let some = some.unwrap();
         assert!(some.owned && some.upgrade);
+        assert_eq!(some.owned_editions, ["Saga"]);
         let none = card(r#"{"products":[{"eligibility":{"owned":false}}]}"#).unwrap();
         assert!(!none.owned && !none.upgrade);
         // Nothing is known of these.

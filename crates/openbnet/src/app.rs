@@ -4350,7 +4350,8 @@ impl App {
                         }
                         let save = if changed { self.save() } else { Task::none() };
                         let web = self.show_web_of_game();
-                        return Task::batch([save, web, self.load_pictures()]);
+                        let packs = self.licensed_packs();
+                        return Task::batch([save, web, self.load_pictures(), packs]);
                     }
                     Ok(_) => {}
                     // The general offers stay.
@@ -7755,12 +7756,10 @@ impl App {
         }
         self.mine.all_asked = true;
         let titles = self.shelf.entries().iter().map(|entry| entry.title);
-        // To learn what the shop says of owned games and their DLC as well.
-        let every = std::env::var_os("OPENBNET_SHOP_ALL").is_some();
         let missing = titles.filter(|title| {
             let entry = self.shelf.get(title.id);
             let owned = self.library().zip(entry).is_some_and(|(all, entry)| entry.is_owned(all));
-            every || (!owned && !title.free_to_play && !self.is_installed(title))
+            !owned && !title.free_to_play && !self.is_installed(title)
         });
         let names = missing.flat_map(|title| self.shop_names(title));
         let names: BTreeSet<String> =
@@ -8987,7 +8986,7 @@ impl App {
             dialog.folder = folder;
         }
         let sizes = self.look_up_sizes(product, None, packs);
-        Task::batch([self.look_at_place(), sizes])
+        Task::batch([self.look_at_place(), sizes, self.licensed_packs()])
     }
 
     /// Asks how large the optional parts of a game are. That takes some
@@ -9043,6 +9042,7 @@ impl App {
             pack: pack.clone(),
             had: *had,
             wanted: *had,
+            owned: false,
         };
         let packs = known.packs.iter().map(|(pack, _)| pack.clone()).collect();
         let dialog = installer::ModifyDialog {
@@ -9058,7 +9058,36 @@ impl App {
         };
         let sizes = self.look_up_sizes(product, Some(root.clone()), packs);
         self.modify = Some(dialog);
-        sizes
+        Task::batch([sizes, self.licensed_packs()])
+    }
+
+    /// Ticks the packs for those with a license, such as a DLC, that the
+    /// account has, and asks the shop about the game's products to learn
+    /// which. A pack counts as had when an edition that the account has bears
+    /// its very name.
+    fn licensed_packs(&mut self) -> Task<Message> {
+        let owned = self.mine.cards.values().flat_map(|card| &card.owned_editions);
+        let names: Vec<&str> = owned.map(String::as_str).collect();
+        let has = |pack: &Pack| pack.titles.values().any(|title| names.contains(&title.as_str()));
+        let mut product = None;
+        if let Some(dialog) = &mut self.modify {
+            dialog.packs.owned(has);
+            product = Some(dialog.product).filter(|_| dialog.packs.has_licensed());
+        } else if let Some(dialog) = &mut self.install {
+            dialog.packs.owned(has);
+            product = Some(dialog.product).filter(|_| dialog.packs.has_licensed());
+        }
+        let Some(product) = product.filter(|_| self.signed_in()) else {
+            return Task::none();
+        };
+        let Some((title, _)) = self.shelf.title_for_product(product) else {
+            return Task::none();
+        };
+        let asked =
+            |name: &&str| self.mine.products.contains(*name) || self.mine.cards.contains_key(*name);
+        let names = self.shop_names(title).filter(|name| !asked(name)).map(str::to_owned);
+        let names: Vec<String> = names.collect();
+        self.ask_shop(Vec::new(), names)
     }
 
     /// Returns whether it was open.
@@ -11594,6 +11623,45 @@ mod tests {
         assert!(app.modify.is_none() && !app.may_modify("fenris") && !app.may_remove("fenris"));
         let _ = app.forget_updates();
         assert_eq!(app.downloads.entries().len(), 1);
+    }
+
+    #[test]
+    fn a_dlc_that_the_account_has_is_ticked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.installs.insert("fenris".to_owned(), present_at("/games/fenris"));
+        let named = |text: &str| [("default".to_owned(), text.to_owned())].into();
+        let dlc = |title: &str| Pack {
+            tags: vec![title.to_owned()],
+            is_default: false,
+            is_licensed: true,
+            titles: named(title),
+            blurbs: BTreeMap::new(),
+        };
+        let known = backend::GameLanguages {
+            installed: Some(Languages::both("enUS")),
+            offered: vec!["enUS".to_owned()],
+            packs: vec![(dlc("Saga: Isles"), false), (dlc("Saga: Depths"), false)],
+            shared: false,
+        };
+        send(&mut app, Message::GameLanguages("fenris".to_owned(), known));
+        send(&mut app, Message::Modify("fenris"));
+        let wanted = |app: &App| -> Vec<bool> {
+            app.modify.as_ref().unwrap().packs.choices.iter().map(|it| it.wanted).collect()
+        };
+        assert_eq!(wanted(&app), [false, false], "not before the shop says so");
+        let card = ShopCard {
+            owned: true,
+            owned_editions: vec!["Saga".to_owned(), "Saga: Isles".to_owned()],
+            ..ShopCard::default()
+        };
+        let asked = app.mine.account;
+        let cards = || Ok([("saga-isles".to_owned(), card.clone())].into());
+        send(&mut app, Message::ShopCardsLoaded { asked, result: cards() });
+        assert_eq!(wanted(&app), [true, false], "only the one with its name");
+        send(&mut app, Message::ChoosePack(0, false));
+        send(&mut app, Message::ShopCardsLoaded { asked, result: cards() });
+        assert_eq!(wanted(&app), [false, false], "the user's choice stays");
     }
 
     #[test]

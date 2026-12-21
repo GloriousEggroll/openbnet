@@ -97,12 +97,20 @@ pub struct Choice {
     /// Whether it is installed.
     pub had: bool,
     pub wanted: bool,
+    /// The shop says that the account has the pack, which is for those who
+    /// have a license for it.
+    pub owned: bool,
 }
 
 impl Packs {
     /// For a game to be installed.
     fn offered(packs: &[Pack]) -> Packs {
-        let choice = |pack: &Pack| Choice { pack: pack.clone(), had: false, wanted: pack.is_default };
+        let choice = |pack: &Pack| Choice {
+            pack: pack.clone(),
+            had: false,
+            wanted: pack.is_default,
+            owned: false,
+        };
         Packs { choices: packs.iter().map(choice).collect(), ..Packs::default() }
     }
 
@@ -110,6 +118,22 @@ impl Packs {
         if let Some(choice) = self.choices.get_mut(index) {
             choice.wanted = wanted;
         }
+    }
+
+    /// Ticks the packs for those with a license that the account turns out to
+    /// have, as the official client does, unless they are installed already.
+    /// One that the user has unticked stays so.
+    pub fn owned(&mut self, has: impl Fn(&Pack) -> bool) {
+        let licensed = self.choices.iter_mut().filter(|choice| choice.pack.is_licensed);
+        for choice in licensed.filter(|choice| !choice.owned && has(&choice.pack)) {
+            choice.owned = true;
+            choice.wanted |= !choice.had;
+        }
+    }
+
+    /// Whether a pack for those with a license is offered.
+    pub fn has_licensed(&self) -> bool {
+        self.choices.iter().any(|choice| choice.pack.is_licensed)
     }
 
     pub fn sized(&mut self, sizes: Option<Vec<u64>>) {
@@ -319,6 +343,7 @@ pub mod tests {
         Pack {
             tags: vec!["hires".to_owned()],
             is_default,
+            is_licensed: false,
             titles: text("Detailed Example Textures"),
             blurbs: text("For large screens with many pixels, on computers that can show them."),
         }
