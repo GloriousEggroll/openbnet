@@ -395,9 +395,12 @@ written only
 into the game's own files, encrypted as the game expects it. Whether it is
 valid only shows when you sign in to Battle.net in the game.
 
-Lord of Destruction is installed into the folder of Diablo II, which it needs,
-and starts out with the same language. The download is deleted once the game
-is installed.
+Lord of Destruction is a part of Diablo II, like the DLC of other games: if
+the account has a key for it, it is ticked in the install dialog, and Modify
+Install adds it later. Both installers are then one download of Diablo II,
+with the room that both need, after which Diablo II is installed and then Lord
+of Destruction, into the same folder and in the same language. The download is
+deleted once the games are installed.
 
 They have no updates here and no sign-in: `Diablo II.exe` starts as it is.
 Before the first start, the game's folder is written to the Windows registry of its

@@ -121,7 +121,7 @@ fn remove_classic(root: &Path, classic: &Classic) -> Result<bool, Error> {
         return Err(Error::write(root, io::Error::from(io::ErrorKind::NotFound)));
     }
     let last = classic::PROGRAM;
-    for name in CLASSIC.into_iter().filter(|name| *name != last).chain([classic::DOWNLOAD, last]) {
+    for name in CLASSIC.into_iter().filter(|name| *name != last).chain([classic::DOWNLOAD, classic::EXPANSION_DOWNLOAD, last]) {
         delete_named(root, Path::new(name), &[])?;
     }
     let _ = fs::remove_dir(root);

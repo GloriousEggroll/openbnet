@@ -2406,9 +2406,9 @@ impl App {
 
     /// The download of a game with a CD key, if it waits for that.
     pub fn installer_of(&self, product: &str) -> Option<&crate::settings::Installer> {
-        classic::find(product)?;
+        let classic = classic::find(product)?;
         let installer = self.settings.installers.get(product)?;
-        let tome = installer.root.join(classic::DOWNLOAD).join(classic::TOME);
+        let tome = classic.download_in(&installer.root).join(classic::TOME);
         tome.is_file().then_some(installer)
     }
 
@@ -8763,8 +8763,13 @@ impl App {
         self.settings.left_out.remove(product);
         self.installs.insert(product.to_owned(), installed);
         self.game_languages.remove(product);
+        let told = if text.is_empty() {
+            Task::none()
+        } else {
+            self.notify(about(&self.shelf, product, Tone::Good, text))
+        };
         Task::batch([
-            self.notify(about(&self.shelf, product, Tone::Good, text)),
+            told,
             self.save(),
             self.fill_favorites(),
             self.look_up_new(),
@@ -8780,10 +8785,20 @@ impl App {
         let expansion = classic::expansion_of(classic.product).is_some_and(|expansion| {
             saved.packs.as_ref().is_some_and(|packs| packs.get(expansion.product) == Some(&true))
         });
-        let installer =
-            crate::settings::Installer { root: saved.root, locale: saved.locale, expansion };
-        self.settings.installers.insert(saved.product, installer);
-        Task::batch([self.save(), self.find_key(classic)])
+        let installer = |expansion| crate::settings::Installer {
+            root: saved.root.clone(),
+            locale: saved.locale.clone(),
+            expansion,
+        };
+        let follows = classic::expansion_of(classic.product).filter(|_| expansion);
+        if let Some(follows) = follows {
+            self.settings.installers.insert(follows.product.to_owned(), installer(false));
+        }
+        // Only the expansion was downloaded, for a game that is there.
+        let is_there = self.is_present(classic.product);
+        let first = follows.filter(|_| is_there).unwrap_or(classic);
+        self.settings.installers.insert(saved.product.clone(), installer(expansion && !is_there));
+        Task::batch([self.save(), self.find_key(first)])
     }
 
     /// The expansion of the installed game `product` that the account has a
@@ -8791,14 +8806,15 @@ impl App {
     fn expansion_offer(&self, product: &str) -> Option<&'static Classic> {
         let expansion = classic::expansion_of(product)?;
         let is_new = !self.is_present(expansion.product)
+            && self.downloads.get(product).is_none()
             && self.downloads.get(expansion.product).is_none()
             && self.installer_of(expansion.product).is_none();
         (self.is_present(product) && is_new && self.has_classic(expansion.product) == Some(true))
             .then_some(expansion)
     }
 
-    /// Downloads the expansion of `product` into its folder, which then is
-    /// installed as the game was.
+    /// Downloads the expansion of the installed game `product` into its
+    /// folder, as a download of the game, after which it is installed.
     fn install_expansion(&mut self, product: &str) -> Task<Message> {
         let Some(expansion) = self.expansion_offer(product) else {
             return Task::none();
@@ -8808,7 +8824,8 @@ impl App {
         };
         let locale = self.settings.installers.get(product).map(|it| it.locale.clone());
         let locale = locale.unwrap_or_else(|| installer::DEFAULT_LOCALE.to_owned());
-        let saved = Saved::new(expansion.product, root.clone(), locale, Kind::Install);
+        let packs = [(expansion.product.to_owned(), true)].into();
+        let saved = Saved { packs: Some(packs), ..Saved::new(product, root.clone(), locale, Kind::Install) };
         self.downloads.add(saved);
         self.turn_downloads(true)
     }
@@ -8837,6 +8854,9 @@ impl App {
     fn key_found(&mut self, product: &'static str, key: Option<CdKey>) -> Task<Message> {
         // It is not running, only being installed.
         self.launching.remove(product);
+        if key.is_none() {
+            self.stop_installing_game_of(product);
+        }
         if let Some(key) = key {
             return self.set_up(product, key);
         }
@@ -8881,27 +8901,45 @@ impl App {
         )
     }
 
+    /// The game that the expansion `product` is a part of is not shown as
+    /// being installed any more.
+    fn stop_installing_game_of(&mut self, product: &str) {
+        let game = classic::find(product).and_then(|classic| classic.needs);
+        if let Some(game) = game.filter(|game| self.launching.get(*game) == Some(&Launching::Installing))
+        {
+            self.launching.remove(game);
+        }
+    }
+
     fn set_up_ended(
         &mut self,
         product: &'static str,
         result: Result<Installed, String>,
     ) -> Task<Message> {
         self.launching.remove(product);
+        self.stop_installing_game_of(product);
         let error = match result {
             Ok(installed) => {
                 if let Installed::Present { root, .. } = &installed {
                     let (root, text) = (root.clone(), t!("Installed and ready to play.").to_owned());
                     self.make_icons(product);
-                    let adopted = self.adopt(product, root, installed, text);
                     let wanted = self.settings.installers.get_mut(product).map(|it| {
                         std::mem::take(&mut it.expansion)
                     });
-                    let expansion = if wanted == Some(true) {
-                        self.install_expansion(product)
-                    } else {
-                        Task::none()
-                    };
-                    return Task::batch([adopted, expansion]);
+                    let follows = classic::expansion_of(product).filter(|expansion| {
+                        wanted == Some(true) && self.installer_of(expansion.product).is_some()
+                    });
+                    let adopted = self.adopt(product, root, installed, String::new());
+                    // Its expansion is installed next, and then it is ready.
+                    let next = follows.map_or_else(Task::none, |follows| self.find_key(follows));
+                    if follows.is_some_and(|it| self.launching.contains_key(it.product)) {
+                        self.launching.insert(product.to_owned(), Launching::Installing);
+                        return Task::batch([adopted, next]);
+                    }
+                    // The game that an expansion is a part of is what was installed.
+                    let game = classic::find(product).and_then(|classic| classic.needs);
+                    let told = self.notify(about(&self.shelf, game.unwrap_or(product), Tone::Good, text));
+                    return Task::batch([adopted, next, told]);
                 }
                 t!("the files are not as expected").to_owned()
             }
@@ -12449,7 +12487,8 @@ mod tests {
             let profile = Profile { account_id: None, battle_tag: None };
             app.account = Some(AccountState::new(profile, Some(library(names))));
         };
-        app.installs.insert("d2".to_owned(), present("1.14.3"));
+        let root = dir.path().join("Diablo II");
+        app.installs.insert("d2".to_owned(), present_at(root.to_str().unwrap()));
         has(&mut app, &["Diablo II"]);
         assert!(!app.is_modifiable("d2"), "without a key for the expansion");
         let facts = Facts::classic(classic::find("d2").unwrap());
@@ -12464,9 +12503,21 @@ mod tests {
         let choices = &app.modify.as_ref().unwrap().packs.choices;
         assert!(choices.len() == 1 && choices[0].wanted && !choices[0].had);
         send(&mut app, Message::StartModify);
-        let queued = app.downloads.get("d2lod").expect("the expansion is downloaded");
-        assert_eq!(queued.root(), std::path::Path::new("/games/example"));
+        // As a download of the game.
+        assert!(app.downloads.get("d2lod").is_none());
+        let saved = app.downloads.saved();
+        assert_eq!(saved.iter().map(|it| it.product.as_str()).collect::<Vec<_>>(), ["d2"]);
+        assert_eq!(saved[0].packs, Some([("d2lod".to_owned(), true)].into()));
+        assert_eq!(saved[0].root, root);
         assert!(!app.is_modifiable("d2"), "on its way");
+        // The game is there, so the expansion is installed at once.
+        let expansion = classic::find("d2lod").unwrap();
+        std::fs::create_dir_all(expansion.download_in(&root)).unwrap();
+        std::fs::write(expansion.download_in(&root).join(classic::TOME), "").unwrap();
+        fake(&app).state(openbnet_install::State::Done);
+        send(&mut app, Message::TurnDownloads);
+        assert_eq!(app.launching.get("d2lod"), Some(&Launching::Installing));
+        assert!(!app.settings.installers["d2"].expansion);
     }
 
     #[test]
@@ -12498,18 +12549,35 @@ mod tests {
         send(&mut app, Message::PlaceChecked(root.clone(), place));
         assert!(app.install.as_ref().unwrap().packs.choices[0].wanted);
         send(&mut app, Message::StartInstall);
-        std::fs::create_dir_all(root.join(classic::DOWNLOAD)).unwrap();
-        std::fs::write(root.join(classic::DOWNLOAD).join(classic::TOME), "").unwrap();
+        // One download, of both installers.
+        let saved = app.downloads.saved();
+        assert_eq!(saved.iter().map(|it| it.product.as_str()).collect::<Vec<_>>(), ["d2"]);
+        assert_eq!(saved[0].packs, Some([("d2lod".to_owned(), true)].into()));
+        let (game, expansion) = (classic::find("d2").unwrap(), classic::find("d2lod").unwrap());
+        for classic in [game, expansion] {
+            std::fs::create_dir_all(classic.download_in(&root)).unwrap();
+            std::fs::write(classic.download_in(&root).join(classic::TOME), "").unwrap();
+        }
         fake(&app).state(openbnet_install::State::Done);
         send(&mut app, Message::TurnDownloads);
+        assert!(app.downloads.get("d2lod").is_none() && app.downloads.get("d2").is_none());
         assert!(app.settings.installers["d2"].expansion, "{:?}", app.settings.installers);
         let key = classic::cd_key("2468BCDFGHJKMNPRTVWXZ24678");
-        send(&mut app, Message::KeyFound { product: "d2", key });
-        std::fs::remove_dir_all(root.join(classic::DOWNLOAD)).unwrap();
+        send(&mut app, Message::KeyFound { product: "d2", key: key.clone() });
+        std::fs::remove_dir_all(game.download_in(&root)).unwrap();
         let installed = present_at(root.to_str().unwrap());
-        send(&mut app, Message::SetUp { product: "d2", result: Ok(installed) });
-        let queued = app.downloads.get("d2lod").expect("the expansion follows");
-        assert_eq!(queued.root(), root.as_path());
+        let told = app.notices.len();
+        send(&mut app, Message::SetUp { product: "d2", result: Ok(installed.clone()) });
+        assert!(app.downloads.get("d2lod").is_none(), "it was downloaded with the game");
+        // The game is still being installed, with its expansion now.
+        assert_eq!(app.launching.get("d2"), Some(&Launching::Installing));
+        assert_eq!(app.launching.get("d2lod"), Some(&Launching::Installing));
+        assert_eq!(app.notices.len(), told, "not ready yet");
+        send(&mut app, Message::KeyFound { product: "d2lod", key });
+        std::fs::remove_dir_all(expansion.download_in(&root)).unwrap();
+        send(&mut app, Message::SetUp { product: "d2lod", result: Ok(installed) });
+        assert!(app.is_present("d2lod") && app.launching.is_empty());
+        assert_eq!(app.notices.len(), told + 1);
     }
 
     #[test]

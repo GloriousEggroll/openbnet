@@ -58,6 +58,8 @@ pub const OWNER_FILE: &str = "data\\global\\sfx\\cursor\\curindx.wav";
 
 /// Where the download is kept in the game's folder until it is unpacked.
 pub const DOWNLOAD: &str = ".openbnet-installer";
+/// Where that of an expansion is, which can be there beside the game's.
+pub const EXPANSION_DOWNLOAD: &str = ".openbnet-installer-expansion";
 /// The archive with the whole game.
 pub const TOME: &str = "Installer Tome.mpq";
 
@@ -135,6 +137,11 @@ pub fn is_expansion(product: &str) -> bool {
 }
 
 impl Classic {
+    /// The folder of its download in the game's folder `root`.
+    pub fn download_in(&self, root: &Path) -> PathBuf {
+        root.join(if self.needs.is_some() { EXPANSION_DOWNLOAD } else { DOWNLOAD })
+    }
+
     /// The version installed in `dir`, if it is there. Empty if the game
     /// does not say.
     pub fn version_in(&self, dir: &Path) -> Option<String> {

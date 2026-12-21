@@ -188,6 +188,16 @@ impl Packs {
         Some(tags.collect()).filter(|tags: &BTreeMap<_, _>| !tags.is_empty())
     }
 
+    /// The room that the ticked expansions of a game with a CD key take: they
+    /// are downloaded and installed with it.
+    pub fn expansions(&self) -> u64 {
+        let sizes = self.sizes.iter().flatten().zip(&self.choices);
+        let added = |(_, choice): &(&u64, &Choice)| {
+            choice.wanted && !choice.had && expansion_in(&choice.pack).is_some()
+        };
+        sizes.filter(added).map(|(size, _)| size).sum()
+    }
+
     /// Bytes that the changes add and free.
     pub fn change(&self) -> (u64, u64) {
         let sizes = self.sizes.iter().flatten().zip(&self.choices);
@@ -264,7 +274,7 @@ impl Dialog {
             return None;
         }
         let asked = self.facts().and_then(|facts| facts.required);
-        asked.max(self.measured)
+        asked.max(self.measured).map(|game| game + self.packs.expansions())
     }
 
     /// Whether the folder has less room than the game needs.
