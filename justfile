@@ -46,7 +46,7 @@ lint: clippy doc
 # (`openbnet-tact` spawns child processes while holding flock locks, so run its tests single-threaded;
 # `the_registry_is_imported_by_the_editor` relies on bash's `echo` and fails where /bin/sh is dash)
 test:
-    cargo test --locked --workspace \
+    OPENBNET_WEBPANE=/nonexistent cargo test --locked --workspace \
         --exclude openbnet-tact \
         --exclude openbnet-webview \
         --exclude openbnet-webpane \
