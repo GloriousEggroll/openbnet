@@ -65,6 +65,14 @@ impl Entry {
     }
 
     pub fn is_owned(&self, library: &Library) -> bool {
+        // A game with a CD key is the account's with the key.
+        let game = openbnet_core::classic::find(self.title.default);
+        if let Some(game) = game {
+            let is_it = |name: &str| {
+                openbnet_core::classic::named(name).is_some_and(|it| it.product == game.product)
+            };
+            return library.has_key_for(is_it) == Some(true);
+        }
         if !self.is_outside() {
             return self.title.is_owned(|id| library.owns(id));
         }

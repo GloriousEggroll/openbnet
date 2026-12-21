@@ -384,8 +384,10 @@ reads the line, so `~` and `$HOME` are not replaced.
 
 ## Diablo II and Lord of Destruction
 
-The version menu of Diablo II: Resurrected also has the two classic games,
-which the official client does not offer. They can only be installed if your
+Diablo II is a game of its own here, beside Diablo II: Resurrected, which the
+official client does not offer. Its page is made from the shop's public page of
+the game, with its art and features, and from that of Lord of Destruction once
+the expansion is installed. They can only be installed if your
 account has a CD key for them: Resurrected alone is not enough. Install
 downloads the game in one of its nine languages (German, English US and EU,
 Spanish, French, Italian, Korean, Polish, Traditional Chinese) and then does

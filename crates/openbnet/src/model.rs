@@ -461,6 +461,8 @@ pub fn found_message(
 /// game's name with them.
 pub fn product_name(product: &str) -> String {
     match catalog::title_for_product(product) {
+        // An expansion is a part of the game, and goes by its own name.
+        Some((_, variant)) if classic::is_expansion(product) => variant.label.to_owned(),
         Some((_, variant)) if variant.home.is_some() => {
             if variant.test {
                 format!("World of Warcraft {}", variant.label)
@@ -560,6 +562,12 @@ pub fn game_prefix(product: &str) -> Option<PathBuf> {
     }
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
     Some(Path::new(&home).join(PREFIXES).join(prefix_name(product)))
+}
+
+/// What a prefix was called before its game's title had another name: the
+/// classic Diablo II was a version of Diablo II: Resurrected.
+pub fn former_prefix(name: &str) -> Option<&'static str> {
+    (name == "d2-diablo-ii").then_some("d2-diablo-ii-resurrected")
 }
 
 fn prefix_name(product: &str) -> String {
@@ -1990,7 +1998,7 @@ eu|1|1.0|zzz
 
     #[test]
     fn an_expansion_is_no_version_of_its_own() {
-        let title = catalog::title("diablo2r").unwrap();
+        let title = catalog::title("diablo2").unwrap();
         let menu = super::version_menu(title, "d2", |_| None, |_| true);
         let values: Vec<&str> = menu
             .iter()
@@ -2009,7 +2017,8 @@ eu|1|1.0|zzz
         assert_eq!(super::prefix_name("w3"), "w3-warcraft-iii-reforged");
         // The expansion is in the folder of its game.
         assert_eq!(super::prefix_name("d2lod"), super::prefix_name("d2"));
-        assert!(super::prefix_name("d2").starts_with("d2-diablo-ii"));
+        assert_eq!(super::prefix_name("d2"), "d2-diablo-ii");
+        assert_eq!(super::former_prefix("d2-diablo-ii"), Some("d2-diablo-ii-resurrected"));
         assert_eq!(super::prefix_name("unknown"), "unknown");
         assert_eq!(super::game_prefix("fenris"), None, "not in tests");
     }

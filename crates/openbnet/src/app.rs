@@ -836,6 +836,12 @@ pub enum Message {
         content_id: String,
         page: Option<content::Page>,
     },
+    /// The shop's page of a game with a CD key; `cached`: from the disk.
+    ShopProductLoaded {
+        product: &'static str,
+        result: Result<content::Product, String>,
+        cached: bool,
+    },
     PageLoaded {
         content_id: String,
         result: Result<content::Page, String>,
@@ -1514,6 +1520,9 @@ pub struct App {
     pub catalog: Fetch,
     /// Game pages by content id.
     pub pages: HashMap<String, PageState>,
+    /// How the games with a CD key look, from the shop's pages of them,
+    /// whose features are in `pages` under [`Classic::page`].
+    pub shop_presentations: BTreeMap<&'static str, Presentation>,
     pub mine: Mine,
     /// When the library was last asked for, in seconds since the Unix epoch.
     last_look: Option<u64>,
@@ -1734,6 +1743,7 @@ impl App {
             presentations: None,
             catalog: Fetch::default(),
             pages: HashMap::new(),
+            shop_presentations: BTreeMap::new(),
             mine: Mine::default(),
             last_look: None,
             library_due: false,
@@ -2547,7 +2557,8 @@ impl App {
     }
 
     pub fn presentation(&self, product: &str) -> Option<&Presentation> {
-        self.presentations.as_ref()?.products.get(product)
+        let catalog = self.presentations.as_ref().and_then(|it| it.products.get(product));
+        catalog.or_else(|| self.shop_presentations.get(product))
     }
 
     /// How the game showing looks to those with the account's expansion.
@@ -2556,15 +2567,12 @@ impl App {
         editions.iter().find(|edition| self.settings.expansions.contains(&edition.id))
     }
 
-    /// What the page of the game showing has. The publisher has no page for
-    /// the classic games, so they have that of their title, like a test
-    /// version.
+    /// What the page of the game showing has. That of a game with a CD key
+    /// is the shop's page of its expansion once that is installed.
     fn shown(&self) -> Option<&Presentation> {
-        let product = match classic::find(self.product()) {
-            Some(_) => self.title.default,
-            None => self.product(),
-        };
-        self.presentation(product)
+        let product = self.product();
+        let expansion = classic::expansion_of(product).filter(|it| self.is_present(it.product));
+        self.presentation(expansion.map_or(product, |expansion| expansion.product))
     }
 
     /// The art behind the page of the game showing.
@@ -2594,6 +2602,12 @@ impl App {
     }
 
     fn content_id(&self) -> Option<&str> {
+        // That of a game with a CD key is known before its page is there.
+        let product = self.product();
+        let expansion = classic::expansion_of(product).filter(|it| self.is_present(it.product));
+        if let Some(classic) = expansion.or_else(|| classic::find(product)) {
+            return Some(classic.page);
+        }
         self.shown()?.content_id.as_deref()
     }
 
@@ -2658,7 +2672,9 @@ impl App {
 
     /// The upright picture of a game.
     pub fn cover(&self, entry: &shelf::Entry) -> Option<Key> {
-        let image = entry.game.as_ref()?.key_art.clone()?;
+        // That of a game with a CD key is the shop's picture of it.
+        let shop = || self.shop_presentations.get(entry.title.default)?.background.clone();
+        let image = entry.game.as_ref().and_then(|game| game.key_art.clone()).or_else(shop)?;
         Some(Key {
             image,
             slot: Slot::Cover,
@@ -2720,6 +2736,11 @@ impl App {
             }
             for card in page.featured.iter().take(news::MAX_CARDS) {
                 push(&card.image, Slot::Card);
+            }
+            for (_, cards) in &page.features {
+                for card in cards {
+                    push(&card.image, Slot::Card);
+                }
             }
             for (_, videos) in &page.videos {
                 for card in videos.iter().take(news::MAX_VIDEOS) {
@@ -4343,6 +4364,9 @@ impl App {
             Message::PageCached { content_id, page } => {
                 self.pages.entry(content_id).or_default().cached(page);
                 self.load_pictures()
+            }
+            Message::ShopProductLoaded { product, result, cached } => {
+                self.shop_product_loaded(product, result, cached)
             }
             Message::PageLoaded { content_id, result } => {
                 if let Err(error) = &result {
@@ -8178,6 +8202,7 @@ impl App {
         Task::batch([
             self.load_catalog(),
             self.load_home(),
+            self.load_shop_pages(),
             self.load_page(),
             self.load_alert(),
             self.load_rating(),
@@ -8316,11 +8341,93 @@ impl App {
         .chain(fetch)
     }
 
+    /// The pages of the games with a CD key, which their icons and covers
+    /// come from as well: first those kept, then the shop's.
+    fn load_shop_pages(&mut self) -> Task<Message> {
+        let (now, region) = (unix_now(), self.settings.region);
+        let mut tasks = Vec::new();
+        for classic in &classic::ALL {
+            let page = self.pages.entry(classic.page.to_owned()).or_default();
+            if !page.fetch.begin(now) {
+                continue;
+            }
+            let product = classic.product;
+            let slug = classic.page.trim_start_matches("shop:");
+            let content = self.content.clone();
+            let fetch = Task::perform(
+                backend::detached(move || {
+                    content.shop_product(slug, region).map_err(|error| error.to_string())
+                }),
+                move |result| Message::ShopProductLoaded { product, result, cached: false },
+            );
+            if self.shop_presentations.contains_key(product) {
+                tasks.push(fetch);
+                continue;
+            }
+            let content = self.content.clone();
+            let cached = Task::perform(
+                backend::detached(move || {
+                    content.cached_shop_product(slug, region).ok_or_else(String::new)
+                }),
+                move |result| Message::ShopProductLoaded { product, result, cached: true },
+            );
+            tasks.push(cached.chain(fetch));
+        }
+        Task::batch(tasks)
+    }
+
+    fn shop_product_loaded(
+        &mut self,
+        product: &'static str,
+        result: Result<content::Product, String>,
+        cached: bool,
+    ) -> Task<Message> {
+        let Some(classic) = classic::find(product) else { return Task::none() };
+        let page = self.pages.entry(classic.page.to_owned()).or_default();
+        let found = match result {
+            Ok(found) => found,
+            Err(error) => {
+                if !cached {
+                    eprintln!("openbnet: could not load the shop's page of {product}: {error}");
+                    page.fetched(None, unix_now());
+                }
+                return Task::none();
+            }
+        };
+        if cached {
+            page.cached(Some(found.page));
+        } else {
+            page.fetched(Some(found.page), unix_now());
+        }
+        let shop = Link {
+            id: "shop".to_owned(),
+            label: t!("Shop").to_owned(),
+            url: found.url,
+            icon: None,
+            external: false,
+            offer: false,
+            code: None,
+        };
+        let presentation = Presentation {
+            icon: found.icon,
+            background: found.art,
+            content_id: Some(classic.page.to_owned()),
+            links: vec![shop],
+            ..Presentation::default()
+        };
+        if !cached || !self.shop_presentations.contains_key(product) {
+            self.shop_presentations.insert(product, presentation);
+        }
+        self.load_pictures()
+    }
+
     fn load_page(&mut self) -> Task<Message> {
         if self.page != Page::Game {
             return Task::none();
         }
-        let Some(id) = self.content_id().map(str::to_owned) else {
+        // Those of the games with a CD key come with [`Self::load_shop_pages`].
+        let Some(id) = self.content_id().filter(|id| !id.starts_with("shop:")).map(str::to_owned)
+        else {
             return Task::none();
         };
         let page = self.pages.entry(id.clone()).or_default();
@@ -12381,16 +12488,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
         open_client(&mut app);
-        send(&mut app, Message::SelectTitle("diablo2r"));
-        let page = |app: &App| {
-            let id = app.content_id().map(str::to_owned);
-            (app.art().clone(), app.logo().clone(), id, app.links().0.len())
-        };
+        send(&mut app, Message::SelectTitle("diablo2"));
         app.presentations = Some(catalog(&["osi"]));
-        let remaster = page(&app);
-        assert!(remaster.2.is_some());
-        send(&mut app, Message::SelectVersion("d2"));
-        assert_eq!(page(&app), remaster, "one page for all versions");
+        // Its page is made from the shop's, and that of the expansion once
+        // it is installed.
+        assert_eq!(app.content_id(), Some("shop:diablo-ii"));
+        assert_eq!(app.news(), News::Loading);
+        let art = |name: &str| ImageRef::Web { url: format!("https://images.example/{name}") };
+        for (product, name) in [("d2", "game"), ("d2lod", "expansion")] {
+            let feature = Card { title: name.to_owned(), ..Card::default() };
+            let found = content::Product {
+                url: format!("https://us.shop.battle.net/en-us/product/{name}"),
+                art: Some(art(name)),
+                icon: None,
+                page: content::Page {
+                    features: vec![("Features".to_owned(), vec![feature])],
+                    ..content::Page::default()
+                },
+            };
+            let result = Ok(found);
+            send(&mut app, Message::ShopProductLoaded { product, result, cached: false });
+        }
+        assert_eq!(app.art(), &Some(art("game")));
+        assert!(matches!(app.news(), News::Page { page, .. } if page.features[0].1[0].title == "game"));
+        let entry = app.shelf.get("diablo2").unwrap().clone();
+        assert_eq!(app.cover(&entry).map(|key| key.image), Some(art("game")));
+        app.installs.insert("d2lod".to_owned(), present("1.14.3"));
+        assert_eq!((app.art(), app.content_id()), (&Some(art("expansion")), Some("shop:diablo-ii-lord-of-destruction")));
+        app.installs.remove("d2lod");
         // Only with a key of its own, whatever else the account has.
         let library = |names: &[&str], skipped: &[&str]| openbnet_account::Library {
             fetched_at: 1,
@@ -12477,7 +12602,10 @@ mod tests {
         let result = Ok(present("1.14.1.68"));
         send(&mut app, Message::SetUp { product: "d2", result });
         assert_eq!(app.primary("d2").press, Some(Press::Play));
-        assert!(app.has_game(app.title) != Some(true), "says nothing about the remaster");
+        // The game is the account's with its key, and that says nothing about
+        // the remaster.
+        assert_eq!(app.has_game(app.title), Some(true));
+        assert!(app.has_game(catalog::title("diablo2r").unwrap()) != Some(true));
         assert!(app.handoff("d2").is_none());
         let saved = Settings::load(&app.paths.settings);
         assert_eq!(saved.installs["d2"], PathBuf::from("/games/example"));

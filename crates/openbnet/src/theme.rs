@@ -988,6 +988,16 @@ pub fn news_card(_: &Theme, status: button::Status) -> button::Style {
     flat(Some(background), TEXT.get(), 3)
 }
 
+/// A card that does nothing when clicked, as [`news_card`] looks.
+pub fn feature_card(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(CARD.get().into()),
+        text_color: Some(TEXT.get()),
+        border: Border { radius: 3.0.into(), ..Border::default() },
+        ..container::Style::default()
+    }
+}
+
 /// A card without a panel of its own.
 pub fn bare(_: &Theme, _: button::Status) -> button::Style {
     flat(None, TEXT.get(), 0)

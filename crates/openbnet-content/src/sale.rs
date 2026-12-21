@@ -46,9 +46,9 @@ pub(crate) fn cached(cache: &Cache) -> Vec<HomeCard> {
     items.iter().filter_map(card).collect()
 }
 
-/// The page's data comes as pieces of text handed to its scripts; together
-/// they hold an object for each item, which begins with its `cmsId`.
-fn items(page: &[u8]) -> Vec<Value> {
+/// The data of a page of the shop, which comes as pieces of text handed to
+/// its scripts.
+pub(crate) fn data(page: &[u8]) -> String {
     let page = String::from_utf8_lossy(page);
     let mut data = String::new();
     const START: &str = "self.__next_f.push([1,";
@@ -62,6 +62,13 @@ fn items(page: &[u8]) -> Vec<Value> {
             rest = &rest[stream.byte_offset()..];
         }
     }
+    data
+}
+
+/// Together the pieces hold an object for each item, which begins with its
+/// `cmsId`.
+fn items(page: &[u8]) -> Vec<Value> {
+    let data = data(page);
     let mut found: Vec<Value> = Vec::new();
     let mut rest = data.as_str();
     while let Some(at) = rest.find("{\"cmsId\":") {

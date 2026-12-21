@@ -542,6 +542,7 @@ fn example_page() -> content::Page {
         icon: image_ref("icon"),
     };
     content::Page {
+        features: Vec::new(),
         banners: vec![first, card("banner-2", "Event", "Second example")],
         featured: vec![
             card("card-1", "Limited-Time Event", "The example festival has begun"),
@@ -2634,6 +2635,48 @@ fn menus_open_choose_and_close() {
     assert_eq!(app.menu, None);
     assert_eq!(app.title.id, "wow-classic");
     assert_eq!(app.product(), "wow_anniversary");
+}
+
+/// The page of Diablo II made from the shop's real pages, without and with
+/// its expansion, and its cover. As [`live_content`] needs.
+#[test]
+#[ignore = "needs network"]
+fn live_classic_page() {
+    let dir = PathBuf::from(std::env::var_os("OPENBNET_SNAPSHOT_DIR").expect("a directory"));
+    let content = openbnet_content::Content::new(&dir.join("live-cache"));
+    let settings = Settings { selected_title: Some("diablo2".to_owned()), ..Settings::default() };
+    let mut app = app(&dir.join("live-classic-settings"), settings);
+    app.account = with_licenses();
+    app.page = Page::Game;
+    for classic in &openbnet_core::classic::ALL {
+        let slug = classic.page.trim_start_matches("shop:");
+        let result = content.shop_product(slug, Region::Us).map_err(|error| error.to_string());
+        let product = classic.product;
+        let _ = app.update(Message::ShopProductLoaded { product, result, cached: false });
+    }
+    let load_pictures = |app: &mut App| loop {
+        let keys = app.gallery.request(&app.pictures(), 0);
+        if keys.is_empty() {
+            break;
+        }
+        for key in keys {
+            let picture = crate::backend::picture(&content, &key);
+            app.gallery.finish(&key, picture.ok(), 0);
+        }
+    };
+    app.installs.insert("d2".to_owned(), crate::model::Installed::Present {
+        root: "/games/Diablo II".into(),
+        version: "1.14.3".to_owned(),
+        unfinished: None,
+    });
+    load_pictures(&mut app);
+    render(&app, "live-diablo-ii");
+    app.installs.insert("d2lod".to_owned(), app.installs["d2"].clone());
+    load_pictures(&mut app);
+    render(&app, "live-diablo-ii-lod");
+    app.page = Page::Library;
+    load_pictures(&mut app);
+    render(&app, "live-diablo-ii-library");
 }
 
 /// Shows the publisher's real content, for checking the layout against it.

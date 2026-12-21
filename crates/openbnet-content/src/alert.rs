@@ -38,7 +38,7 @@ pub(crate) fn fetch(transport: &dyn Transport, address: &str) -> Result<Option<S
 }
 
 /// The service calls its texts HTML.
-fn without_tags(html: &str) -> String {
+pub(crate) fn without_tags(html: &str) -> String {
     let mut text = String::new();
     let mut rest = html;
     while let Some(start) = rest.find('<') {
