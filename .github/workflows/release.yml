@@ -92,7 +92,7 @@ jobs:
     # The Windows program is the same for every distribution: built once.
     container: docker.io/library/fedora:44
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: source
       - name: Tools
@@ -177,15 +177,15 @@ jobs:
         release: ['44', '45']
     container: docker.io/library/fedora:${{ matrix.release }}
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: source
           path: rpmbuild/SOURCES
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: gamelogin
           path: rpmbuild/SOURCES
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: wpewebkit-fedora${{ matrix.release }}
           path: rpmbuild/SOURCES
@@ -225,13 +225,13 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: source
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: gamelogin
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: wpewebkit-ubuntu${{ matrix.release }}
       - name: Tools
@@ -273,15 +273,15 @@ jobs:
     runs-on: ubuntu-latest
     container: docker.io/library/archlinux:latest
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: source
           path: build
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: gamelogin
           path: build
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: wpewebkit-arch
           path: build
@@ -325,10 +325,10 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: source
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: ${{ matrix.package }}
           path: package
@@ -375,21 +375,21 @@ jobs:
     steps:
       # Not the builds of WPE WebKit and openbnet-gamelogin.exe, which are in
       # the packages.
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           pattern: fedora-*
           merge-multiple: true
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           pattern: ubuntu-*
           merge-multiple: true
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           name: arch
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           name: source
