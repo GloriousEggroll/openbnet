@@ -104,7 +104,8 @@ fn band(app: &App, band_width: f32, height: f32) -> Element<'_, Message> {
     // box: see below.
     let seam = is_shop_page(app).then(|| {
         let strip = container(space()).width(3).height(Fill);
-        let strip = strip.style(move |_: &iced::Theme| container::Style::default().background(edge));
+        let strip =
+            strip.style(move |_: &iced::Theme| container::Style::default().background(edge));
         row![space().width(height - 1.0), strip]
     });
     let (art, width): (Element<'_, Message>, f32) = match shown(app, app.art(), Slot::Band) {
