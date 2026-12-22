@@ -48,6 +48,9 @@ struct Request {
     values: BTreeMap<String, String>,
     #[serde(default)]
     secrets: BTreeMap<String, String>,
+    /// Values of other programs' keys beside the game's, which stay.
+    #[serde(default)]
+    shared: BTreeMap<String, BTreeMap<String, String>>,
     exe: String,
     #[serde(default)]
     args: Vec<String>,
@@ -70,7 +73,8 @@ pub fn main() -> ExitCode {
         Ok(request) => request,
         Err(error) => return fail(&format!("bad request at column {}", error.column())),
     };
-    if request.key.is_empty() || request.key.contains('\\') {
+    let bad = |key: &String| key.is_empty() || key.contains('\\');
+    if bad(&request.key) || request.shared.keys().any(bad) {
         return fail("bad request: key");
     }
 
@@ -112,10 +116,15 @@ fn fail(message: &str) -> ExitCode {
 }
 
 fn store(request: &Request) -> io::Result<()> {
+    for (program, values) in &request.shared {
+        let key = Key::create(&format!(r"{LAUNCH_OPTIONS}\{program}"))?;
+        for (name, value) in values {
+            key.set(name, REG_SZ, &text(value))?;
+        }
+    }
     let key = Key::create(&format!(r"{LAUNCH_OPTIONS}\{}", request.key))?;
     for (name, value) in &request.values {
-        let bytes: Vec<u8> = wide(value).iter().flat_map(|unit| unit.to_le_bytes()).collect();
-        key.set(name, REG_SZ, &bytes)?;
+        key.set(name, REG_SZ, &text(value))?;
     }
     for (name, value) in &request.secrets {
         key.set(name, REG_BINARY, &protect(value.as_bytes())?)?;
@@ -135,6 +144,11 @@ fn forget(request: &Request) {
 /// NUL-terminated UTF-16.
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+/// A `REG_SZ` value's bytes.
+fn text(value: &str) -> Vec<u8> {
+    wide(value).iter().flat_map(|unit| unit.to_le_bytes()).collect()
 }
 
 /// Encrypts `data` for the current Windows user.
