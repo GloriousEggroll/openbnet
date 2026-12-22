@@ -1,0 +1,334 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds OpenBattlenet's packages for Fedora 44 and 45, Ubuntu 26.04 and
+# 26.10 and Arch Linux, x86_64 only, each in a container of that release, and
+# attaches them to the GitHub release of the tag.
+#
+# Starts on a pushed tag "v<version>", whose version must be the workspace's
+# in Cargo.toml, or by hand for a tag that exists ("Run workflow").
+#
+# Every package brings the WPE WebKit of packaging/wpewebkit, built for its
+# release, which takes most of an hour: it is kept in the cache. A push to
+# main that changes it builds it there, and a weekly run keeps it from
+# expiring, and makes Arch's again when Arch's libraries changed, so that a
+# release finds it; a release that does not builds it.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths: ['packaging/wpewebkit/**']
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  CARGO_TERM_COLOR: never
+
+jobs:
+  source:
+    name: Source tarball
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      rpm: ${{ steps.version.outputs.rpm }}
+      arch: ${{ steps.version.outputs.arch }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - id: version
+        name: Version of the tag
+        run: |
+          version=${TAG#v}
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          if [ "$version" != "$cargo" ]; then
+            echo "::error::tag $TAG is not the version in Cargo.toml, $cargo"
+            exit 1
+          fi
+          case $version in
+            *[!0-9A-Za-z.-]*) echo "::error::odd version: $version"; exit 1 ;;
+          esac
+          {
+            echo "version=$version"
+            echo "rpm=$(echo "$version" | tr - '~')"
+            echo "arch=$(echo "$version" | tr - _)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Tarball
+        run: |
+          name=openbattlenet-${{ steps.version.outputs.version }}
+          git archive --format=tar.gz --prefix="$name/" -o "$name.tar.gz" HEAD
+      - uses: actions/upload-artifact@v5
+        with:
+          name: source
+          path: openbattlenet-*.tar.gz
+          if-no-files-found: error
+
+  gamelogin:
+    name: openbnet-gamelogin.exe
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: source
+    runs-on: ubuntu-latest
+    # The Windows program is the same for every distribution: built once.
+    container: docker.io/library/fedora:44
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+      - name: Tools
+        run: >
+          dnf -y install cargo rust rust-std-static-x86_64-pc-windows-gnu
+          mingw64-gcc mingw64-winpthreads-static
+      - name: Build
+        run: |
+          tar xf openbattlenet-*.tar.gz
+          cd openbattlenet-${{ needs.source.outputs.version }}
+          cargo build --release --locked -p openbnet-gamelogin \
+            --target x86_64-pc-windows-gnu
+          cp target/x86_64-pc-windows-gnu/release/openbnet-gamelogin.exe "$GITHUB_WORKSPACE/"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: gamelogin
+          path: openbnet-gamelogin.exe
+          if-no-files-found: error
+
+  wpewebkit:
+    name: WPE WebKit for ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: fedora44, image: 'docker.io/library/fedora:44' }
+          - { id: fedora45, image: 'docker.io/library/fedora:45' }
+          - { id: ubuntu26.04, image: 'docker.io/library/ubuntu:26.04' }
+          - { id: ubuntu26.10, image: 'docker.io/library/ubuntu:26.10' }
+          # Arch's libraries change all the time: its build is made again
+          # when the versions of what it is built with do.
+          - { id: arch, image: 'docker.io/library/archlinux:latest', rolling: true }
+    # Not in a container: the runner first makes room for WebKit's build.
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - id: versions
+        name: Versions it is built with
+        run: |
+          if [ "${{ matrix.rolling }}" = true ]; then
+            versions=$(docker run --rm -v "$PWD:/w:ro" -w /w ${{ matrix.image }} \
+              sh packaging/wpewebkit/deps.sh versions | sha256sum | cut -c1-16)
+          else
+            versions=release
+          fi
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: wpewebkit-${{ matrix.id }}.tar.gz
+          key: wpewebkit-${{ matrix.id }}-${{ hashFiles('packaging/wpewebkit/version.sh', 'packaging/wpewebkit/build.sh', 'packaging/wpewebkit/deps*') }}-${{ steps.versions.outputs.versions }}
+      - name: Room
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w ${{ matrix.image }} sh -euc '
+            sh packaging/wpewebkit/deps.sh install
+            sh packaging/wpewebkit/build.sh /usr/lib/openbattlenet/wpewebkit /tmp/stage /tmp/wpe
+            tar czf wpewebkit-${{ matrix.id }}.tar.gz -C /tmp/stage/usr/lib/openbattlenet/wpewebkit .
+            chown "$(stat -c %u:%g .)" wpewebkit-${{ matrix.id }}.tar.gz'
+      - uses: actions/upload-artifact@v5
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        with:
+          name: wpewebkit-${{ matrix.id }}
+          path: wpewebkit-${{ matrix.id }}.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+  fedora:
+    name: Fedora ${{ matrix.release }}
+    needs: [source, gamelogin, wpewebkit]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['44', '45']
+    container: docker.io/library/fedora:${{ matrix.release }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+          path: rpmbuild/SOURCES
+      - uses: actions/download-artifact@v5
+        with:
+          name: gamelogin
+          path: rpmbuild/SOURCES
+      - uses: actions/download-artifact@v5
+        with:
+          name: wpewebkit-fedora${{ matrix.release }}
+          path: rpmbuild/SOURCES
+      - name: Build
+        run: |
+          dnf -y install rpm-build 'dnf-command(builddep)'
+          top=$GITHUB_WORKSPACE/rpmbuild
+          tar xf "$top"/SOURCES/openbattlenet-*.tar.gz -C "$RUNNER_TEMP"
+          spec=$RUNNER_TEMP/openbattlenet-${{ needs.source.outputs.version }}/packaging/fedora/openbattlenet.spec
+          set -- --define "pkg_version ${{ needs.source.outputs.rpm }}" \
+            --define "source_version ${{ needs.source.outputs.version }}" \
+            --define "wpewebkit wpewebkit-fedora${{ matrix.release }}"
+          dnf -y builddep "$@" "$spec"
+          rpmbuild -bb --define "_topdir $top" "$@" "$spec"
+          mkdir out && cp "$top"/RPMS/x86_64/*.rpm out/
+      - uses: actions/upload-artifact@v5
+        with:
+          name: fedora-${{ matrix.release }}
+          path: out/*.rpm
+          if-no-files-found: error
+
+  ubuntu:
+    name: Ubuntu ${{ matrix.release }}
+    needs: [source, gamelogin, wpewebkit]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['26.04', '26.10']
+    container: docker.io/library/ubuntu:${{ matrix.release }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+      - uses: actions/download-artifact@v5
+        with:
+          name: gamelogin
+      - uses: actions/download-artifact@v5
+        with:
+          name: wpewebkit-ubuntu${{ matrix.release }}
+      - name: Tools
+        run: |
+          tar xf openbattlenet-*.tar.gz
+          cd openbattlenet-${{ needs.source.outputs.version }}
+          # What openbnet-webpane is built against comes with what WebKit is.
+          sh packaging/wpewebkit/deps.sh install
+          apt-get -y install --no-install-recommends cargo-1.97 rustc-1.97 dpkg-dev \
+            libgtk-4-dev libwebkitgtk-6.0-dev
+          # The default Rust of 26.04 is too old.
+          echo /usr/lib/rust-1.97/bin >> "$GITHUB_PATH"
+          mkdir "$GITHUB_WORKSPACE/wpewebkit"
+          tar xzf "$GITHUB_WORKSPACE"/wpewebkit-ubuntu${{ matrix.release }}.tar.gz \
+            -C "$GITHUB_WORKSPACE/wpewebkit"
+      - name: Build
+        run: |
+          cd openbattlenet-${{ needs.source.outputs.version }}
+          cargo build --release --locked -p openbnet -p openbnet-webview -p openbnet-voice
+          sh packaging/wpewebkit/build-webpane.sh "$GITHUB_WORKSPACE/wpewebkit"
+          sh packaging/debian/build-deb.sh ${{ needs.source.outputs.rpm }} \
+            "$GITHUB_WORKSPACE/openbnet-gamelogin.exe" "$GITHUB_WORKSPACE/out" \
+            "$GITHUB_WORKSPACE/wpewebkit"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ubuntu-${{ matrix.release }}
+          path: out/*.deb
+          if-no-files-found: error
+
+  arch:
+    name: Arch Linux
+    needs: [source, gamelogin, wpewebkit]
+    runs-on: ubuntu-latest
+    container: docker.io/library/archlinux:latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+          path: build
+      - uses: actions/download-artifact@v5
+        with:
+          name: gamelogin
+          path: build
+      - uses: actions/download-artifact@v5
+        with:
+          name: wpewebkit-arch
+          path: build
+      - name: Tools
+        # makepkg wants every dependency of the PKGBUILD installed.
+        run: |
+          version=${{ needs.source.outputs.version }}
+          tar xf build/openbattlenet-"$version".tar.gz -C build --strip-components=3 \
+            openbattlenet-"$version"/packaging/arch/PKGBUILD
+          pacman -Syu --noconfirm --needed base-devel $(
+            . build/PKGBUILD && echo "${depends[@]}" "${makedepends[@]}")
+          useradd -m builder
+      - name: Build
+        # makepkg does not run as root.
+        run: |
+          version=${{ needs.source.outputs.version }}
+          chown -R builder build
+          cd build
+          su builder -c "PKG_VERSION=${{ needs.source.outputs.arch }} SOURCE_VERSION=$version makepkg --noconfirm"
+          mkdir ../out && cp ./*.pkg.tar.zst ../out/
+      - uses: actions/upload-artifact@v5
+        with:
+          name: arch
+          path: out/*.pkg.tar.zst
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [source, fedora, ubuntu, arch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Not the builds of WPE WebKit and openbnet-gamelogin.exe, which are in
+      # the packages.
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          pattern: fedora-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          pattern: ubuntu-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          name: arch
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          name: source
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l packages
+          (cd packages && sha256sum -- * > SHA256SUMS)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" packages/* --clobber
+          else
+            case $TAG in *-*) pre=--prerelease ;; *) pre= ;; esac
+            gh release create "$TAG" packages/* --verify-tag --generate-notes \
+              --title "OpenBattlenet ${{ needs.source.outputs.version }}" $pre
+          fi
