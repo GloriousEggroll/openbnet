@@ -362,6 +362,8 @@ pub struct Account {
     services: Arc<AtomicBool>,
     /// See [`Account::hold_off`].
     held_off: Arc<AtomicBool>,
+    /// See [`Account::hold_checkpoints`].
+    checkpoints_held: Arc<AtomicBool>,
     /// See [`Account::use_tokens_from`].
     open: Arc<Mutex<Option<TokenSource>>>,
 }
@@ -392,7 +394,7 @@ impl LoginServer for Account {
     }
 
     fn checkpoint(&self, page: String) -> Result<GameToken, Error> {
-        complete_checkpoint(page, &AtomicBool::new(false))
+        self.checkpoint_now(page)
     }
 
     fn tokens(
@@ -433,6 +435,7 @@ impl Account {
             services: Arc::default(),
             open: Arc::default(),
             held_off: Arc::default(),
+            checkpoints_held: Arc::default(),
         }
     }
 
@@ -446,6 +449,7 @@ impl Account {
             services: Arc::default(),
             open: Arc::default(),
             held_off: Arc::default(),
+            checkpoints_held: Arc::default(),
         }
     }
 
@@ -473,6 +477,28 @@ impl Account {
     /// the sign-in windows. Holds for every copy of this `Account`.
     pub fn hold_off(&self, on: bool) {
         self.held_off.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether to keep the login server's checkpoint pages from opening a
+    /// window by themselves, as while a game runs. What needs one then fails
+    /// with [`Error::LoginServer`], which keeps the stored login: it is asked
+    /// for again later. Holds for every copy of this `Account`.
+    pub fn hold_checkpoints(&self, on: bool) {
+        self.checkpoints_held.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether [`Account::hold_checkpoints`] is on.
+    pub fn checkpoints_held(&self) -> bool {
+        self.checkpoints_held.load(Ordering::Relaxed)
+    }
+
+    /// A checkpoint page shown in openbnet's own window, unless held.
+    fn checkpoint_now(&self, page: String) -> Result<GameToken, Error> {
+        if self.checkpoints_held.load(Ordering::Relaxed) {
+            let waits = "the login server's page waits until the game ends";
+            return Err(Error::LoginServer(waits.to_owned()));
+        }
+        complete_checkpoint(page, &AtomicBool::new(false))
     }
 
     /// Where to ask for tokens before signing in for one: the open
@@ -632,7 +658,7 @@ impl Account {
         let mut renewed = None;
         let mut verdict = connection.sign_in(&login)?;
         if let bgs::Verdict::Checkpoint(page) = verdict {
-            let token = match complete_checkpoint(page, &AtomicBool::new(false)) {
+            let token = match self.checkpoint_now(page) {
                 Ok(token) => token,
                 Err(Error::NoWindow(_) | Error::BrowserClosed | Error::Cancelled) => {
                     return Err(Error::SessionExpired);
@@ -1268,6 +1294,11 @@ mod tests {
         let (_temp, account) = account();
         assert!(!account.uses_services());
         assert!(matches!(account.login_connection(), Err(Error::ServicesOff)));
+        // While a game runs, a checkpoint page waits, and opens no window.
+        account.hold_checkpoints(true);
+        let page = "https://example.invalid/login/challenge".to_owned();
+        assert!(matches!(account.checkpoint_now(page), Err(Error::LoginServer(_))));
+        account.hold_checkpoints(false);
         let cancel = AtomicBool::new(false);
         let game = account.sign_in_to_game("WoW", "World of Warcraft", &cancel);
         assert!(matches!(game, Err(Error::ServicesOff)));

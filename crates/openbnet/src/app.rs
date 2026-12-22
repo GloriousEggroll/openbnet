@@ -2915,6 +2915,12 @@ impl App {
         matches!(self.launching.get(product), Some(Launching::SigningIn(_)))
     }
 
+    /// Whether a game is running.
+    pub fn in_game(&self) -> bool {
+        let playing = |state: &Launching| matches!(state, Launching::Running | Launching::Stopping);
+        self.launching.values().any(playing)
+    }
+
     pub fn is_running(&self, product: &str) -> bool {
         self.launching
             .get(product)
@@ -10262,6 +10268,8 @@ impl App {
                 self.launching.remove(&product)
             }
         };
+        // No window of the login server's comes up over a game.
+        self.store.hold_checkpoints(self.in_game());
         let loads = if has_ended { self.load_after_game() } else { Task::none() };
         let name = self.shelf.product_name(&product);
         let log = title.map(|title| model::log_path(&self.paths.data_dir, title));
@@ -11278,8 +11286,11 @@ mod tests {
             };
             send(&mut app, launch(LaunchEvent::Started));
             assert_eq!(app.primary("fenris").label, "Stop");
+            // No checkpoint window over the game.
+            assert!(app.store.checkpoints_held());
             send(&mut app, launch(end));
             assert_eq!(app.primary("fenris").label, "Play");
+            assert!(!app.store.checkpoints_held());
         }
         // Nothing to start.
         send(&mut app, Message::Play("wow"));
