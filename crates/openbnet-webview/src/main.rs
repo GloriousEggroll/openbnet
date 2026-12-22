@@ -338,8 +338,10 @@ fn handle(input: Result<(u64, Cmd), Rejected>) {
     };
     match cmd {
         Cmd::Urls => {
-            let mut urls: Vec<String> =
-                view.uri().filter(|u| !u.is_empty()).map(String::from).into_iter().collect();
+            // Not one that is blocked: during a redirect there, the view
+            // can name it for a moment before the policy has turned it down.
+            let shown = view.uri().filter(|u| !u.is_empty() && policy::allowed(u));
+            let mut urls: Vec<String> = shown.map(String::from).into_iter().collect();
             if let Some(grant) = GRANT.with(|grant| grant.borrow().clone())
                 && !urls.contains(&grant)
             {
