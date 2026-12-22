@@ -597,15 +597,19 @@ pub fn action_bar(_: &Theme) -> container::Style {
 /// Behind the art across a game's page: a little of the game's colour, so
 /// that the logo does not stand in the dark.
 pub fn band(accent: Color) -> impl Fn(&Theme) -> container::Style {
-    move |_| gradient(
-        Degrees(90.0),
-        &[(0.0, band_start(accent)), (0.6, mix(PAGE, accent, 0.12)), (1.0, mix(PAGE, accent, 0.3))],
-    )
+    move |_| gradient(Degrees(90.0), &band_stops(accent))
 }
 
-/// The colour of the band at its left, where the art is.
-pub fn band_start(accent: Color) -> Color {
-    mix(PAGE, accent, 0.2)
+fn band_stops(accent: Color) -> [(f32, Color); 3] {
+    [(0.0, mix(PAGE, accent, 0.2)), (0.6, mix(PAGE, accent, 0.12)), (1.0, mix(PAGE, accent, 0.3))]
+}
+
+/// The colour of the band at `at` of its width, from 0 at its left to 1.
+pub fn band_at(accent: Color, at: f32) -> Color {
+    let stops = band_stops(accent);
+    let at = at.clamp(0.0, 1.0);
+    let (from, to) = if at <= stops[1].0 { (stops[0], stops[1]) } else { (stops[1], stops[2]) };
+    mix(from.1, to.1, (at - from.0) / (to.0 - from.0))
 }
 
 /// Over a picture that does not fade by itself: lets its right part go
@@ -613,7 +617,7 @@ pub fn band_start(accent: Color) -> Color {
 pub fn fade_into(color: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| gradient(
         Degrees(90.0),
-        &[(0.0, Color { a: 0.0, ..color }), (0.45, Color { a: 0.0, ..color }), (1.0, color)],
+        &[(0.0, Color { a: 0.0, ..color }), (0.25, Color { a: 0.0, ..color }), (1.0, color)],
     )
 }
 

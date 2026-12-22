@@ -90,15 +90,23 @@ fn beside_controls(app: &App) -> Element<'_, Message> {
 fn under_band(app: &App) -> Element<'_, Message> {
     responsive(move |page| {
         let height = (page.height * 0.32).clamp(160.0, 280.0);
-        column![band(app, height), action_bar(app), beside_controls(app)].into()
+        column![band(app, page.width, height), action_bar(app), beside_controls(app)].into()
     })
     .into()
 }
 
 /// The art at the left, where the publisher's is drawn to be, with the logo
 /// in the middle of what it leaves free.
-fn band(app: &App, height: f32) -> Element<'_, Message> {
+fn band(app: &App, band_width: f32, height: f32) -> Element<'_, Message> {
     let accent = theme::accent(app.title);
+    let edge = theme::band_at(accent, height / band_width);
+    // Over the pixel a picture without a fade of its own can draw past its
+    // box: see below.
+    let seam = is_shop_page(app).then(|| {
+        let strip = container(space()).width(3).height(Fill);
+        let strip = strip.style(move |_: &iced::Theme| container::Style::default().background(edge));
+        row![space().width(height - 1.0), strip]
+    });
     let (art, width): (Element<'_, Message>, f32) = match shown(app, app.art(), Slot::Band) {
         // The shop's picture is of the whole scene, and does not fade: as
         // much of its middle as the publisher's art shows of a character.
@@ -108,7 +116,8 @@ fn band(app: &App, height: f32) -> Element<'_, Message> {
             let art = stack![
                 space(),
                 picture(art, ContentFit::Cover, 1.0),
-                blank(theme::fade_into(theme::band_start(accent))),
+                // Into the band's colour where the picture ends.
+                blank(theme::fade_into(edge)),
             ]
             .width(height)
             .height(height)
@@ -138,7 +147,7 @@ fn band(app: &App, height: f32) -> Element<'_, Message> {
     };
     // The art fades away over its last part.
     let logo = row![space().width(width * 0.66), center(logo)];
-    stack![blank(theme::band(accent)), art, logo].width(Fill).height(height).into()
+    stack![blank(theme::band(accent)), art, seam, logo].width(Fill).height(height).into()
 }
 
 /// The controls beside each other: what to play, then Play.
