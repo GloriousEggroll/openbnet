@@ -142,7 +142,7 @@ jobs:
           fi
           echo "versions=$versions" >> "$GITHUB_OUTPUT"
       - id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: wpewebkit-${{ matrix.id }}.tar.gz
           key: wpewebkit-${{ matrix.id }}-${{ hashFiles('packaging/wpewebkit/version.sh', 'packaging/wpewebkit/build.sh', 'packaging/wpewebkit/deps*') }}-${{ steps.versions.outputs.versions }}
