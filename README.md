@@ -133,12 +133,13 @@ Each release on GitHub has packages for x86_64, built by
 | Distribution | Package |
 |---|---|
 | Fedora 44, 45 | `openbattlenet-<version>-1.fc<release>.x86_64.rpm`, and `openbattlenet-webpane`, the shop's pages, which needs WPE WebKit from [Terra](https://terra.fyralabs.com) |
-| Ubuntu 26.04, 26.10 | `openbattlenet_<version>-1~ubuntu<release>_amd64.deb`, without the shop's pages: Ubuntu has no WPE WebKit 2.x |
+| Ubuntu 26.04, 26.10 | `openbattlenet_<version>-1~ubuntu<release>_amd64.deb`, with a WPE WebKit of its own in `/usr/lib/openbattlenet/wpewebkit`: Ubuntu has no WPE WebKit 2.x |
 | Arch Linux | `openbattlenet-<version>-1-x86_64.pkg.tar.zst` |
 
 The programs go to `/usr/bin` and `/usr/libexec/openbnet`. Without the
 shop's pages, openbattlenet opens the shop in the web browser. The packaging is
-in `packaging/`.
+in `packaging/`; `packaging/wpewebkit/` builds the WPE WebKit release it names,
+checked against its published checksum, with only what the shop's pages use.
 
 ## Building
 

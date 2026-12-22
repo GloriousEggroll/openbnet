@@ -6,12 +6,21 @@
 #
 # Starts on a pushed tag "v<version>", whose version must be the workspace's
 # in Cargo.toml, or by hand for a tag that exists ("Run workflow").
+#
+# Ubuntu's packages bring the WPE WebKit of packaging/wpewebkit, which takes
+# hours to build: it is kept in the cache. A push to main that changes it
+# builds it there, and a weekly run keeps it from expiring, so that a release
+# finds it; a release that does not builds it.
 
 name: Release
 
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['packaging/wpewebkit/**']
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
     inputs:
       tag:
@@ -32,6 +41,7 @@ env:
 jobs:
   source:
     name: Source tarball
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -70,6 +80,7 @@ jobs:
 
   gamelogin:
     name: openbnet-gamelogin.exe
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: source
     runs-on: ubuntu-latest
     # The Windows program is the same for every distribution: built once.
@@ -97,6 +108,7 @@ jobs:
 
   fedora:
     name: Fedora ${{ matrix.release }}
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: [source, gamelogin]
     runs-on: ubuntu-latest
     strategy:
@@ -137,9 +149,49 @@ jobs:
           path: out/*.rpm
           if-no-files-found: error
 
+  wpewebkit:
+    name: WPE WebKit for Ubuntu ${{ matrix.release }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['26.04', '26.10']
+    # Not in a container: the runner first makes room for WebKit's build.
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: wpewebkit-ubuntu${{ matrix.release }}.tar.gz
+          key: wpewebkit-ubuntu${{ matrix.release }}-${{ hashFiles('packaging/wpewebkit/version.sh', 'packaging/wpewebkit/build.sh', 'packaging/wpewebkit/ubuntu-deps.txt') }}
+      - name: Room
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w -e DEBIAN_FRONTEND=noninteractive \
+            docker.io/library/ubuntu:${{ matrix.release }} sh -euc '
+              apt-get update
+              apt-get -y install --no-install-recommends $(grep -v "^#" packaging/wpewebkit/ubuntu-deps.txt)
+              sh packaging/wpewebkit/build.sh /usr/lib/openbattlenet/wpewebkit /tmp/stage /tmp/wpe
+              tar czf wpewebkit-ubuntu${{ matrix.release }}.tar.gz -C /tmp/stage/usr/lib/openbattlenet/wpewebkit .
+              chown "$(stat -c %u:%g .)" wpewebkit-ubuntu${{ matrix.release }}.tar.gz'
+      - uses: actions/upload-artifact@v5
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        with:
+          name: wpewebkit-ubuntu${{ matrix.release }}
+          path: wpewebkit-ubuntu${{ matrix.release }}.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
   ubuntu:
     name: Ubuntu ${{ matrix.release }}
-    needs: [source, gamelogin]
+    needs: [source, gamelogin, wpewebkit]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -155,20 +207,31 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           name: gamelogin
+      - uses: actions/download-artifact@v5
+        with:
+          name: wpewebkit-ubuntu${{ matrix.release }}
       - name: Tools
-        run: |
-          apt-get update
-          apt-get -y install --no-install-recommends ca-certificates build-essential \
-            cmake pkg-config cargo-1.97 rustc-1.97 dpkg-dev libgtk-4-dev libwebkitgtk-6.0-dev
-          # The default Rust of 26.04 is too old.
-          echo /usr/lib/rust-1.97/bin >> "$GITHUB_PATH"
-      - name: Build
         run: |
           tar xf openbattlenet-*.tar.gz
           cd openbattlenet-${{ needs.source.outputs.version }}
+          apt-get update
+          apt-get -y install --no-install-recommends ca-certificates build-essential \
+            cmake pkg-config cargo-1.97 rustc-1.97 dpkg-dev libgtk-4-dev libwebkitgtk-6.0-dev \
+            $(grep -v '^#' packaging/wpewebkit/ubuntu-deps.txt)
+          # The default Rust of 26.04 is too old.
+          echo /usr/lib/rust-1.97/bin >> "$GITHUB_PATH"
+          # Where the package puts it, as openbnet-webpane is built for that.
+          mkdir -p /usr/lib/openbattlenet/wpewebkit
+          tar xzf "$GITHUB_WORKSPACE"/wpewebkit-ubuntu${{ matrix.release }}.tar.gz \
+            -C /usr/lib/openbattlenet/wpewebkit
+      - name: Build
+        run: |
+          cd openbattlenet-${{ needs.source.outputs.version }}
           cargo build --release --locked -p openbnet -p openbnet-webview -p openbnet-voice
+          sh packaging/wpewebkit/build-webpane.sh /usr/lib/openbattlenet/wpewebkit
           sh packaging/debian/build-deb.sh ${{ needs.source.outputs.rpm }} \
-            "$GITHUB_WORKSPACE/openbnet-gamelogin.exe" "$GITHUB_WORKSPACE/out"
+            "$GITHUB_WORKSPACE/openbnet-gamelogin.exe" "$GITHUB_WORKSPACE/out" \
+            /usr/lib/openbattlenet/wpewebkit
       - uses: actions/upload-artifact@v5
         with:
           name: ubuntu-${{ matrix.release }}
@@ -177,6 +240,7 @@ jobs:
 
   arch:
     name: Arch Linux
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: [source, gamelogin]
     runs-on: ubuntu-latest
     container: docker.io/library/archlinux:latest
@@ -219,17 +283,31 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Not the builds of WPE WebKit and openbnet-gamelogin.exe, which are in
+      # the packages.
       - uses: actions/download-artifact@v5
         with:
           path: packages
+          pattern: fedora-*
           merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          pattern: ubuntu-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          name: arch
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          name: source
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # The Windows program is in every package; the source stays.
-          rm packages/openbnet-gamelogin.exe
           ls -l packages
           (cd packages && sha256sum -- * > SHA256SUMS)
           if gh release view "$TAG" > /dev/null 2>&1; then
