@@ -391,6 +391,10 @@ impl LoginServer for Account {
         open.and_then(|source| source.0(program))
     }
 
+    fn checkpoint(&self, page: String) -> Result<GameToken, Error> {
+        complete_checkpoint(page, &AtomicBool::new(false))
+    }
+
     fn tokens(
         &self,
         login: &GameToken,
@@ -625,8 +629,28 @@ impl Account {
         let store = self.store().quiet();
         let login = client::login(&store)?.ok_or(Error::SessionExpired)?;
         let mut connection = bgs::Connection::open("us")?;
-        match connection.sign_in(&login)? {
-            bgs::Verdict::SignedIn(account) => Ok(LoginConnection { connection, account }),
+        let mut renewed = None;
+        let mut verdict = connection.sign_in(&login)?;
+        if let bgs::Verdict::Checkpoint(page) = verdict {
+            let token = match complete_checkpoint(page, &AtomicBool::new(false)) {
+                Ok(token) => token,
+                Err(Error::NoWindow(_) | Error::BrowserClosed | Error::Cancelled) => {
+                    return Err(Error::SessionExpired);
+                }
+                Err(error) => return Err(error),
+            };
+            verdict = connection.sign_in(&token)?;
+            renewed = Some(token);
+        }
+        match verdict {
+            bgs::Verdict::SignedIn(account) => {
+                if let Some(renewed) = renewed
+                    && let Err(error) = client::save_login(&store, &renewed)
+                {
+                    eprintln!("openbnet: could not save the renewed login: {error}");
+                }
+                Ok(LoginConnection { connection, account })
+            }
             _ => Err(Error::SessionExpired),
         }
     }
@@ -902,6 +926,15 @@ impl Drop for TempProfile {
     fn drop(&mut self) {
         let _ = store::remove_tree(&self.0);
     }
+}
+
+/// Opens openbnet's own sign-in window on a checkpoint challenge page and
+/// returns the new login token once the page hands one back.
+fn complete_checkpoint(page: String, cancel: &AtomicBool) -> Result<GameToken, Error> {
+    let (_, mut window) = open_window_at(Browser::embedded(), page, None)?;
+    let token = game_token::wait(&mut window, &SystemClock, cancel, &mut |_| {});
+    let _ = window.close();
+    token
 }
 
 /// Opens openbnet's own sign-in window on [`LOGIN_URL`], given where the

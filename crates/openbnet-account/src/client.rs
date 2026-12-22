@@ -50,6 +50,12 @@ pub(crate) trait LoginServer {
         false
     }
 
+    /// Completes a checkpoint page the login server asked to see, returning
+    /// the renewed login token.
+    fn checkpoint(&self, _page: String) -> Result<GameToken, Error> {
+        Err(Error::SessionExpired)
+    }
+
     /// Signs in with `login` and gets a token for each of `programs`.
     /// [`Error::SessionExpired`] if the server no longer takes the login.
     fn tokens(&self, login: &GameToken, programs: &[&str], check: Check)
@@ -94,6 +100,7 @@ impl LoginServer for Unused {
 }
 
 /// For when there is no window to show a page in: the user signs in again.
+#[cfg(test)]
 pub(crate) fn no_check(_page: String) -> Result<GameToken, Error> {
     Err(Error::SessionExpired)
 }
@@ -135,12 +142,26 @@ pub(crate) fn token(
     if server.held_off() {
         return Err(Error::LoginServer("the account is in use somewhere else".to_owned()));
     }
-    match server.tokens(&login, &[program], &mut no_check) {
-        Ok(mut found) => Ok(found.tokens.pop()),
+    let mut renewed = None;
+    let mut check = |page: String| {
+        let token = server.checkpoint(page)?;
+        renewed = Some(token.clone());
+        Ok(token)
+    };
+    match server.tokens(&login, &[program], &mut check) {
+        Ok(mut found) => {
+            if let Some(renewed) = renewed
+                && let Err(error) = save_login(store, &renewed)
+            {
+                eprintln!("openbnet: could not save the renewed login: {error}");
+            }
+            Ok(found.tokens.pop())
+        }
         Err(Error::SessionExpired) => {
             forget_login(store)?;
             Ok(None)
         }
+        Err(Error::NoWindow(_) | Error::BrowserClosed | Error::Cancelled) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -282,6 +303,56 @@ pub(crate) mod tests {
         let store = Store::files(dir.join("account"));
         save_login(&store, &GameToken::new(login.to_owned())).unwrap();
         store
+    }
+
+    #[test]
+    fn checkpoint_saves_the_renewed_login_and_returns_the_token() {
+        struct CheckpointServer;
+        impl LoginServer for CheckpointServer {
+            fn checkpoint(&self, _page: String) -> Result<GameToken, Error> {
+                Ok(GameToken::new("US-renewed-login-token".to_owned()))
+            }
+            fn tokens(
+                &self,
+                _login: &GameToken,
+                programs: &[&str],
+                check: Check,
+            ) -> Result<Tokens, Error> {
+                let _renewed = check("https://us.account.battle.net/login/challenge/test".to_owned())?;
+                let tokens = programs.iter().map(|name| GameToken::new(format!("token-{name}"))).collect();
+                Ok(Tokens { account: Some(77), tokens })
+            }
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        let game = token(&store, &CheckpointServer, "WoW").unwrap().unwrap();
+        assert_eq!(game.secret(), "token-WoW");
+        assert_eq!(login(&store).unwrap().unwrap().secret(), "US-renewed-login-token");
+    }
+
+    #[test]
+    fn cancelled_checkpoint_keeps_the_stored_login() {
+        struct CancelledServer;
+        impl LoginServer for CancelledServer {
+            fn checkpoint(&self, _page: String) -> Result<GameToken, Error> {
+                Err(Error::BrowserClosed)
+            }
+            fn tokens(
+                &self,
+                _login: &GameToken,
+                _programs: &[&str],
+                check: Check,
+            ) -> Result<Tokens, Error> {
+                let _ = check("https://us.account.battle.net/login/challenge/test".to_owned())?;
+                unreachable!()
+            }
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        assert!(token(&store, &CancelledServer, "WoW").unwrap().is_none());
+        assert_eq!(login(&store).unwrap().unwrap().secret(), LOGIN);
     }
 
     #[test]
