@@ -28,7 +28,7 @@ jobs:
     name: Tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Tools
         # The runners' Microsoft package source fails now and then, and
         # nothing here comes from it.
@@ -60,7 +60,7 @@ jobs:
         run: >
           pacman -Syu --noconfirm --needed base-devel git rust cmake pkgconf
           wpewebkit libsoup3 libxkbcommon
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Tests
         run: cargo test --locked -p openbnet-webpane
 
@@ -68,7 +68,7 @@ jobs:
     name: openbnet-gamelogin.exe
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Tools
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*
@@ -83,7 +83,7 @@ jobs:
     name: Oldest Rust
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Tools
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*

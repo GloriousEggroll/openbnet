@@ -54,7 +54,7 @@ jobs:
       rpm: ${{ steps.version.outputs.rpm }}
       arch: ${{ steps.version.outputs.arch }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - id: version
@@ -128,7 +128,7 @@ jobs:
           - { id: arch, image: 'docker.io/library/archlinux:latest', rolling: true }
     # Not in a container: the runner first makes room for WebKit's build.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
       - id: versions
