@@ -3027,6 +3027,10 @@ impl App {
                     return None;
                 };
                 let (title, variant) = self.shelf.title_for_product(product)?;
+                // An expansion has its game's section.
+                if model::settings_section(variant.product) != variant.product {
+                    return None;
+                }
                 Some(InstalledGame {
                     product: variant.product,
                     title,
@@ -6730,6 +6734,7 @@ impl App {
                 Task::none()
             }
             Message::OpenGameSettings(product) => {
+                let product = model::settings_section(product);
                 self.settings_page = SettingsPage::GameSettings;
                 self.games_open = [product].into();
                 // With only its section open, the game's bar at the top.
@@ -12229,6 +12234,34 @@ mod tests {
         send(&mut app, Message::OverrideProton("wow", None));
         let saved = Settings::load(&app.paths.settings);
         assert!(saved.proton_overrides.is_empty() && saved.launch_options.is_empty());
+    }
+
+    #[test]
+    fn lord_of_destruction_has_the_settings_of_diablo_ii() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        for product in ["d2", "d2lod"] {
+            app.installs.insert(product.to_owned(), present("1.14.3"));
+        }
+        let shown: Vec<_> = app.installed_games().iter().map(|game| game.product).collect();
+        assert!(shown.contains(&"d2") && !shown.contains(&"d2lod"), "{shown:?}");
+        send(&mut app, Message::OpenGameSettings("d2lod"));
+        assert_eq!(app.games_open, ["d2"].into());
+        send(&mut app, Message::LaunchOptions("d2", "-w %command%".to_owned()));
+        let (title, _) = app.shelf.title_for_product("d2lod").unwrap();
+        let request = app.launch_request(title, "d2lod", "/games/Diablo II".into(), None);
+        assert_eq!(request.launch_options, "-w %command%");
+
+        // Those it had of its own become Diablo II's, unless that has some.
+        let mut settings = Settings::default();
+        settings.launch_options.insert("d2lod".to_owned(), "-3dfx %command%".to_owned());
+        settings.proton_overrides.insert("d2lod".to_owned(), "GE-Proton-Example".to_owned());
+        settings.proton_overrides.insert("d2".to_owned(), "GE-Proton-Other".to_owned());
+        settings.migrate();
+        assert_eq!(settings.launch_options["d2"], "-3dfx %command%");
+        assert_eq!(settings.proton_overrides["d2"], "GE-Proton-Other");
+        assert!(!settings.launch_options.contains_key("d2lod"));
+        assert!(!settings.proton_overrides.contains_key("d2lod"));
     }
 
     #[test]

@@ -488,8 +488,19 @@ pub fn product_name(product: &str) -> String {
 
 /// What the Proton and launch options of `product` are kept under: the
 /// title, as its versions are one game, or the product if it is another.
+/// An expansion, Lord of Destruction, is started as its game is, with those
+/// of Diablo II.
 pub fn settings_id<'a>(title: &'a Title, product: &'a str) -> &'a str {
-    if classic::find(product).is_some() { product } else { title.id }
+    match classic::find(product) {
+        Some(classic) => classic.needs.unwrap_or(classic.product),
+        None => title.id,
+    }
+}
+
+/// The product whose section under Settings › Game Settings has the settings
+/// of `product`: that of its game, for an expansion.
+pub fn settings_section(product: &'static str) -> &'static str {
+    classic::find(product).and_then(|classic| classic.needs).unwrap_or(product)
 }
 
 /// The message shown after "Locate the game" did not find the wanted product.
