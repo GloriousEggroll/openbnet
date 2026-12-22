@@ -11189,6 +11189,12 @@ mod tests {
         send(&mut app, shop);
         assert!(app.web.is_open());
         send(&mut app, Message::Renewed(Ok(())));
+        // Leaving the shop looked at the library again, which uses the
+        // session until it is done.
+        while app.account.as_ref().unwrap().refreshing {
+            send(&mut app, Message::LibraryRefreshed(offline()));
+        }
+        assert!(app.account.as_ref().unwrap().can_sign_out());
         send(&mut app, Message::SignOut);
         assert!(app.flow.signing_out() && !app.web.is_open());
         assert_eq!(app.page, Page::Home);
@@ -12640,7 +12646,7 @@ mod tests {
         assert_eq!(app.web_page(), Some(WebPage::Home));
         assert!(app.web.is_open());
         // A link to the shop changes the tab, and so does the way back.
-        let number = 1;
+        let number = app.web.number();
         let arrive = |app: &mut App, url: &str| {
             let event = openbnet_pane::Event::Url(url.to_owned());
             send(app, Message::Web(number, WebEvent::Pane(event)));

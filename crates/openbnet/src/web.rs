@@ -73,6 +73,12 @@ impl Web {
         self.opening || self.pane.is_some()
     }
 
+    /// The number whose events count.
+    #[cfg(test)]
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
     /// Closes the pane, whose events do not count any more, and returns the
     /// number of the next one, for `tab`.
     pub fn restart(&mut self, tab: WebPage) -> u64 {
