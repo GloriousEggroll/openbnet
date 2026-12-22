@@ -459,10 +459,18 @@ impl Settings {
     /// Moves choices saved by versions with a different catalog to where they
     /// belong now: World of Warcraft was one title with all its variants
     /// before it became three. Also, not having chosen a Proton used to be
-    /// saved as umu's name for the latest one.
+    /// saved as umu's name for the latest one, and Lord of Destruction had
+    /// a Proton and launch options of its own.
     pub fn migrate(&mut self) {
         if matches!(self.proton.as_deref(), Some("" | LATEST_GE)) {
             self.proton = None;
+        }
+        // Lord of Destruction had settings of its own; it has Diablo II's now.
+        let kept = [&mut self.launch_options, &mut self.launch_options_off, &mut self.proton_overrides];
+        for kept in kept {
+            if let Some(value) = kept.remove("d2lod") {
+                kept.entry("d2".to_owned()).or_insert(value);
+            }
         }
         let moved: Vec<(String, String, &'static str)> = self
             .variants

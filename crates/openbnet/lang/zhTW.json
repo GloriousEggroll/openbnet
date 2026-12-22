@@ -816,6 +816,7 @@
   "Your game is starting": "你的遊戲正在啟動",
   "Your installed games are up to date": "你安裝的遊戲皆為最新版本",
   "Your library could not be loaded.": "無法載入你的遊戲庫。",
+  "Your password manager is not in that profile, but you can copy your password from it and paste it into the page.": "該設定檔中沒有你的密碼管理員，但你可以從密碼管理員複製密碼並貼到頁面中。",
   "Your report could not be sent.": "無法送出你的檢舉。",
   "You’re already in the maximum number of groups.": "你加入的群組數量已達上限。",
   "You’re in the maximum number of chats. Close one and try again.": "你的聊天數量已達上限。請關閉一個後再試一次。",

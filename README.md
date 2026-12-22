@@ -125,6 +125,18 @@ friends, and answering friend requests. The first
 version of the install manifest is the only one supported, so products
 with a newer one (`scor`) cannot be installed. Games with encrypted plain files are untested.
 
+## Known limitations
+
+- **A game can be played only once it is fully downloaded.** The official
+  client lets a game start once its most important files are there, the red
+  part of its progress bar, and fetches the rest while it runs. A game started
+  that early gets what is still missing through the official client's own
+  background service, which is tied to its sign-in to Battle.net's login
+  service. openbnet does not imitate that service, so it does not start a game
+  before all of it is downloaded. A download the official client began, and
+  marked playable, can still be played from openbnet
+  ([#10](https://github.com/GloriousEggroll/openbnet/issues/10)).
+
 ## Packages
 
 Each release on GitHub has packages for x86_64, built by

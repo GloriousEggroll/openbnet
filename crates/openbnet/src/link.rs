@@ -2517,6 +2517,13 @@ fn print_rich_presence(
             used.inner,
         );
     }
+    let playing = presences.playing_shapes();
+    eprintln!("openbnet: games of friends, each with the fields it set: {}", playing.len());
+    for (number, state) in playing.iter().enumerate() {
+        let program = state.program.map_or_else(String::new, program_code);
+        eprintln!("openbnet:   game {} is {program}, {} fields", number + 1, state.fields.len());
+        state.fields.iter().for_each(|shape| eprintln!("openbnet:     {}", told(shape)));
+    }
     eprintln!("openbnet: files with rich presence texts: {}", files.len());
     for ((program, stream), file) in files {
         let name = program_code(*program);

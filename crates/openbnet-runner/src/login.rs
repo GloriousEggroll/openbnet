@@ -17,6 +17,28 @@ use crate::{Error, Launch};
 /// File name of the helper program.
 pub const HELPER: &str = "openbnet-gamelogin.exe";
 
+/// Program code of the Battle.net app, whose launch options hold the address
+/// of the login server for each region.
+const APP: &str = "BNA";
+
+/// The regions whose login server games may be sent to.
+const REGIONS: [&str; 3] = ["US", "EU", "KR"];
+
+/// What the official client keeps beside a game's login, and games read
+/// where their own `CONNECTION_STRING` is empty, as it is: the address of the
+/// login server of each region, under [`APP`]. Hearthstone stops at its
+/// start without it.
+fn shared() -> serde_json::Value {
+    let servers: serde_json::Map<String, serde_json::Value> = REGIONS
+        .iter()
+        .map(|region| {
+            let host = format!("{}.actual.battle.net", region.to_ascii_lowercase());
+            (format!("CONNECTION_STRING_{region}"), host.into())
+        })
+        .collect();
+    serde_json::json!({ APP: servers })
+}
+
 /// Names the helper explicitly, for development.
 pub const HELPER_VARIABLE: &str = "OPENBNET_GAMELOGIN";
 
@@ -162,6 +184,7 @@ impl GameLogin {
             "key": self.program,
             "values": self.values,
             "secrets": { "WEB_TOKEN": self.token },
+            "shared": shared(),
             "exe": windows_path(&exe),
             "args": args,
         });
@@ -259,6 +282,8 @@ mod tests {
         assert_eq!(value["key"], "WoW");
         assert_eq!(value["values"]["REGION"], "US");
         assert_eq!(value["secrets"]["WEB_TOKEN"], "EXAMPLE-TOKEN");
+        assert_eq!(value["shared"]["BNA"]["CONNECTION_STRING_US"], "us.actual.battle.net");
+        assert_eq!(value["shared"]["BNA"]["CONNECTION_STRING_KR"], "kr.actual.battle.net");
         assert_eq!(value["args"], serde_json::json!(["-launcherlogin", "-windowed"]));
         assert!(!format!("{login:?}").contains("EXAMPLE"));
     }

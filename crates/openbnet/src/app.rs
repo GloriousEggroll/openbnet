@@ -18,7 +18,7 @@ use openbnet_account::{Account, GameToken, Library, License, Profile, Rating, Sh
 use openbnet_content::{
     self as content, Code, Content, Edition, Home, HomeCard, ImageRef, Link, Presentation, Target,
 };
-use openbnet_core::catalog::{TITLES, Title, Variant};
+use openbnet_core::catalog::{self, TITLES, Title, Variant};
 use openbnet_core::classic::{self, CdKey, Classic};
 use openbnet_core::install::{Languages, Readiness, Unfinished};
 use openbnet_core::product_config::Pack;
@@ -2743,9 +2743,16 @@ impl App {
         keys
     }
 
-    /// The game a friend plays, where openbnet knows it.
+    /// The game a friend plays, where openbnet knows it. Every version of
+    /// World of Warcraft says it is `WoW`: which one it is, their status
+    /// names first, as in "Forever - Elwynn Forest".
     pub fn game_of(&self, friend: &friends::Friend) -> Option<&'static Title> {
-        openbnet_account::title_for_title_id(friend.game.as_ref()?.program)
+        let title = openbnet_account::title_for_title_id(friend.game.as_ref()?.program)?;
+        if title.id != "wow" {
+            return Some(title);
+        }
+        let flavour = self.doing(friend).and_then(wow_flavour).and_then(catalog::title);
+        Some(flavour.unwrap_or(title))
     }
 
     /// What a friend does in their game, in words: "Main Menu". The
@@ -3020,6 +3027,10 @@ impl App {
                     return None;
                 };
                 let (title, variant) = self.shelf.title_for_product(product)?;
+                // An expansion has its game's section.
+                if model::settings_section(variant.product) != variant.product {
+                    return None;
+                }
                 Some(InstalledGame {
                     product: variant.product,
                     title,
@@ -6723,6 +6734,7 @@ impl App {
                 Task::none()
             }
             Message::OpenGameSettings(product) => {
+                let product = model::settings_section(product);
                 self.settings_page = SettingsPage::GameSettings;
                 self.games_open = [product].into();
                 // With only its section open, the game's bar at the top.
@@ -8649,6 +8661,7 @@ impl App {
         let presentation = Presentation {
             icon: found.icon,
             background: found.art,
+            logo: Some(ImageRef::Web { url: classic.logo.to_owned() }),
             content_id: Some(classic.page.to_owned()),
             links: vec![shop],
             ..Presentation::default()
@@ -10527,6 +10540,20 @@ fn close_later(toast: &Toast) -> Task<Message> {
     })
 }
 
+/// Which World of Warcraft a status names before its first " - ": the
+/// title of WoW: Forever or of Classic, whose versions all show as Classic.
+/// `None` for the game itself, whose status starts with a place.
+fn wow_flavour(doing: &str) -> Option<&'static str> {
+    let first = doing.split(" - ").next()?.trim();
+    if first.contains("Forever") {
+        Some("wow-forever")
+    } else if first.contains("Classic") || first.contains("Anniversary") {
+        Some("wow-classic")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -12211,6 +12238,34 @@ mod tests {
     }
 
     #[test]
+    fn lord_of_destruction_has_the_settings_of_diablo_ii() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = self::app(dir.path());
+        for product in ["d2", "d2lod"] {
+            app.installs.insert(product.to_owned(), present("1.14.3"));
+        }
+        let shown: Vec<_> = app.installed_games().iter().map(|game| game.product).collect();
+        assert!(shown.contains(&"d2") && !shown.contains(&"d2lod"), "{shown:?}");
+        send(&mut app, Message::OpenGameSettings("d2lod"));
+        assert_eq!(app.games_open, ["d2"].into());
+        send(&mut app, Message::LaunchOptions("d2", "-w %command%".to_owned()));
+        let (title, _) = app.shelf.title_for_product("d2lod").unwrap();
+        let request = app.launch_request(title, "d2lod", "/games/Diablo II".into(), None);
+        assert_eq!(request.launch_options, "-w %command%");
+
+        // Those it had of its own become Diablo II's, unless that has some.
+        let mut settings = Settings::default();
+        settings.launch_options.insert("d2lod".to_owned(), "-3dfx %command%".to_owned());
+        settings.proton_overrides.insert("d2lod".to_owned(), "GE-Proton-Example".to_owned());
+        settings.proton_overrides.insert("d2".to_owned(), "GE-Proton-Other".to_owned());
+        settings.migrate();
+        assert_eq!(settings.launch_options["d2"], "-3dfx %command%");
+        assert_eq!(settings.proton_overrides["d2"], "GE-Proton-Other");
+        assert!(!settings.launch_options.contains_key("d2lod"));
+        assert!(!settings.proton_overrides.contains_key("d2lod"));
+    }
+
+    #[test]
     fn arguments_switched_off_come_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
@@ -12901,11 +12956,14 @@ mod tests {
             send(&mut app, Message::ShopProductLoaded { product, result, cached: false });
         }
         assert_eq!(app.art(), &Some(art("game")));
+        let logo = |product| ImageRef::Web { url: classic::find(product).unwrap().logo.to_owned() };
+        assert_eq!(app.logo(), &Some(logo("d2")));
         assert!(matches!(app.news(), News::Page { page, .. } if page.features[0].1[0].title == "game"));
         let entry = app.shelf.get("diablo2").unwrap().clone();
         assert_eq!(app.cover(&entry).map(|key| key.image), Some(art("game")));
         app.installs.insert("d2lod".to_owned(), present("1.14.3"));
         assert_eq!((app.art(), app.content_id()), (&Some(art("expansion")), Some("shop:diablo-ii-lord-of-destruction")));
+        assert_eq!(app.logo(), &Some(logo("d2lod")));
         app.installs.remove("d2lod");
         // Only with a key of its own, whatever else the account has.
         let library = |names: &[&str], skipped: &[&str]| openbnet_account::Library {
@@ -13261,6 +13319,16 @@ mod notify_tests {
     const NONE: Decision = Decision { toast: false, sound: false };
 
     #[test]
+    fn a_status_tells_which_world_of_warcraft_it_is() {
+        assert_eq!(wow_flavour("Forever - A Place"), Some("wow-forever"));
+        assert_eq!(wow_flavour("Classic - A Place"), Some("wow-classic"));
+        assert_eq!(wow_flavour("Mists of Pandaria Classic - A Place"), Some("wow-classic"));
+        assert_eq!(wow_flavour("Burning Crusade Anniversary"), Some("wow-classic"));
+        assert_eq!(wow_flavour("A Place - Forever Classic"), None);
+        assert_eq!(wow_flavour("Main Menu"), None);
+    }
+
+    #[test]
     fn what_a_friend_does_in_a_game_shows_once_its_texts_are_loaded() {
         use openbnet_social::presence::{Game, RichPresence};
         use sha2::Digest;
@@ -13306,6 +13374,7 @@ mod notify_tests {
         let told = Some("Forever - A Place".to_owned());
         playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: told.clone() });
         assert_eq!(app.doing(&playing), Some("Forever - A Place"));
+        assert_eq!(app.game_of(&playing).map(|title| title.id), Some("wow-forever"));
         playing.game = Some(Game { program: wow, rich_presence: None, doing: told });
         assert_eq!(playing.line(0, app.doing(&playing)), "Forever - A Place");
         send(&mut app, Message::StatusTexts { file, result: Err("expected by this test".to_owned()) });

@@ -174,7 +174,10 @@ it.
    `HKEY_CURRENT_USER\Software\Blizzard Entertainment\Battle.net\Launch
    Options`, with a few plain settings beside it: the region, the game account,
    the language and the time. This is where Blizzard's games look for the
-   official app's sign-in.
+   official app's sign-in. Under `BNA`, the official app's own entry there, it
+   writes the public address of the login server of each region
+   (`us.actual.battle.net` and so on), which games such as Hearthstone read
+   and cannot start without. These stay.
 4. It starts the game's own program as any program starts another, and waits.
    It does not touch the game while that runs.
 5. When the game ends, it deletes the token.

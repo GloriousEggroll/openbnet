@@ -816,6 +816,7 @@
   "Your game is starting": "ゲームを起動しています",
   "Your installed games are up to date": "インストール済みのゲームはすべて最新です",
   "Your library could not be loaded.": "ライブラリを読み込めませんでした。",
+  "Your password manager is not in that profile, but you can copy your password from it and paste it into the page.": "そのプロファイルにはパスワードマネージャーがありませんが、パスワードマネージャーからパスワードをコピーしてページに貼り付けることができます。",
   "Your report could not be sent.": "通報を送信できませんでした。",
   "You’re already in the maximum number of groups.": "参加できるグループ数の上限に達しています。",
   "You’re in the maximum number of chats. Close one and try again.": "参加できるチャット数の上限に達しています。1つ閉じてからもう一度お試しください。",

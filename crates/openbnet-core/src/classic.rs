@@ -30,6 +30,8 @@ pub struct Classic {
     /// The page id of its own game page, which is made from the shop's
     /// page of the product: `shop:` and the name of that.
     pub page: &'static str,
+    /// Its logo, for its game page: the shop's page has none.
+    pub logo: &'static str,
 }
 
 pub const ALL: [Classic; 2] = [
@@ -44,6 +46,8 @@ pub const ALL: [Classic; 2] = [
         parts: "PC-100",
         key_file: "data\\global\\sfx\\cursor\\wavindx.wav",
         page: "shop:diablo-ii",
+        logo: "https://images.blz-contentstack.com/v3/assets/bltf408a0557f4e4998/\
+               bltfbf0b8d069ea0757/62cc7f8c36cb8f7e70b94c88/252-product-logo.png",
     },
     Classic {
         product: "d2lod",
@@ -56,6 +60,8 @@ pub const ALL: [Classic; 2] = [
         parts: "PC-100x",
         key_file: "data\\global\\chars\\am\\cof\\amblxbow.cof",
         page: "shop:diablo-ii-lord-of-destruction",
+        logo: "https://images.blz-contentstack.com/v3/assets/bltf408a0557f4e4998/\
+               bltf0827ec80660905e/62cc7f8c86408f6142a03dbd/253-product-logo.png",
     },
 ];
 
