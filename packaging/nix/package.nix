@@ -21,6 +21,7 @@
   libxi,
   libxrandr,
   libpulseaudio,
+  gst_all_1,
   aws-lc,
   python3,
   umu-launcher,
@@ -93,6 +94,9 @@ rustPlatform.buildRustPackage {
     libxkbcommon
     wayland
     dbus
+    # For WebKit's audio and video; the wrappers name where they are.
+    gst_all_1.gst-plugins-base
+    gst_all_1.gst-plugins-good
   ]
   ++ lib.optionals withWebpane [ wpewebkit ];
 
