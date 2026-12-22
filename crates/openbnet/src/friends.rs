@@ -2,7 +2,7 @@
 //! The friends panel: the status the account shows, the friends and how they
 //! are grouped, and what is said about each, as in the official client.
 
-use openbnet_social::presence::Game;
+use openbnet_social::presence::{Game, program_code};
 use serde::{Deserialize, Serialize};
 
 /// What the account shows its friends, chosen under its name.
@@ -158,13 +158,16 @@ impl Group {
     }
 }
 
-/// The friends of `group` that match `filter`, those online first, each part
-/// by name. Also the count online and in all, before filtering, as the
-/// heading shows them.
+/// The friends of `group` that match `filter`, ordered as: those playing a
+/// known game (by game name, then friend name), those playing an unknown game
+/// (by program code, then friend name), those online without a game (by name),
+/// and those offline (by name). Also returns the count online and in all,
+/// before filtering, as the heading shows them.
 pub fn members<'a>(
     friends: &'a [Friend],
     group: Group,
     filter: &str,
+    mut game_name: impl FnMut(&Friend) -> Option<&str>,
 ) -> (Vec<&'a Friend>, usize, usize) {
     let all: Vec<&Friend> = friends.iter().filter(|friend| group.holds(friend)).collect();
     let online = all.iter().filter(|friend| friend.status.is_online()).count();
@@ -174,7 +177,19 @@ pub fn members<'a>(
         .into_iter()
         .filter(|friend| filter.is_empty() || friend.battle_tag.to_lowercase().contains(&filter))
         .collect();
-    shown.sort_by_cached_key(|friend| (!friend.status.is_online(), friend.name().to_lowercase()));
+    shown.sort_by_cached_key(|friend| {
+        let name = friend.name().to_lowercase();
+        if !friend.status.is_online() {
+            return (3u8, String::new(), name);
+        }
+        if let Some(title) = game_name(friend) {
+            (0u8, title.to_lowercase(), name)
+        } else if let Some(game) = &friend.game {
+            (1u8, program_code(game.program).to_lowercase(), name)
+        } else {
+            (2u8, String::new(), name)
+        }
+    });
     (shown, online, total)
 }
 
@@ -270,15 +285,44 @@ mod tests {
             friend("bob#3", Status::Away(None), false),
             friend("Fav#4", Status::Online, true),
         ];
-        let (shown, online, total) = members(&friends, Group::Friends, "");
+        let (shown, online, total) = members(&friends, Group::Friends, "", |_| None);
         let names: Vec<_> = shown.iter().map(|friend| friend.name()).collect();
         assert_eq!(names, ["bob", "zed", "Amy"]);
         assert_eq!((online, total), (2, 3));
-        let (shown, online, total) = members(&friends, Group::Friends, " AM ");
+        let (shown, online, total) = members(&friends, Group::Friends, " AM ", |_| None);
         assert_eq!(shown.len(), 1);
         assert_eq!((online, total), (2, 3));
-        let (shown, ..) = members(&friends, Group::Favorites, "");
+        let (shown, ..) = members(&friends, Group::Favorites, "", |_| None);
         assert_eq!(shown[0].name(), "Fav");
+    }
+
+    #[test]
+    fn members_put_those_playing_first_grouped_by_game() {
+        let playing = |tag: &str, status: Status, code: &[u8; 4]| Friend {
+            game: Some(Game { program: u32::from_be_bytes(*code), rich_presence: None, doing: None }),
+            ..friend(tag, status, false)
+        };
+        let friends = [
+            friend("Aaron#1", Status::Online, false),
+            playing("Zed#2", Status::Online, b"\0WoW"),
+            playing("Amy#3", Status::Online, b"\0WoW"),
+            playing("Ken#4", Status::Online, b"Fen\0"),
+            playing("Pat#5", Status::Away(None), b"ZZZZ"),
+            playing("Lee#6", Status::Online, b"AAAA"),
+            playing("Off#7", Status::Offline(None), b"Fen\0"),
+            friend("Ben#8", Status::Busy, false),
+            friend("Abe#9", Status::Offline(None), false),
+        ];
+        let (shown, online, total) = members(&friends, Group::Friends, "", |friend| {
+            match friend.name() {
+                "Zed" | "Amy" => Some("WoW: Forever"),
+                "Ken" | "Off" => Some("Diablo IV"),
+                _ => None,
+            }
+        });
+        let names: Vec<_> = shown.iter().map(|friend| friend.name()).collect();
+        assert_eq!(names, ["Ken", "Amy", "Zed", "Lee", "Pat", "Aaron", "Ben", "Abe", "Off"]);
+        assert_eq!((online, total), (7, 9));
     }
 
     #[test]
