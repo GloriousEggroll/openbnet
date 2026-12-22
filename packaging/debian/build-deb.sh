@@ -39,9 +39,8 @@ if [ -n "$wpe" ]; then
     # Its web pages run in the bubblewrap sandbox; videos play by GStreamer.
     extra=', bubblewrap, xdg-dbus-proxy'
 fi
-# Debian keeps the licence with the documentation.
-mkdir -p "$stage/usr/share/doc/$package"
-mv "$stage/usr/share/licenses/$package/COPYING" "$stage/usr/share/doc/$package/copyright"
+# Debian keeps the licences with the documentation, in its own format.
+install -Dm644 "$root/packaging/debian/copyright" "$stage/usr/share/doc/$package/copyright"
 rm -r "$stage/usr/share/licenses"
 
 # dpkg-shlibdeps wants a source package around the programs.

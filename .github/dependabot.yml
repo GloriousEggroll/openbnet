@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Keeps the actions the workflows use up to date. Not the Rust crates: some
+# are held back on purpose, as iced is vendored (vendor/README.md).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

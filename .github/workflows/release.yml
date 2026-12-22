@@ -12,6 +12,11 @@
 # main that changes it builds it there, and a weekly run keeps it from
 # expiring, and makes Arch's again when Arch's libraries changed, so that a
 # release finds it; a release that does not builds it.
+#
+# Each package is linted as it is built, with warnings only, and then
+# installed in a clean container of its release, checked by
+# packaging/check-installed.sh and removed again; the release waits for
+# that. The checks follow those of pull request #20 by Shane Fagan.
 
 name: Release
 
@@ -196,6 +201,12 @@ jobs:
           dnf -y builddep "$@" "$spec"
           rpmbuild -bb --define "_topdir $top" "$@" "$spec"
           mkdir out && cp "$top"/RPMS/x86_64/*.rpm out/
+      - name: Lint
+        # Says what it finds, without stopping the release.
+        run: |
+          dnf -y install rpmlint
+          rpmlint out/*.rpm ||
+            echo "::warning::rpmlint found problems in the Fedora ${{ matrix.release }} package"
       - uses: actions/upload-artifact@v5
         with:
           name: fedora-${{ matrix.release }}
@@ -244,6 +255,12 @@ jobs:
           sh packaging/debian/build-deb.sh ${{ needs.source.outputs.rpm }} \
             "$GITHUB_WORKSPACE/openbnet-gamelogin.exe" "$GITHUB_WORKSPACE/out" \
             "$GITHUB_WORKSPACE/wpewebkit"
+      - name: Lint
+        # Says what it finds, without stopping the release.
+        run: |
+          apt-get -y install --no-install-recommends lintian
+          lintian --info "$GITHUB_WORKSPACE"/out/*.deb ||
+            echo "::warning::lintian found problems in the Ubuntu ${{ matrix.release }} package"
       - uses: actions/upload-artifact@v5
         with:
           name: ubuntu-${{ matrix.release }}
@@ -291,9 +308,67 @@ jobs:
           path: out/*.pkg.tar.zst
           if-no-files-found: error
 
+  check:
+    name: Installed on ${{ matrix.id }}
+    needs: [source, fedora, ubuntu, arch]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: fedora44, image: 'docker.io/library/fedora:44', package: fedora-44 }
+          - { id: fedora45, image: 'docker.io/library/fedora:45', package: fedora-45 }
+          - { id: ubuntu26.04, image: 'docker.io/library/ubuntu:26.04', package: ubuntu-26.04 }
+          - { id: ubuntu26.10, image: 'docker.io/library/ubuntu:26.10', package: ubuntu-26.10 }
+          - { id: arch, image: 'docker.io/library/archlinux:latest', package: arch }
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: source
+      - uses: actions/download-artifact@v5
+        with:
+          name: ${{ matrix.package }}
+          path: package
+      - name: Install, check and remove
+        run: |
+          case ${{ matrix.id }} in
+            fedora*) dnf -y install tar findutils ;;
+          esac
+          tar xf openbattlenet-*.tar.gz --strip-components=2 --wildcards \
+            '*/packaging/check-installed.sh'
+          case ${{ matrix.id }} in
+            fedora*)
+              dnf -y install ./package/*.rpm
+              sh check-installed.sh
+              dnf -y remove openbattlenet
+              ;;
+            ubuntu*)
+              apt-get update
+              apt-get -y install ./package/*.deb
+              sh check-installed.sh
+              apt-get -y purge openbattlenet
+              ;;
+            arch)
+              pacman -Syu --noconfirm
+              pacman -U --noconfirm package/*.pkg.tar.zst
+              sh check-installed.sh
+              pacman -R --noconfirm openbattlenet
+              ;;
+          esac
+          # Removing it takes everything along.
+          for left in /usr/bin/openbattlenet /usr/libexec/openbnet /usr/lib/openbattlenet; do
+            if [ -e "$left" ]; then
+              echo "::error::$left is still there after removing the package"
+              exit 1
+            fi
+          done
+
   release:
     name: GitHub release
-    needs: [source, fedora, ubuntu, arch]
+    needs: [source, check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
