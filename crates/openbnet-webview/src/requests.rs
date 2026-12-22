@@ -9,7 +9,9 @@ use std::rc::Rc;
 
 use futures_channel::oneshot;
 use webkit6::prelude::*;
-use webkit6::{LoadEvent, PolicyDecisionType, ResponsePolicyDecision, WebView, glib, soup};
+use webkit6::{
+    LoadEvent, NetworkError, PolicyDecisionType, ResponsePolicyDecision, WebView, glib, soup,
+};
 
 use crate::policy;
 use crate::protocol::{Answer, Cookie};
@@ -82,14 +84,20 @@ async fn load(view: &WebView, whole: bool, start: impl FnOnce()) -> Result<(), S
     let wanted = if whole { LoadEvent::Finished } else { LoadEvent::Committed };
     let changed = view.connect_load_changed({
         let tell = tell.clone();
-        move |_, event| {
-            if event == wanted {
+        move |view, event| {
+            // A load this one ended, or one the page started, finishes too:
+            // the end is when nothing loads any more.
+            if event == wanted && (event != LoadEvent::Finished || !view.is_loading()) {
                 tell(Ok(()));
             }
         }
     });
     let failed = view.connect_load_failed(move |_, _, _, error| {
-        tell(Err(error.message().to_owned()));
+        // Most likely the load before, which this one ended, or this one,
+        // ended by one the page started. Either way the end follows.
+        if !error.matches(NetworkError::Cancelled) {
+            tell(Err(error.message().to_owned()));
+        }
         false
     });
     start();
