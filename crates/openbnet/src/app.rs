@@ -18,7 +18,7 @@ use openbnet_account::{Account, GameToken, Library, License, Profile, Rating, Sh
 use openbnet_content::{
     self as content, Code, Content, Edition, Home, HomeCard, ImageRef, Link, Presentation, Target,
 };
-use openbnet_core::catalog::{TITLES, Title, Variant};
+use openbnet_core::catalog::{self, TITLES, Title, Variant};
 use openbnet_core::classic::{self, CdKey, Classic};
 use openbnet_core::install::{Languages, Readiness, Unfinished};
 use openbnet_core::product_config::Pack;
@@ -2743,9 +2743,16 @@ impl App {
         keys
     }
 
-    /// The game a friend plays, where openbnet knows it.
+    /// The game a friend plays, where openbnet knows it. Every version of
+    /// World of Warcraft says it is `WoW`: which one it is, their status
+    /// names first, as in "Forever - Elwynn Forest".
     pub fn game_of(&self, friend: &friends::Friend) -> Option<&'static Title> {
-        openbnet_account::title_for_title_id(friend.game.as_ref()?.program)
+        let title = openbnet_account::title_for_title_id(friend.game.as_ref()?.program)?;
+        if title.id != "wow" {
+            return Some(title);
+        }
+        let flavour = self.doing(friend).and_then(wow_flavour).and_then(catalog::title);
+        Some(flavour.unwrap_or(title))
     }
 
     /// What a friend does in their game, in words: "Main Menu". The
@@ -10527,6 +10534,20 @@ fn close_later(toast: &Toast) -> Task<Message> {
     })
 }
 
+/// Which World of Warcraft a status names before its first " - ": the
+/// title of WoW: Forever or of Classic, whose versions all show as Classic.
+/// `None` for the game itself, whose status starts with a place.
+fn wow_flavour(doing: &str) -> Option<&'static str> {
+    let first = doing.split(" - ").next()?.trim();
+    if first.contains("Forever") {
+        Some("wow-forever")
+    } else if first.contains("Classic") || first.contains("Anniversary") {
+        Some("wow-classic")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -13261,6 +13282,16 @@ mod notify_tests {
     const NONE: Decision = Decision { toast: false, sound: false };
 
     #[test]
+    fn a_status_tells_which_world_of_warcraft_it_is() {
+        assert_eq!(wow_flavour("Forever - A Place"), Some("wow-forever"));
+        assert_eq!(wow_flavour("Classic - A Place"), Some("wow-classic"));
+        assert_eq!(wow_flavour("Mists of Pandaria Classic - A Place"), Some("wow-classic"));
+        assert_eq!(wow_flavour("Burning Crusade Anniversary"), Some("wow-classic"));
+        assert_eq!(wow_flavour("A Place - Forever Classic"), None);
+        assert_eq!(wow_flavour("Main Menu"), None);
+    }
+
+    #[test]
     fn what_a_friend_does_in_a_game_shows_once_its_texts_are_loaded() {
         use openbnet_social::presence::{Game, RichPresence};
         use sha2::Digest;
@@ -13306,6 +13337,7 @@ mod notify_tests {
         let told = Some("Forever - A Place".to_owned());
         playing.game = Some(Game { program: wow, rich_presence: Some(key), doing: told.clone() });
         assert_eq!(app.doing(&playing), Some("Forever - A Place"));
+        assert_eq!(app.game_of(&playing).map(|title| title.id), Some("wow-forever"));
         playing.game = Some(Game { program: wow, rich_presence: None, doing: told });
         assert_eq!(playing.line(0, app.doing(&playing)), "Forever - A Place");
         send(&mut app, Message::StatusTexts { file, result: Err("expected by this test".to_owned()) });
