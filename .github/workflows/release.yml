@@ -78,7 +78,7 @@ jobs:
         run: |
           name=openbattlenet-${{ steps.version.outputs.version }}
           git archive --format=tar.gz --prefix="$name/" -o "$name.tar.gz" HEAD
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: source
           path: openbattlenet-*.tar.gz
@@ -106,7 +106,7 @@ jobs:
           cargo build --release --locked -p openbnet-gamelogin \
             --target x86_64-pc-windows-gnu
           cp target/x86_64-pc-windows-gnu/release/openbnet-gamelogin.exe "$GITHUB_WORKSPACE/"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: gamelogin
           path: openbnet-gamelogin.exe
@@ -159,7 +159,7 @@ jobs:
             sh packaging/wpewebkit/build.sh /usr/lib/openbattlenet/wpewebkit /tmp/stage /tmp/wpe
             tar czf wpewebkit-${{ matrix.id }}.tar.gz -C /tmp/stage/usr/lib/openbattlenet/wpewebkit .
             chown "$(stat -c %u:%g .)" wpewebkit-${{ matrix.id }}.tar.gz'
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         with:
           name: wpewebkit-${{ matrix.id }}
@@ -207,7 +207,7 @@ jobs:
           dnf -y install rpmlint
           rpmlint out/*.rpm ||
             echo "::warning::rpmlint found problems in the Fedora ${{ matrix.release }} package"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: fedora-${{ matrix.release }}
           path: out/*.rpm
@@ -261,7 +261,7 @@ jobs:
           apt-get -y install --no-install-recommends lintian
           lintian --info "$GITHUB_WORKSPACE"/out/*.deb ||
             echo "::warning::lintian found problems in the Ubuntu ${{ matrix.release }} package"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ubuntu-${{ matrix.release }}
           path: out/*.deb
@@ -302,7 +302,7 @@ jobs:
           cd build
           su builder -c "PKG_VERSION=${{ needs.source.outputs.arch }} SOURCE_VERSION=$version makepkg --noconfirm"
           mkdir ../out && cp ./*.pkg.tar.zst ../out/
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: arch
           path: out/*.pkg.tar.zst
