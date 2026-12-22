@@ -764,11 +764,13 @@ mod tests {
         let token = GameToken::new("US-0123456789abcdef0123456789abcdef-1".to_owned());
         let client = std::thread::spawn(move || connection.sign_in(&token));
         let (asked, rpc_token) = read_by_server(&mut server);
-        assert!(asked == Incoming::Call { service: AUTHENTICATION, method: VERIFY_WEB_CREDENTIALS });
+        let verify = Incoming::Call { service: AUTHENTICATION, method: VERIFY_WEB_CREDENTIALS };
+        assert!(asked == verify);
         server.send(Message::binary(answer_frame(rpc_token, &[]))).unwrap();
         let mut body = Vec::new();
         number(&mut body, 1, TOKEN_NOT_FOUND);
-        server.send(Message::binary(frame(AUTHENTICATION_LISTENER, ON_LOGON_COMPLETE, 1, &body))).unwrap();
+        let complete = frame(AUTHENTICATION_LISTENER, ON_LOGON_COMPLETE, 1, &body);
+        server.send(Message::binary(complete)).unwrap();
         assert!(matches!(client.join().unwrap().unwrap(), Verdict::Refused));
     }
 

@@ -318,8 +318,10 @@ pub(crate) mod tests {
                 programs: &[&str],
                 check: Check,
             ) -> Result<Tokens, Error> {
-                let _renewed = check("https://us.account.battle.net/login/challenge/test".to_owned())?;
-                let tokens = programs.iter().map(|name| GameToken::new(format!("token-{name}"))).collect();
+                let page = "https://us.account.battle.net/login/challenge/test";
+                let _renewed = check(page.to_owned())?;
+                let token = |name: &&str| GameToken::new(format!("token-{name}"));
+                let tokens = programs.iter().map(token).collect();
                 Ok(Tokens { account: Some(77), tokens })
             }
         }
