@@ -6,7 +6,7 @@
 //! The messages are protocol buffers inside a web socket. Only the few that
 //! are needed exist here, and openbnet says in them that it is openbnet.
 
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 use tungstenite::client::IntoClientRequest;
@@ -245,6 +245,31 @@ fn trouble(message: impl Into<String>) -> Error {
     Error::LoginServer(message.into())
 }
 
+/// Connects to the first address that answers, IPv4 first, within `timeout` overall.
+///
+/// A resolver can answer with a synthesized NAT64 address this network cannot
+/// route to ahead of the native one, so stopping at the first address makes
+/// sign-in hang until the timeout on such a network.
+fn dial(addresses: &[SocketAddr], timeout: Duration) -> std::io::Result<TcpStream> {
+    let deadline = Instant::now() + timeout;
+    let ordered = addresses
+        .iter()
+        .filter(|address| address.is_ipv4())
+        .chain(addresses.iter().filter(|address| !address.is_ipv4()));
+    let mut last = None;
+    for address in ordered {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else { break };
+        if left.is_zero() {
+            break;
+        }
+        match TcpStream::connect_timeout(address, left) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no address")))
+}
+
 /// The token in an answer. The error says no more than its form.
 fn token_in(answer: &[u8], program: &str) -> Result<GameToken, Error> {
     let token = bytes_in(answer, 1).unwrap_or_default();
@@ -334,11 +359,13 @@ impl Connection {
         request
             .headers_mut()
             .insert("Sec-WebSocket-Protocol", HeaderValue::from_static("v1.rpc.battle.net"));
-        let address = std::net::ToSocketAddrs::to_socket_addrs(&(host, PORT))
+        let addresses: Vec<SocketAddr> = std::net::ToSocketAddrs::to_socket_addrs(&(host, PORT))
             .map_err(|error| trouble(error.to_string()))?
-            .next()
-            .ok_or_else(|| trouble("no address"))?;
-        let stream = TcpStream::connect_timeout(&address, TIMEOUT)
+            .collect();
+        if addresses.is_empty() {
+            return Err(trouble("no address"));
+        }
+        let stream = dial(&addresses, TIMEOUT)
             .and_then(|stream| {
                 // All of a greeting may take this long: one cut short cannot
                 // be taken up again.
@@ -726,6 +753,32 @@ mod tests {
         assert!(!connection.is_open());
         assert_eq!(connection.goodbye, Some(3020));
         assert!(connection.call(CONNECTION, CONNECT, &[]).is_err(), "stays closed");
+    }
+
+    #[test]
+    fn dial_reaches_past_a_dead_first_address() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let live = listener.local_addr().unwrap();
+        let dead = {
+            let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+            taken.local_addr().unwrap()
+        };
+        let stream = dial(&[dead, live], Duration::from_secs(5)).unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), live);
+    }
+
+    #[test]
+    fn dial_reports_the_last_address_when_none_answer() {
+        use std::net::TcpListener;
+
+        let dead = {
+            let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+            taken.local_addr().unwrap()
+        };
+        assert!(dial(&[dead], Duration::from_millis(200)).is_err());
+        assert!(dial(&[], Duration::from_millis(200)).is_err());
     }
 
     #[test]
