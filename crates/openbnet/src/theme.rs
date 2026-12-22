@@ -599,7 +599,21 @@ pub fn action_bar(_: &Theme) -> container::Style {
 pub fn band(accent: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| gradient(
         Degrees(90.0),
-        &[(0.0, mix(PAGE, accent, 0.2)), (0.6, mix(PAGE, accent, 0.12)), (1.0, mix(PAGE, accent, 0.3))],
+        &[(0.0, band_start(accent)), (0.6, mix(PAGE, accent, 0.12)), (1.0, mix(PAGE, accent, 0.3))],
+    )
+}
+
+/// The colour of the band at its left, where the art is.
+pub fn band_start(accent: Color) -> Color {
+    mix(PAGE, accent, 0.2)
+}
+
+/// Over a picture that does not fade by itself: lets its right part go
+/// into `color`.
+pub fn fade_into(color: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| gradient(
+        Degrees(90.0),
+        &[(0.0, Color { a: 0.0, ..color }), (0.45, Color { a: 0.0, ..color }), (1.0, color)],
     )
 }
 
