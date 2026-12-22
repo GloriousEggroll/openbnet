@@ -90,15 +90,41 @@ fn beside_controls(app: &App) -> Element<'_, Message> {
 fn under_band(app: &App) -> Element<'_, Message> {
     responsive(move |page| {
         let height = (page.height * 0.32).clamp(160.0, 280.0);
-        column![band(app, height), action_bar(app), beside_controls(app)].into()
+        column![band(app, page.width, height), action_bar(app), beside_controls(app)].into()
     })
     .into()
 }
 
 /// The art at the left, where the publisher's is drawn to be, with the logo
 /// in the middle of what it leaves free.
-fn band(app: &App, height: f32) -> Element<'_, Message> {
+fn band(app: &App, band_width: f32, height: f32) -> Element<'_, Message> {
+    let accent = theme::accent(app.title);
+    let edge = theme::band_at(accent, height / band_width);
+    // Over the pixel a picture without a fade of its own can draw past its
+    // box: see below.
+    let seam = is_shop_page(app).then(|| {
+        let strip = container(space()).width(3).height(Fill);
+        let strip =
+            strip.style(move |_: &iced::Theme| container::Style::default().background(edge));
+        row![space().width(height - 1.0), strip]
+    });
     let (art, width): (Element<'_, Message>, f32) = match shown(app, app.art(), Slot::Band) {
+        // The shop's picture is of the whole scene, and does not fade: as
+        // much of its middle as the publisher's art shows of a character.
+        Some(art) if is_shop_page(app) => {
+            // Not the first layer, as only the others are clipped by every
+            // renderer: see [`art`].
+            let art = stack![
+                space(),
+                picture(art, ContentFit::Cover, 1.0),
+                // Into the band's colour where the picture ends.
+                blank(theme::fade_into(edge)),
+            ]
+            .width(height)
+            .height(height)
+            .clip(true);
+            (art.into(), height)
+        }
         Some(art) => {
             let shape = match art {
                 Picture::Raster { width, height, .. } => *width as f32 / *height as f32,
@@ -107,18 +133,22 @@ fn band(app: &App, height: f32) -> Element<'_, Message> {
             let width = height * shape.clamp(1.0, 2.2);
             (container(picture(art, ContentFit::Cover, 1.0)).width(width).height(height).into(), width)
         }
-        None => (blank(theme::hero(theme::accent(app.title))), height),
+        None => (blank(theme::hero(accent)), height),
     };
+    // The publisher's logos have room around them; those of the shop's
+    // pages do not.
+    let (logo_width, logo_height) =
+        if is_shop_page(app) { (height * 0.9, height * 0.4) } else { (height * 1.5, height) };
     let logo: Element<'_, Message> = match shown(app, app.logo(), Slot::Logo) {
         Some(logo) => container(picture(logo, ContentFit::Contain, 1.0))
-            .width(height * 1.5)
-            .height(height)
+            .width(logo_width)
+            .height(logo_height)
             .into(),
         None => text(app.shelf.name_of(app.title)).size(32).font(bold()).into(),
     };
     // The art fades away over its last part.
     let logo = row![space().width(width * 0.66), center(logo)];
-    stack![blank(theme::band(theme::accent(app.title))), art, logo].width(Fill).height(height).into()
+    stack![blank(theme::band(accent)), art, seam, logo].width(Fill).height(height).into()
 }
 
 /// The controls beside each other: what to play, then Play.
@@ -212,6 +242,13 @@ pub fn blank<'a>(style: impl Fn(&iced::Theme) -> container::Style + 'a) -> Eleme
 fn logo(app: &App) -> Element<'_, Message> {
     let logo = shown(app, app.logo(), Slot::Logo);
     let content = match logo {
+        // As large as the publisher's look, with the room they have in them.
+        Some(logo) if is_shop_page(app) => center(
+            container(picture(logo, ContentFit::Contain, 1.0))
+                .width(LOGO.0 * 0.8)
+                .height(LOGO.1 * 0.4),
+        )
+        .into(),
         Some(logo) => picture(logo, ContentFit::Contain, 1.0),
         None => center(
             text(app.shelf.name_of(app.title))
@@ -388,6 +425,12 @@ fn license_note<'a>() -> Element<'a, Message> {
         .color(theme::TEXT_MUTED)
         .wrapping(text::Wrapping::None)
         .into()
+}
+
+/// Whether the page is made from the shop's, as that of a game with a CD key:
+/// its pictures are not drawn for the client.
+fn is_shop_page(app: &App) -> bool {
+    classic::find(app.product()).is_some()
 }
 
 /// Whether the game asks for a CD key before it can be installed.

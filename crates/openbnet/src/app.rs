@@ -8661,6 +8661,7 @@ impl App {
         let presentation = Presentation {
             icon: found.icon,
             background: found.art,
+            logo: Some(ImageRef::Web { url: classic.logo.to_owned() }),
             content_id: Some(classic.page.to_owned()),
             links: vec![shop],
             ..Presentation::default()
@@ -12955,11 +12956,14 @@ mod tests {
             send(&mut app, Message::ShopProductLoaded { product, result, cached: false });
         }
         assert_eq!(app.art(), &Some(art("game")));
+        let logo = |product| ImageRef::Web { url: classic::find(product).unwrap().logo.to_owned() };
+        assert_eq!(app.logo(), &Some(logo("d2")));
         assert!(matches!(app.news(), News::Page { page, .. } if page.features[0].1[0].title == "game"));
         let entry = app.shelf.get("diablo2").unwrap().clone();
         assert_eq!(app.cover(&entry).map(|key| key.image), Some(art("game")));
         app.installs.insert("d2lod".to_owned(), present("1.14.3"));
         assert_eq!((app.art(), app.content_id()), (&Some(art("expansion")), Some("shop:diablo-ii-lord-of-destruction")));
+        assert_eq!(app.logo(), &Some(logo("d2lod")));
         app.installs.remove("d2lod");
         // Only with a key of its own, whatever else the account has.
         let library = |names: &[&str], skipped: &[&str]| openbnet_account::Library {
