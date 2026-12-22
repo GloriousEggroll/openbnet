@@ -7,11 +7,10 @@
 #
 # Usage: packaging/debian/build-deb.sh <version> <gamelogin.exe> <out-dir> [wpewebkit]
 #
-# Ubuntu has no WPE WebKit 2.54, which openbnet-webpane needs: with the
-# fourth argument, the one packaging/wpewebkit/build.sh installed at
-# /usr/lib/openbattlenet/wpewebkit, it goes into the package there. Without
-# it, and without openbnet-webpane, openbattlenet opens the shop's pages in
-# the web browser.
+# The fourth argument is the WPE WebKit of packaging/wpewebkit/build.sh,
+# unpacked, which openbnet-webpane runs with: it goes into the package, in
+# /usr/lib/openbattlenet/wpewebkit. Without it, and without openbnet-webpane,
+# openbattlenet opens the shop's pages in the web browser.
 
 set -eu
 
@@ -34,13 +33,9 @@ trap 'rm -rf "$work"' EXIT
 # dpkg-shlibdeps takes the libraries in debian/<package> for the package's.
 stage=$work/debian/$package
 
-sh "$root/packaging/install.sh" "$stage" /usr "$root/target/release" "$exe"
+sh "$root/packaging/install.sh" "$stage" /usr "$root/target/release" "$exe" "$wpe"
 extra=
 if [ -n "$wpe" ]; then
-    # What it runs with: not its headers.
-    mkdir -p "$stage$wpe_prefix"
-    (cd "$wpe" && tar cf - --exclude=include --exclude=lib/pkgconfig .) |
-        tar xf - -C "$stage$wpe_prefix"
     # Its web pages run in the bubblewrap sandbox; videos play by GStreamer.
     extra=', bubblewrap, xdg-dbus-proxy'
 fi

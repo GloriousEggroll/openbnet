@@ -2,17 +2,21 @@
 #
 # Built by .github/workflows/release.yml:
 #   rpmbuild -bb --define "pkg_version 0.1.0" --define "source_version 0.1.0" \
-#       packaging/fedora/openbattlenet.spec
-# with the source tarball and openbnet-gamelogin.exe in %%{_sourcedir}.
-# pkg_version is source_version, the tag's, with a "-" made "~": a release
-# candidate sorts before its release.
+#       --define "wpewebkit wpewebkit-fedora44" packaging/fedora/openbattlenet.spec
+# with the source tarball, openbnet-gamelogin.exe and <wpewebkit>.tar.gz in
+# %%{_sourcedir}. pkg_version is source_version, the tag's, with a "-" made
+# "~": a release candidate sorts before its release.
 #
-# The shop's pages need WPE WebKit 2.54, which Fedora does not ship; Terra
-# does. They are in openbattlenet-webpane, which only that needs: without it
-# openbattlenet opens the shop in the web browser.
+# The shop's pages need WPE WebKit 2.54, which Fedora does not ship: the
+# package brings the one of packaging/wpewebkit, built for the release, in
+# /usr/lib/openbattlenet/wpewebkit, for openbnet-webpane alone.
 
 # Cargo strips the programs (profile.release.strip).
 %global debug_package %{nil}
+%global wpe_prefix /usr/lib/openbattlenet/wpewebkit
+# Its WPE WebKit is for openbnet-webpane: not offered to other packages.
+%global __provides_exclude_from ^%{wpe_prefix}/.*$
+%global __requires_exclude ^libWPEWebKit-2\\.0\\.so.*$
 
 Name:           openbattlenet
 Version:        %{?pkg_version}%{!?pkg_version:0.1.0}
@@ -23,6 +27,7 @@ License:        GPL-3.0-or-later
 URL:            https://github.com/GloriousEggroll/openbnet
 Source0:        %{name}-%{source_version}.tar.gz
 Source1:        openbnet-gamelogin.exe
+Source2:        %{wpewebkit}.tar.gz
 ExclusiveArch:  x86_64
 
 BuildRequires:  cargo >= 1.95
@@ -32,8 +37,6 @@ BuildRequires:  gcc-c++
 BuildRequires:  cmake
 BuildRequires:  pkgconfig(gtk4)
 BuildRequires:  pkgconfig(webkitgtk-6.0)
-BuildRequires:  pkgconfig(wpe-webkit-2.0) >= 2.54
-BuildRequires:  pkgconfig(wpe-platform-2.0) >= 2.54
 BuildRequires:  pkgconfig(libsoup-3.0)
 BuildRequires:  pkgconfig(xkbcommon)
 BuildRequires:  desktop-file-utils
@@ -55,29 +58,31 @@ Requires:       libdbus-1.so.3()(64bit)
 Requires:       libpulse.so.0()(64bit)
 Requires:       libpulse-simple.so.0()(64bit)
 Recommends:     libvulkan.so.1()(64bit)
-Recommends:     %{name}-webpane%{?_isa} = %{version}-%{release}
+# Its WPE WebKit runs web pages in the bubblewrap sandbox, and plays videos
+# with GStreamer.
+Requires:       bubblewrap
+Requires:       xdg-dbus-proxy
+Recommends:     gstreamer1-plugins-base
+Recommends:     gstreamer1-plugins-good
+# The shop's pages were a package of their own.
+Obsoletes:      %{name}-webpane < %{version}-%{release}
 
 %description
 OpenBattlenet is an unofficial, open-source launcher for Battle.net games on
 Linux. It installs and updates games and runs them through umu and Proton.
 
-%package webpane
-Summary:        The shop's pages inside OpenBattlenet
-Requires:       %{name}%{?_isa} = %{version}-%{release}
-
-%description webpane
-Renders the publisher's shop and game pages inside OpenBattlenet with WPE
-WebKit. Without it, OpenBattlenet opens them in the web browser.
-
 %prep
 %autosetup -n %{name}-%{source_version}
+mkdir wpewebkit
+tar xzf %{SOURCE2} -C wpewebkit
 
 %build
 cargo build --release --locked \
-    -p openbnet -p openbnet-webview -p openbnet-webpane -p openbnet-voice
+    -p openbnet -p openbnet-webview -p openbnet-voice
+sh packaging/wpewebkit/build-webpane.sh wpewebkit %{wpe_prefix}
 
 %install
-sh packaging/install.sh %{buildroot} %{_prefix} target/release %{SOURCE1}
+sh packaging/install.sh %{buildroot} %{_prefix} target/release %{SOURCE1} wpewebkit
 # %%license and %%doc install these.
 rm -r %{buildroot}%{_datadir}/licenses %{buildroot}%{_datadir}/doc
 
@@ -92,8 +97,8 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %{_libexecdir}/openbnet/openbnet-webview
 %{_libexecdir}/openbnet/openbnet-voice
 %{_libexecdir}/openbnet/openbnet-gamelogin.exe
+%{_libexecdir}/openbnet/openbnet-webpane
+%dir /usr/lib/openbattlenet
+%{wpe_prefix}
 %{_datadir}/applications/%{name}.desktop
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
-
-%files webpane
-%{_libexecdir}/openbnet/openbnet-webpane

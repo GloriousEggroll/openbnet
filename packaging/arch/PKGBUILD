@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Built by .github/workflows/release.yml with `makepkg`, the source tarball
-# and openbnet-gamelogin.exe beside this file, and PKG_VERSION and
-# SOURCE_VERSION set: the second is the tag's, the first that with a "-" made
-# "_", which pkgver cannot hold.
+# openbnet-gamelogin.exe and wpewebkit-arch.tar.gz, the WPE WebKit of
+# packaging/wpewebkit, beside this file, and PKG_VERSION and SOURCE_VERSION
+# set: the second is the tag's, the first that with a "-" made "_", which
+# pkgver cannot hold. The WPE WebKit goes in /usr/lib/openbattlenet/wpewebkit,
+# for openbnet-webpane alone.
 
 pkgname=openbattlenet
 pkgver=${PKG_VERSION:-0.1.0}
@@ -21,7 +23,36 @@ depends=(
     'libxkbcommon'
     'python'
     'webkitgtk-6.0'
-    'wpewebkit'
+    # Its WPE WebKit runs web pages in the bubblewrap sandbox.
+    'bubblewrap'
+    'xdg-dbus-proxy'
+    # What its WPE WebKit links to, besides the above.
+    'expat'
+    'fontconfig'
+    'freetype2'
+    'glib2'
+    'gst-plugins-base-libs'
+    'gstreamer'
+    'harfbuzz'
+    'harfbuzz-icu'
+    'icu'
+    'lcms2'
+    'libatomic'
+    'libavif'
+    'libdrm'
+    'libepoxy'
+    'libgcrypt'
+    'libjpeg-turbo'
+    'libjxl'
+    'libpng'
+    'libseccomp'
+    'libtasn1'
+    'libwebp'
+    'libxml2'
+    'libxslt'
+    'mesa'
+    'sqlite'
+    'zlib'
     # Loaded while it runs: windows, drawing, sound.
     'dbus'
     'libglvnd'
@@ -33,21 +64,30 @@ depends=(
     'libxkbcommon-x11'
     'wayland'
 )
-optdepends=('vulkan-icd-loader: drawing with Vulkan rather than OpenGL')
+optdepends=(
+    'vulkan-icd-loader: drawing with Vulkan rather than OpenGL'
+    'gst-plugins-good: more videos in the shop pages'
+)
 makedepends=('cargo' 'cmake' 'pkgconf')
 # Cargo strips the programs (profile.release.strip).
 options=('!debug' '!lto')
-source=("$pkgname-$_source.tar.gz" 'openbnet-gamelogin.exe')
-noextract=('openbnet-gamelogin.exe')
-sha256sums=('SKIP' 'SKIP')
+source=("$pkgname-$_source.tar.gz" 'openbnet-gamelogin.exe' 'wpewebkit-arch.tar.gz')
+noextract=('openbnet-gamelogin.exe' 'wpewebkit-arch.tar.gz')
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+prepare() {
+    mkdir -p wpewebkit
+    tar xzf wpewebkit-arch.tar.gz -C wpewebkit
+}
 
 build() {
     cd "$pkgname-$_source"
-    cargo build --release --locked \
-        -p openbnet -p openbnet-webview -p openbnet-webpane -p openbnet-voice
+    cargo build --release --locked -p openbnet -p openbnet-webview -p openbnet-voice
+    sh packaging/wpewebkit/build-webpane.sh "$srcdir/wpewebkit"
 }
 
 package() {
     cd "$pkgname-$_source"
-    sh packaging/install.sh "$pkgdir" /usr target/release "$srcdir/openbnet-gamelogin.exe"
+    sh packaging/install.sh "$pkgdir" /usr target/release "$srcdir/openbnet-gamelogin.exe" \
+        "$srcdir/wpewebkit"
 }

@@ -10,15 +10,19 @@
 #                                 in ../libexec/openbnet
 #   <prefix>/share/applications/openbattlenet.desktop
 #   <prefix>/share/icons/hicolor/scalable/apps/openbattlenet.svg
+#   <prefix>/lib/openbattlenet/wpewebkit/   the WPE WebKit openbnet-webpane
+#                                            runs with, if given
 #
-# Usage: packaging/install.sh <destdir> [prefix] [target-dir] [gamelogin.exe]
+# Usage: packaging/install.sh <destdir> [prefix] [target-dir] [gamelogin.exe] [wpewebkit]
 #
 # A helper that was not built is left out: openbattlenet works without it.
+# [wpewebkit] is the build of packaging/wpewebkit/build.sh, unpacked; only
+# what it runs with goes in, not its headers.
 
 set -eu
 
-[ $# -ge 1 ] && [ $# -le 4 ] || {
-    echo "usage: $0 <destdir> [prefix] [target-dir] [gamelogin.exe]" >&2
+[ $# -ge 1 ] && [ $# -le 5 ] || {
+    echo "usage: $0 <destdir> [prefix] [target-dir] [gamelogin.exe] [wpewebkit]" >&2
     exit 2
 }
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -26,6 +30,7 @@ dest=$1
 prefix=${2:-/usr}
 target=${3:-$root/target/release}
 exe=${4:-$target/openbnet-gamelogin.exe}
+wpe=${5:-}
 
 bin=$dest$prefix/bin
 libexec=$dest$prefix/libexec/openbnet
@@ -39,6 +44,11 @@ for helper in openbnet-webview openbnet-webpane openbnet-voice; do
 done
 if [ -f "$exe" ]; then
     install -Dm644 "$exe" "$libexec/openbnet-gamelogin.exe"
+fi
+if [ -n "$wpe" ]; then
+    mkdir -p "$dest$prefix/lib/openbattlenet/wpewebkit"
+    (cd "$wpe" && tar cf - --exclude=./include --exclude=./lib/pkgconfig .) |
+        tar xf - -C "$dest$prefix/lib/openbattlenet/wpewebkit"
 fi
 install -Dm644 "$root/crates/openbnet/assets/openbattlenet.desktop" \
     "$share/applications/openbattlenet.desktop"
