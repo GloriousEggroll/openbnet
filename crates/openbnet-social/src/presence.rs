@@ -218,6 +218,9 @@ struct GameAccountFields {
     away: bool,
     away_since: Option<u64>,
     rich_presence: Option<RichPresence>,
+    /// The fields it has set, by program, group and number, without their
+    /// values: for telling which of a game's versions it is.
+    shape: BTreeMap<(u32, u32, u32), FieldShape>,
 }
 
 /// One field set or cleared.
@@ -422,6 +425,20 @@ fn inner_shape(message: &[u8]) -> Vec<(u32, Option<(usize, usize)>)> {
     fields.iter().map(|(field, _)| (*field, text(*field).map(text_size))).collect()
 }
 
+/// The shape of a field's value of the first version of the service: a
+/// variant with its text in field 5 and a message in field 7.
+fn value_shape((program, group, field): (u32, u32, u32), value: &[u8]) -> FieldShape {
+    let kinds = proto::fields(value).unwrap_or_default();
+    FieldShape {
+        program,
+        group,
+        field,
+        kinds: kinds.iter().map(|(kind, _)| *kind).collect(),
+        text: proto::string(value, 5).filter(|text| !text.is_empty()).map(text_size),
+        inner: proto::bytes(value, 7).map(inner_shape).unwrap_or_default(),
+    }
+}
+
 /// The shape of a field of the second version of the service: its key is
 /// field 1 and its value field 2, a variant with its text in field 4 and a
 /// blob, which may be a message, in field 5.
@@ -602,6 +619,17 @@ impl Presences {
                     field.inner.extend(inner.iter().map(|(field, _)| *field));
                 }
                 let game = self.game_accounts.entry(state.entity).or_default();
+                for change in &state.changes {
+                    let key = (change.program, change.group, change.field);
+                    match change.value {
+                        Some(value) => {
+                            game.shape.insert(key, value_shape(key, value));
+                        }
+                        None => {
+                            game.shape.remove(&key);
+                        }
+                    }
+                }
                 let changes = state.changes.iter().filter(ours);
                 changes.filter(|c| c.group == key::GAME_ACCOUNT).for_each(|c| game.apply(c));
                 for (number, account) in &self.accounts {
@@ -701,6 +729,22 @@ impl Presences {
         }
         playing.sort_unstable_by_key(|(account, game, _)| (*account, game.high, game.low));
         playing
+    }
+
+    /// The shapes of the game accounts of friends in a game, in the order of
+    /// [`Presences::playing`]: their program, and the fields each has set,
+    /// without what they hold. For telling the versions of a game apart,
+    /// such as those of World of Warcraft, which all are `WoW`.
+    pub fn playing_shapes(&self) -> Vec<StateShape> {
+        let shape = |(_, game, program): (u64, EntityId, u32)| StateShape {
+            program: Some(program),
+            fields: self
+                .game_accounts
+                .get(&game)
+                .map(|known| known.shape.values().cloned().collect())
+                .unwrap_or_default(),
+        };
+        self.playing().into_iter().map(shape).collect()
     }
 
     /// The launcher that `account` is signed in to on a computer, if any:
@@ -1021,6 +1065,17 @@ mod tests {
         operation(1, key::ONLINE_GAME_ACCOUNT, unique, Some(value))
     }
 
+    /// A field of the game's own, `WoW`.
+    fn game_operation(group: u32, field: u32, value: Writer) -> Writer {
+        let key = Writer::new()
+            .number(1, fourcc(b"WoW").into())
+            .number(2, group.into())
+            .number(3, field.into())
+            .number(4, 0);
+        let written = Writer::new().message(1, key).message(2, value);
+        Writer::new().message(1, written).number(2, 0)
+    }
+
     fn friend(operations: Vec<Writer>) -> ServerCall {
         call(listener::ON_SUBSCRIBE, vec![state(EntityId::account(FRIEND), operations)])
     }
@@ -1229,6 +1284,30 @@ mod tests {
         let presence = presences.get(FRIEND).unwrap();
         assert_eq!(presence.status, Status::Busy);
         assert!(presence.mobile);
+    }
+
+    #[test]
+    fn the_fields_a_friends_game_set_are_told_without_their_values() {
+        let mut presences = Presences::new();
+        let wow = game_account(b"WoW", 7);
+        presences.apply(&friend(vec![online(1, wow)]));
+        presences.mark_subscribed(&[wow]);
+        let text = Writer::new().bytes(5, b"Example Text");
+        presences.apply(&call(listener::ON_SUBSCRIBE, vec![state(wow, vec![
+            operation(2, key::GAME_PROGRAM, 0, Some(Writer::new().bytes(8, b"WoW"))),
+            game_operation(4, 9, text),
+            operation(2, 30, 0, Some(Writer::new().number(3, 77))),
+        ])]));
+        let shapes = presences.playing_shapes();
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].program, Some(fourcc(b"WoW")));
+        let keys: Vec<_> =
+            shapes[0].fields.iter().map(|f| (program_code(f.program), f.group, f.field)).collect();
+        assert!(keys.contains(&("WoW".to_owned(), 4, 9)), "{keys:?}");
+        assert!(keys.contains(&("BN".to_owned(), 2, 30)), "{keys:?}");
+        let told = shapes[0].fields.iter().find(|f| f.group == 4).unwrap();
+        assert_eq!(told.text, Some((12, 1)));
+        assert!(!format!("{shapes:?}").contains("Example"));
     }
 
     #[test]
