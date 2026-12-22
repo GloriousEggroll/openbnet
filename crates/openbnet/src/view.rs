@@ -810,6 +810,10 @@ fn login_choice(login: &Login) -> Element<'_, Message> {
                  OpenBattlenet never sees your password; it keeps only the \
                  resulting session."),
             ),
+            body_text(
+                t!("Your password manager is not in that profile, but you can \
+                 copy your password from it and paste it into the page."),
+            ),
             space().height(4),
             wide_button(t!("Sign in with your browser"), theme::primary)
                 .on_press(Message::UseBrowser),

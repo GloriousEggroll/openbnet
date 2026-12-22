@@ -816,6 +816,7 @@
   "Your game is starting": "เกมของคุณกำลังเริ่ม",
   "Your installed games are up to date": "เกมที่ติดตั้งไว้เป็นเวอร์ชันล่าสุดแล้ว",
   "Your library could not be loaded.": "โหลดคลังเกมไม่ได้",
+  "Your password manager is not in that profile, but you can copy your password from it and paste it into the page.": "โปรไฟล์นั้นไม่มีตัวจัดการรหัสผ่านของคุณ แต่คุณสามารถคัดลอกรหัสผ่านจากตัวจัดการรหัสผ่านแล้ววางลงในหน้าได้",
   "Your report could not be sent.": "ส่งรายงานของคุณไม่ได้",
   "You’re already in the maximum number of groups.": "คุณอยู่ในกลุ่มครบจำนวนสูงสุดแล้ว",
   "You’re in the maximum number of chats. Close one and try again.": "คุณอยู่ในแชทครบจำนวนสูงสุดแล้ว โปรดปิดสักแชทแล้วลองอีกครั้ง",
