@@ -50,6 +50,8 @@ const AUTHENTICATION_LISTENER: u32 = 0x7124_0E35;
 const ON_LOGON_COMPLETE: u32 = 5;
 const CHALLENGE_LISTENER: u32 = 0xBBDA_171F;
 const ON_EXTERNAL_CHALLENGE: u32 = 3;
+/// `ERROR_TOKEN_NOT_FOUND` on `OnLogonComplete`: the server no longer accepts the token.
+const TOKEN_NOT_FOUND: u64 = 49;
 const LOGON_COMPLETE: Incoming =
     Incoming::Call { service: AUTHENTICATION_LISTENER, method: ON_LOGON_COMPLETE };
 const CHALLENGE: Incoming =
@@ -336,6 +338,7 @@ impl Connection {
         }
         match number_in(&body, 1) {
             None | Some(0) => {}
+            Some(TOKEN_NOT_FOUND) => return Ok(Verdict::Refused),
             Some(code) => return Err(trouble(format!("sign-in refused with code {code}"))),
         }
         // An account is a pair of numbers, the second of which is its own.
@@ -753,6 +756,20 @@ mod tests {
         assert!(!connection.is_open());
         assert_eq!(connection.goodbye, Some(3020));
         assert!(connection.call(CONNECTION, CONNECT, &[]).is_err(), "stays closed");
+    }
+
+    #[test]
+    fn token_not_found_is_refused() {
+        let (mut connection, mut server) = on_this_computer(Duration::from_secs(5));
+        let token = GameToken::new("US-0123456789abcdef0123456789abcdef-1".to_owned());
+        let client = std::thread::spawn(move || connection.sign_in(&token));
+        let (asked, rpc_token) = read_by_server(&mut server);
+        assert!(asked == Incoming::Call { service: AUTHENTICATION, method: VERIFY_WEB_CREDENTIALS });
+        server.send(Message::binary(answer_frame(rpc_token, &[]))).unwrap();
+        let mut body = Vec::new();
+        number(&mut body, 1, TOKEN_NOT_FOUND);
+        server.send(Message::binary(frame(AUTHENTICATION_LISTENER, ON_LOGON_COMPLETE, 1, &body))).unwrap();
+        assert!(matches!(client.join().unwrap().unwrap(), Verdict::Refused));
     }
 
     #[test]
