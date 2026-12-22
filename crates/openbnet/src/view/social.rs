@@ -680,7 +680,10 @@ fn lists(app: &App) -> Element<'_, Message> {
         let folded = app.settings.folded_groups.contains(&group);
         let (shown, count) = match &app.friends {
             Some(friends) => {
-                let (shown, online, total) = friends::members(friends, group, &app.friend_filter);
+                let (shown, online, total) =
+                    friends::members(friends, group, &app.friend_filter, |friend| {
+                        app.game_of(friend).map(|title| title.name)
+                    });
                 (shown, Some((online, total)))
             }
             None => (Vec::new(), None),
