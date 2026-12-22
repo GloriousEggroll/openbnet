@@ -299,7 +299,11 @@ mod tests {
     #[test]
     fn members_put_those_playing_first_grouped_by_game() {
         let playing = |tag: &str, status: Status, code: &[u8; 4]| Friend {
-            game: Some(Game { program: u32::from_be_bytes(*code), rich_presence: None, doing: None }),
+            game: Some(Game {
+                program: u32::from_be_bytes(*code),
+                rich_presence: None,
+                doing: None,
+            }),
             ..friend(tag, status, false)
         };
         let friends = [
