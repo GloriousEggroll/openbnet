@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Tests every pull request and every push to main: the unit tests, the
+# sign-in window's under a virtual display, the web pane's on Arch Linux
+# (whose WPE WebKit is new enough), the Windows helper, and a build with
+# the oldest Rust that Cargo.toml allows. Based on the CI of pull request
+# #20 by Shane Fagan.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        # The runners' Microsoft package source fails now and then, and
+        # nothing here comes from it.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev xvfb xauth
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Unit tests
+        run: cargo test --locked
+      - name: Sign-in window
+        env:
+          # Ubuntu 24.04's AppArmor keeps WebKitGTK's bubblewrap sandbox from
+          # starting on the runners.
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1'
+        run: xvfb-run -a cargo test --locked -p openbnet-webview
+
+  webpane:
+    name: Web pane
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/archlinux:latest
+      # For WPE WebKit's bubblewrap sandbox, which the pane keeps on.
+      options: --privileged
+    steps:
+      - name: Tools
+        run: >
+          pacman -Syu --noconfirm --needed base-devel git rust cmake pkgconf
+          wpewebkit libsoup3 libxkbcommon
+      - uses: actions/checkout@v5
+      - name: Tests
+        run: cargo test --locked -p openbnet-webpane
+
+  gamelogin:
+    name: openbnet-gamelogin.exe
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
+      - name: Build
+        run: cargo build --locked --release -p openbnet-gamelogin --target x86_64-pc-windows-gnu
+
+  msrv:
+    name: Oldest Rust
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$msrv" --profile minimal
+          echo "MSRV=$msrv" >> "$GITHUB_ENV"
+      - name: Check
+        # Not the web pane, whose WPE WebKit Ubuntu lacks, and not the Windows
+        # helper.
+        run: >
+          cargo +"$MSRV" check --locked --all-targets --workspace
+          --exclude openbnet-webpane --exclude xkbcommon-sys --exclude openbnet-gamelogin

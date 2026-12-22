@@ -684,10 +684,11 @@ mod tests {
     const FAKE_UMU: &str = r#"#!/bin/sh
 echo "PROTONPATH=$PROTONPATH"
 echo "GAMEID=$GAMEID"
+# printf: the echo of dash takes the \ of a Windows path for an escape.
 for arg in "$@"; do
-    echo "ARG=[$arg]"
+    printf 'ARG=[%s]\n' "$arg"
 done
-echo "PWD=$(pwd)"
+printf 'PWD=%s\n' "$(pwd)"
 echo "this went to stderr" >&2
 exit 3
 "#;

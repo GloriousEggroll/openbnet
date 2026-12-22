@@ -179,14 +179,36 @@ fn helper_pid(dir: &Path) -> u32 {
 }
 
 /// Whether anything is left of the process group `pid` led.
+/// Whether a process of the group is still running. One that has ended and
+/// that nothing reaps counts as gone: in a container whose first process
+/// does not reap, it stays a zombie.
 fn group_alive(pid: u32) -> bool {
     // SAFETY: signal 0 only checks; the group is one a test started.
-    unsafe { libc::killpg(pid as libc::pid_t, 0) == 0 }
+    if unsafe { libc::killpg(pid as libc::pid_t, 0) } != 0 {
+        return false;
+    }
+    let processes = fs::read_dir("/proc").into_iter().flatten().flatten();
+    processes.filter_map(|process| state(&process.path())).any(|(state, group)| {
+        state != 'Z' && group == pid
+    })
+}
+
+/// The state and the process group of the process at `/proc/<pid>`.
+fn state(process: &Path) -> Option<(char, u32)> {
+    let stat = fs::read_to_string(process.join("stat")).ok()?;
+    // After the name, which may hold anything: state, parent, group.
+    let mut fields = stat.get(stat.rfind(')')? + 1..)?.split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    let group = fields.nth(1)?.parse().ok()?;
+    Some((state, group))
 }
 
 fn assert_gone(pid: u32) {
     let deadline = Instant::now() + Duration::from_secs(5);
-    while group_alive(pid) || Path::new(&format!("/proc/{pid}")).exists() {
+    let running = |pid: u32| {
+        state(Path::new(&format!("/proc/{pid}"))).is_some_and(|(state, _)| state != 'Z')
+    };
+    while group_alive(pid) || running(pid) {
         assert!(Instant::now() < deadline, "helper {pid} or its group still exists");
         thread::sleep(Duration::from_millis(20));
     }

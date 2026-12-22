@@ -44,6 +44,18 @@ umu-launcher 1.x zipapp (crates/openbnet-runner/vendor/umu/umu-run)
   The zipapp itself bundles python-xlib (LGPL-2.1-or-later), urllib3 (MIT),
   truststore (MIT) and six (MIT).
 
+iced_winit 0.14.1 (vendor/iced_winit)
+  Copyright 2019 Héctor Ramón, Iced contributors. Licensed under the MIT
+  license, whose text is in vendor/iced_winit/LICENSE. Built into the
+  openbattlenet program, with the two changes vendor/README.md describes.
+
+WPE WebKit (in the packages, under /usr/lib/openbattlenet/wpewebkit)
+  Copyright the WebKit and WPE WebKit contributors. Licensed under the GNU
+  Lesser General Public License, version 2.1 or later, and the BSD 2-Clause
+  license; parts are under other free licences, which its source names.
+  Built unmodified from the release on https://wpewebkit.org of the version
+  in packaging/wpewebkit/version.sh, and run by openbnet-webpane.
+
 
 System libraries used at run time
 ---------------------------------

@@ -1,8 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use std::time::{Duration, Instant};
 use crate::blte::fixtures::encode;
 
 /// An object of about `size` bytes, different for each `seed`.
+/// Opens the storage in `dir`, waiting while it is busy: a process that
+/// another test starts holds a copy of the lock until it has started, so
+/// one opened again right after it was closed may still be locked.
+fn open(dir: &Path) -> Store {
+    let give_up = Instant::now() + Duration::from_secs(5);
+    loop {
+        match Store::open(dir) {
+            Err(Error::StorageBusy(_)) if Instant::now() < give_up => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result.unwrap(),
+        }
+    }
+}
+
 fn object(seed: u32, size: usize) -> (Key, Vec<u8>) {
     let mut plain = Vec::with_capacity(size);
     let mut state = seed;
@@ -42,7 +58,7 @@ fn assert_sound(store: &Store) {
 #[test]
 fn objects_survive_a_flush_and_a_reopening() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let objects: Vec<_> = (0..300).map(|n| object(n, 100 + n as usize * 7)).collect();
     for (key, blte) in &objects {
         assert!(!store.contains(key));
@@ -54,7 +70,7 @@ fn objects_survive_a_flush_and_a_reopening() {
     let used = store.used_bytes();
     drop(store);
 
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert_eq!(store.used_bytes(), used);
     for (key, blte) in &objects {
         assert_eq!(store.size_of(key), Some(blte.len() as u32));
@@ -70,7 +86,7 @@ fn objects_survive_a_flush_and_a_reopening() {
 #[test]
 fn the_files_have_the_official_layout() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let (key, blte) = object(1, 64);
     store.write(&key, &blte).unwrap();
     store.flush().unwrap();
@@ -121,7 +137,7 @@ fn headers_have_the_official_checksums() {
 #[test]
 fn objects_with_a_short_key_are_read() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let (key, blte) = object(1, 300);
     store.write(&key, &blte).unwrap();
     let at = store.find(&key).unwrap();
@@ -136,14 +152,14 @@ fn objects_with_a_short_key_are_read() {
 fn an_interrupted_write_loses_only_what_was_not_flushed() {
     let dir = tempfile::tempdir().unwrap();
     let (first, second, third) = (object(1, 500), object(2, 900), object(3, 700));
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     store.write(&first.0, &first.1).unwrap();
     store.flush().unwrap();
     store.write(&second.0, &second.1).unwrap();
     drop(store);
     fs::write(dir.path().join("0300000002.idx.tmp"), b"half").unwrap();
 
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert!(store.contains(&first.0) && !store.contains(&second.0));
     store.write(&third.0, &third.1).unwrap();
     assert_eq!(store.read(&first.0).unwrap(), first.1);
@@ -156,7 +172,7 @@ fn an_interrupted_write_loses_only_what_was_not_flushed() {
 fn missing_data_is_not_listed() {
     let dir = tempfile::tempdir().unwrap();
     let (first, second) = (object(1, 500), object(2, 900));
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     store.write(&first.0, &first.1).unwrap();
     store.write(&second.0, &second.1).unwrap();
     store.flush().unwrap();
@@ -164,7 +180,7 @@ fn missing_data_is_not_listed() {
     let data = OpenOptions::new().write(true).open(dir.path().join("data.000")).unwrap();
     data.set_len(u64::from(PREFIX) + 700).unwrap();
 
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert!(store.contains(&first.0) && !store.contains(&second.0));
     store.write(&second.0, &second.1).unwrap();
     store.flush().unwrap();
@@ -175,7 +191,7 @@ fn missing_data_is_not_listed() {
 #[test]
 fn a_damaged_index_is_told_apart() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let objects: Vec<_> = (0..64).map(|n| object(n, 50)).collect();
     for (key, blte) in &objects {
         store.write(key, blte).unwrap();
@@ -192,7 +208,7 @@ fn a_damaged_index_is_told_apart() {
     };
     assert_eq!(path, damaged);
     fs::remove_file(path).unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let lost: Vec<_> = objects.iter().filter(|(key, _)| !store.contains(key)).collect();
     assert!(!lost.is_empty() && lost.len() < objects.len());
     for (key, blte) in lost {
@@ -217,17 +233,17 @@ fn listed_prefixes(store: &Store) -> usize {
 #[test]
 fn a_lost_index_does_not_lose_the_headers_of_data_files() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let (key, blte) = object(1, 50);
     store.write(&key, &blte).unwrap();
     store.flush().unwrap();
     assert_eq!(listed_prefixes(&store), BUCKETS);
     drop(store);
     fs::remove_file(dir.path().join("0500000001.idx")).unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     store.flush().unwrap();
     drop(store);
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert_eq!(listed_prefixes(&store), BUCKETS);
     assert_sound(&store);
 }
@@ -235,7 +251,7 @@ fn a_lost_index_does_not_lose_the_headers_of_data_files() {
 #[test]
 fn an_object_that_is_still_arriving_is_not_there_yet() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let objects: Vec<_> = (0..64).map(|n| object(n, 50)).collect();
     for (key, blte) in &objects {
         store.write(key, blte).unwrap();
@@ -253,7 +269,7 @@ fn an_object_that_is_still_arriving_is_not_there_yet() {
     entries.insert(index + 1, entry(&short(key), partial));
     fs::write(&path, index_bytes(bucket, &entries)).unwrap();
 
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     for (other, _) in &objects {
         assert_eq!(store.contains(other), other != key);
     }
@@ -261,7 +277,7 @@ fn an_object_that_is_still_arriving_is_not_there_yet() {
     store.write(key, blte).unwrap();
     store.flush().unwrap();
     drop(store);
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert_eq!(store.read(key).unwrap(), *blte);
     assert!(store.verify(&mut |_, _| true).is_empty());
 }
@@ -269,7 +285,7 @@ fn an_object_that_is_still_arriving_is_not_there_yet() {
 #[test]
 fn freed_space_is_used_again_but_only_after_a_flush() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let objects: Vec<_> = (0..40).map(|n| object(n, 1000)).collect();
     for (key, blte) in &objects {
         store.write(key, blte).unwrap();
@@ -304,7 +320,7 @@ fn freed_space_is_used_again_but_only_after_a_flush() {
 #[test]
 fn empty_data_files_at_the_end_are_deleted() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let (first, second) = (object(1, 500), object(2, 500));
     store.write(&first.0, &first.1).unwrap();
     // As if the first data file were full.
@@ -318,7 +334,7 @@ fn empty_data_files_at_the_end_are_deleted() {
     store.flush().unwrap();
     assert!(!files(dir.path()).contains(&"data.001".to_owned()));
     drop(store);
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert!(store.contains(&first.0) && !store.contains(&second.0));
     assert!(store.state().buckets.iter().all(|bucket| !bucket.is_changed));
 }
@@ -326,7 +342,7 @@ fn empty_data_files_at_the_end_are_deleted() {
 #[test]
 fn several_threads_can_write_during_flushes() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     thread::scope(|scope| {
         for part in 0..4 {
             let store = &store;
@@ -344,7 +360,7 @@ fn several_threads_can_write_during_flushes() {
     store.flush().unwrap();
     assert_sound(&store);
     drop(store);
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     for part in 0..4 {
         for n in 0..150 {
             let (key, blte) = object(part * 1000 + n, 300 + n as usize);
@@ -356,7 +372,7 @@ fn several_threads_can_write_during_flushes() {
 #[test]
 fn damage_is_found_and_repaired() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let objects: Vec<_> = (0..30).map(|n| object(n, 400)).collect();
     for (key, blte) in &objects {
         store.write(key, blte).unwrap();
@@ -385,7 +401,7 @@ fn damage_is_found_and_repaired() {
 fn a_storage_has_one_owner_and_no_stale_shmem() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join(SHMEM), b"old").unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert!(matches!(Store::open(dir.path()), Err(Error::StorageBusy(_))));
     assert!(dir.path().join(SHMEM).exists());
     store.flush().unwrap();
@@ -487,7 +503,7 @@ fn an_index_has_room_from_the_next_page_on() {
 #[test]
 fn an_index_with_too_little_room_is_written_again() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     let (key, blte) = object(1, 100);
     store.write(&key, &blte).unwrap();
     store.flush().unwrap();
@@ -504,7 +520,7 @@ fn an_index_with_too_little_room_is_written_again() {
     fs::write(&marker, "0|\n").unwrap();
     assert!(mend(dir.path()).unwrap());
     assert!(!marker.exists());
-    let store = Store::open(dir.path()).unwrap();
+    let store = open(dir.path());
     assert_eq!(store.read(&key).unwrap(), blte);
     drop(store);
     assert_ne!(path(dir.path()), before);
@@ -522,9 +538,9 @@ fn an_index_with_too_little_room_is_written_again() {
 #[ignore = "needs a storage"]
 fn a_real_storage_is_mended() {
     let dir = std::path::PathBuf::from(std::env::var("OPENBNET_MEND").unwrap());
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     println!("mended: {} in {:?}", mend(&dir).unwrap(), started.elapsed());
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     assert!(!mend(&dir).unwrap());
     println!("looked at in {:?}", started.elapsed());
 }
