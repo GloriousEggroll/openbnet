@@ -60,6 +60,17 @@ pub enum Launching {
     Removing,
 }
 
+/// The entry in [`App::launching`](crate::app::App) of `product` playing on
+/// another game account, `license`, than its first instance.
+pub fn instance_key(product: &str, license: &str) -> String {
+    format!("{product}/{license}")
+}
+
+/// The product of an entry in [`App::launching`](crate::app::App).
+pub fn product_of(key: &str) -> &str {
+    key.split_once('/').map_or(key, |(product, _)| product)
+}
+
 /// What pressing the big button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Press {
