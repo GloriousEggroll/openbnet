@@ -136,6 +136,16 @@ with a newer one (`scor`) cannot be installed. Games with encrypted plain files 
   before all of it is downloaded. A download the official client began, and
   marked playable, can still be played from openbnet
   ([#10](https://github.com/GloriousEggroll/openbnet/issues/10)).
+- **Hearthstone can get stuck at its walkthrough of the game formats.** Start
+  the game once without its shop: put this in "Additional command line
+  arguments" in Hearthstone's Game Settings,
+
+  ```
+  WINEDLLOVERRIDES="commerce_http_client=" %command%
+  ```
+
+  click the arrow, finish the format walkthrough, and then remove the setting
+  again. The shop does not work while it is there.
 
 ## Packages
 
