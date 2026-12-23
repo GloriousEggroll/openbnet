@@ -424,8 +424,25 @@ pub fn shop_cards(
     account: &Account,
     ids: &[String],
     products: &[String],
-) -> Result<HashMap<String, ShopCard>, String> {
-    account.shop_cards(ids, products).map_err(|error| error.to_string())
+) -> Result<HashMap<String, ShopCard>, ShopError> {
+    account.shop_cards(ids, products).map_err(|error| ShopError {
+        refused: matches!(error, openbnet_account::Error::ShopRefused),
+        message: error.to_string(),
+    })
+}
+
+/// Why the account's offers did not load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShopError {
+    pub message: String,
+    /// The shop did not take the session, which may or may not have ended.
+    pub refused: bool,
+}
+
+impl std::fmt::Display for ShopError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
 }
 
 pub fn sign_out(account: &Account) -> Result<(), String> {

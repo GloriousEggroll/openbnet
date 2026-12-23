@@ -49,7 +49,7 @@ pub(crate) fn cards(
     if !is_user(&http.get(USER_URL, cookies, JSON_LIMIT)?.body) {
         http.get(LOGIN_URL, cookies, PAGE_LIMIT)?;
         if !is_user(&http.get(USER_URL, cookies, JSON_LIMIT)?.body) {
-            return Err(Error::SessionExpired);
+            return Err(Error::ShopRefused);
         }
     }
     let lang = openbnet_core::locale::current().dashed;
@@ -247,7 +247,7 @@ mod tests {
         let ids = ["bltcfa07a20b8dd928b".to_owned()];
         assert!(matches!(
             cards(&crate::http::Web::default(), &mut Vec::new(), &ids, &[]),
-            Err(Error::SessionExpired)
+            Err(Error::ShopRefused)
         ));
     }
 }

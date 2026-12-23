@@ -310,6 +310,11 @@ pub enum Error {
     #[error("the saved session is no longer accepted; sign in again")]
     SessionExpired,
 
+    /// The shop did not take the account site's session. That alone says
+    /// nothing for sure about the session: [`Account::keep_alive`] does.
+    #[error("the shop did not accept the sign-in; trying again later")]
+    ShopRefused,
+
     #[error("that is a different Battle.net account; sign in to the game with the same one")]
     OtherAccount,
 
@@ -1115,7 +1120,7 @@ fn shop_cards(
     let before = store.session()?.ok_or(Error::NotSignedIn)?.cookies;
     let mut after = before.clone();
     let result = shop::cards(http, &mut after, ids, products);
-    if matches!(result, Err(Error::SessionExpired)) {
+    if matches!(result, Err(Error::ShopRefused)) {
         return result;
     }
     let _turn = saving();
