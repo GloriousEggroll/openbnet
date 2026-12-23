@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 pub const DEFAULT_TITLE: &str = "Sign in — openbnet";
 
-pub const USAGE: &str = "usage: openbnet-webview --url URL [--title TITLE] [--hidden]
+pub const USAGE: &str = "usage: openbnet-webview --url URL [--title TITLE] [--hidden] [--wait]
        openbnet-webview --requests";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -15,6 +15,8 @@ pub struct Args {
     pub url: String,
     pub title: String,
     pub hidden: bool,
+    /// Wait for one `fill` command before showing and loading the page.
+    pub wait: bool,
     /// No window: the launcher says what the view asks for.
     pub requests: bool,
 }
@@ -24,6 +26,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<Args
     let mut url = None;
     let mut title = None;
     let mut hidden = false;
+    let mut wait = false;
     let mut requests = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -31,10 +34,14 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<Args
             "--url" => url = Some(args.next().ok_or("--url needs a value")?),
             "--title" => title = Some(args.next().ok_or("--title needs a value")?),
             "--hidden" => hidden = true,
+            "--wait" => wait = true,
             "--requests" => requests = true,
             "--help" | "-h" => return Ok(None),
             other => return Err(format!("unexpected argument {other:?}")),
         }
+    }
+    if requests && wait {
+        return Err("--requests takes no --wait".to_owned());
     }
     let url = match url {
         None if requests => "about:blank".to_owned(),
@@ -42,7 +49,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<Args
         url => url.ok_or("--url is required")?,
     };
     let title = title.unwrap_or_else(|| DEFAULT_TITLE.to_owned());
-    Ok(Some(Args { url, title, hidden, requests }))
+    Ok(Some(Args { url, title, hidden, wait, requests }))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -174,9 +181,11 @@ mod tests {
     #[test]
     fn arguments() {
         let (url, title) = ("https://x/".into(), DEFAULT_TITLE.into());
-        let expected = Args { url, title, hidden: true, requests: false };
+        let expected = Args { url, title, hidden: true, wait: false, requests: false };
         assert_eq!(args(&["--url", "https://x/", "--hidden"]), Ok(Some(expected)));
+        assert!(args(&["--url", "https://x/", "--wait"]).unwrap().unwrap().wait);
         assert!(args(&["--requests"]).unwrap().unwrap().requests);
+        assert!(args(&["--requests", "--wait"]).is_err());
         assert!(args(&["--requests", "--url", "https://x/"]).is_err());
         let a = args(&["--title", "T", "--url", "u"]).unwrap().unwrap();
         assert_eq!((a.title.as_str(), a.hidden), ("T", false));

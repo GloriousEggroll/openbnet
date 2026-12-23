@@ -108,6 +108,9 @@ pub struct OpenOptions {
     /// What the window is for, shown in its title. Only openbnet's own
     /// sign-in window has one to set.
     pub title: Option<String>,
+    /// Cookies to place in the view before loading `url`. Only openbnet's own
+    /// sign-in window uses these; it still keeps nothing on disk.
+    pub cookies: Vec<Cookie>,
 }
 
 /// What a sign-in flow needs to observe. A trait so that flow can be tested
@@ -303,7 +306,17 @@ impl Browser {
         command.args(embedded::arguments(options));
         // Dropped (and so killed) on every error below.
         let (process, pipes) = BrowserProcess::spawn_piped(command, &self.program)?;
-        let connection = embedded::Connection::start(pipes, &process, startup)?;
+        let mut connection = embedded::Connection::start(pipes, &process, startup)?;
+        if !options.cookies.is_empty() {
+            connection
+                .call(
+                    "fill",
+                    json!({ "cookies": &options.cookies }),
+                    COMMAND_TIMEOUT,
+                    &|| process.has_exited(),
+                )
+                .map_err(|error| startup_error(error, "the sign-in window"))?;
+        }
         Ok(Window {
             process,
             connection: Connection::Embedded(connection),
