@@ -166,6 +166,10 @@ The programs go to `/usr/bin` and `/usr/libexec/openbnet`. The packaging is
 in `packaging/`; `packaging/wpewebkit/` builds the WPE WebKit release it names,
 checked against its published checksum, with only what the shop's pages use.
 
+On NixOS, and anywhere else with Nix, the flake in the repository is the
+package: `nix run github:GloriousEggroll/openbnet` (or `…/openbnet/v<version>`
+for a release). See "Building" for what it builds.
+
 ## Building
 
 ```sh
@@ -209,6 +213,13 @@ Requirements:
 The launcher itself is pure Rust and needs none of them. A plain
 `cargo build --release` builds only the launcher; without the other two it
 offers to sign in through your web browser and opens the shop there.
+
+With Nix, `nix build` builds everything but the shop's pages, with
+`openbnet-gamelogin.exe` and the desktop file, and `nix run` starts it.
+Games are started with umu-launcher from nixpkgs. nixpkgs has no WPE WebKit,
+so `nix build .#openbnet-full`, which also has the shop's pages, builds it
+first, which takes hours. `nix develop` gives a shell with everything needed
+to build by hand.
 
 Useful while developing:
 
@@ -597,11 +608,17 @@ install -Dm644 crates/openbnet/assets/openbattlenet.desktop -t ~/.local/share/ap
 install -Dm644 crates/openbnet/assets/openbattlenet.svg -t ~/.local/share/icons/hicolor/scalable/apps
 ```
 
+The entries openbnet writes itself, to start with the desktop and for the
+icons of games, name the program by its own path. Where that path changes with
+every update, as in Nix's store, a package can give another, such as
+`openbattlenet`, with `OPENBNET_PROGRAM` at build time.
+
 ## umu-launcher
 
 Games are started with `umu-run`:
 
-1. If `/usr/bin/umu-run` exists, it is used.
+1. If `/usr/bin/umu-run` exists, it is used. A package can name another path
+   with `OPENBNET_UMU_RUN` at build time.
 2. Otherwise openbnet uses the umu-launcher zipapp that is embedded in its own
    binary, unpacking it to `~/.local/share/openbnet/umu/<version>/umu-run` on
    first use. The zipapp needs only `python3`.

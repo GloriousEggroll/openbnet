@@ -3,8 +3,8 @@
 # Tests every pull request and every push to main: the unit tests, the
 # sign-in window's under a virtual display, the web pane's on Arch Linux
 # (whose WPE WebKit is new enough), the Windows helper, and a build with
-# the oldest Rust that Cargo.toml allows. Based on the CI of pull request
-# #20 by Shane Fagan.
+# the oldest Rust that Cargo.toml allows, and the Nix flake. Based on the CI
+# of pull request #20 by Shane Fagan.
 
 name: CI
 
@@ -99,3 +99,15 @@ jobs:
         run: >
           cargo +"$MSRV" check --locked --all-targets --workspace
           --exclude openbnet-webpane --exclude xkbcommon-sys --exclude openbnet-gamelogin
+
+  nix:
+    name: Nix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - name: Flake check
+        # Builds the launcher and openbnet-gamelogin.exe with the Nix flake
+        # of #44 by Cory Frenette, tests included. Not openbnet-full, whose
+        # WPE WebKit takes hours.
+        run: nix flake check -L

@@ -16,7 +16,8 @@
 # Each package is linted as it is built, with warnings only, and then
 # installed in a clean container of its release, checked by
 # packaging/check-installed.sh and removed again; the release waits for
-# that. The checks follow those of pull request #20 by Shane Fagan.
+# that. The checks follow those of pull request #20 by Shane Fagan. The Nix
+# flake of #44 by Cory Frenette is built at the tag as well.
 
 name: Release
 
@@ -366,9 +367,24 @@ jobs:
             fi
           done
 
+  nix:
+    name: Nix
+    # The flake builds from the repository at the tag, so there is nothing
+    # to attach: this makes sure that it does build before the release.
+    # Not openbnet-full, whose WPE WebKit takes hours.
+    needs: source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: cachix/install-nix-action@v32
+      - name: Build
+        run: nix build -L .#openbnet .#openbnet-gamelogin
+
   release:
     name: GitHub release
-    needs: [source, check]
+    needs: [source, check, nix]
     runs-on: ubuntu-latest
     permissions:
       contents: write

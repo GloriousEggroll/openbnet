@@ -450,10 +450,14 @@ impl Connection {
                 return Err(self.drop_with("the server closed the connection"));
             }
             Ok(_) => return Ok(Read::Nothing),
+            // A signal interrupts a read with a timeout instead of letting
+            // it go on.
             Err(tungstenite::Error::Io(error))
                 if matches!(
                     error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
                 ) =>
             {
                 return Ok(Read::TimedOut);

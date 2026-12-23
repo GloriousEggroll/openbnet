@@ -23,8 +23,12 @@ pub mod options;
 pub mod prefix;
 pub mod proton;
 
-/// Where a distribution package installs `umu-run`.
-pub const SYSTEM_UMU_RUN: &str = "/usr/bin/umu-run";
+/// Where a distribution package installs `umu-run`, or where
+/// `OPENBNET_UMU_RUN` said at build time, for systems that keep it elsewhere.
+pub const SYSTEM_UMU_RUN: &str = match option_env!("OPENBNET_UMU_RUN") {
+    Some(path) => path,
+    None => "/usr/bin/umu-run",
+};
 
 /// See [`proton::LATEST_GE`].
 pub const DEFAULT_PROTON: &str = proton::LATEST_GE;

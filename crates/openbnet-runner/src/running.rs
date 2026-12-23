@@ -156,6 +156,7 @@ fn is_windows_path_in(program: &str, folder: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::os::unix::process::CommandExt;
     use std::process::Command;
 
     use super::*;
@@ -193,8 +194,10 @@ mod tests {
             fs::create_dir(folder).unwrap();
             let name = format!("Z:{}\\Game.exe", folder.display()).replace('/', "\\");
             let trap = if ignores { "trap '' TERM;" } else { "" };
-            let script = format!("{trap} exec -a \"$0\" sleep 30");
-            Command::new("bash").args(["-c", &script, &name]).spawn().unwrap()
+            // Bash itself takes the name: a `sleep` that is a link to a
+            // multi-call coreutils, as on NixOS, does not run by another.
+            let script = format!("{trap} while :; do sleep 1; done");
+            Command::new("bash").arg0(&name).args(["-c", &script]).spawn().unwrap()
         };
         let mut stubborn = start(&game, true);
         let mut bystander = start(&other, false);
