@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::client::LoginServer;
 use crate::http::{Http, Web};
 use crate::parse::ApiState;
-use crate::signin::SystemClock;
+use crate::signin::{Clock, SystemClock};
 use crate::store::{Session, Store};
 
 mod bgs;
@@ -158,6 +158,12 @@ pub struct Owned {
 
 /// What [`Library::skipped`] calls the list of games registered with a key.
 const CLASSIC_GAMES: &str = "classic games";
+
+/// How many times [`Account::resume`] tries the stored session, counting
+/// the first try.
+const RESUME_TRIES: u32 = 4;
+/// Between each of [`RESUME_TRIES`].
+const RESUME_RETRY_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The account's games, as of `fetched_at`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -710,6 +716,13 @@ impl Account {
     ///
     /// A session of an earlier run that the user did not want to keep is
     /// [`Error::NotSignedIn`], and gone.
+    ///
+    /// Autostart can run before the network is ready, so a first
+    /// [`Error::SessionExpired`] here is tried again a few times (see
+    /// [`RESUME_TRIES`]) before it is treated as the server really having
+    /// dropped the saved login: a renewal that fails only because of that
+    /// wipes the stored login (see [`client::token`]) and then needs a full
+    /// sign-in again, even once the network does come up.
     pub fn resume(&self) -> Result<(), Error> {
         let store = self.store();
         if store.is_brief() && !self.fresh.load(Ordering::Relaxed) {
@@ -719,7 +732,22 @@ impl Account {
             client::forget_login(&store)?;
             return Err(Error::NotSignedIn);
         }
-        self.noting("start", |http| keep_alive(&store, http, self.server()))
+        self.noting("start", |http| self.resume_retrying(&store, http, &SystemClock))
+    }
+
+    /// [`Account::resume`]'s own retry, [`RESUME_RETRY_WAIT`] apart, up to
+    /// [`RESUME_TRIES`] times total. Only [`Error::SessionExpired`] is tried
+    /// again; any other error, or success, returns right away. `clock` is
+    /// injectable so tests do not sleep.
+    fn resume_retrying(&self, store: &Store, http: &dyn Http, clock: &dyn Clock) -> Result<(), Error> {
+        let mut tries_left = RESUME_TRIES;
+        loop {
+            tries_left -= 1;
+            match keep_alive(store, http, self.server()) {
+                Err(Error::SessionExpired) if tries_left > 0 => clock.sleep(RESUME_RETRY_WAIT),
+                result => return result,
+            }
+        }
     }
 
     /// The stored session's cookies, for showing Battle.net's own pages (the
@@ -1433,6 +1461,51 @@ mod tests {
         offline.fail(site::API_URL);
         assert!(matches!(keep_alive(&store, &offline, &FakeServer::default()), Err(Error::Http { .. })));
         assert!(account.saved_profile().is_some());
+    }
+
+    /// Counts [`Clock::sleep`] calls instead of waiting, so a retry test
+    /// runs instantly.
+    #[derive(Default)]
+    struct FakeClock {
+        sleeps: std::cell::Cell<u32>,
+    }
+
+    impl Clock for FakeClock {
+        fn now(&self) -> std::time::Instant {
+            std::time::Instant::now()
+        }
+
+        fn sleep(&self, _duration: std::time::Duration) {
+            self.sleeps.set(self.sleeps.get() + 1);
+        }
+    }
+
+    #[test]
+    fn resuming_rides_out_one_transient_session_expired() {
+        let (_temp, account) = account();
+        let store = account.store();
+        store.save_session(&signed_in_session()).unwrap();
+        let http = FakeHttp::default();
+        http.signed_out(); // 1st try's 1st check
+        http.signed_out(); // 1st try's 2nd check, after the sign-in page
+        http.signed_in(); // 2nd try succeeds outright
+        http.reply(LOGIN_URL, 200, "text/html", "<html></html>");
+        let clock = FakeClock::default();
+        assert!(account.resume_retrying(&store, &http, &clock).is_ok());
+        assert_eq!(clock.sleeps.get(), 1, "one try should have failed before the one that worked");
+    }
+
+    #[test]
+    fn resuming_still_gives_up_once_every_try_fails() {
+        let (_temp, account) = account();
+        let store = account.store();
+        store.save_session(&signed_in_session()).unwrap();
+        let http = FakeHttp::default();
+        http.signed_out();
+        http.reply(LOGIN_URL, 200, "text/html", "<html></html>");
+        let clock = FakeClock::default();
+        assert!(matches!(account.resume_retrying(&store, &http, &clock), Err(Error::SessionExpired)));
+        assert_eq!(clock.sleeps.get(), RESUME_TRIES - 1, "no sleep after the last try");
     }
 
     #[test]
