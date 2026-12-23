@@ -255,6 +255,8 @@ struct HelperCookie {
     http_only: bool,
     #[serde(default)]
     expires: Option<f64>,
+    #[serde(default)]
+    same_site: Option<String>,
 }
 
 /// Whether a `cookies` reply says that the sign-in is to be remembered.
@@ -277,6 +279,7 @@ pub(crate) fn cookies(mut reply: Value) -> Result<Vec<Cookie>, String> {
             secure: cookie.secure,
             http_only: cookie.http_only,
             expires: cookie.expires.map(|seconds| seconds.floor() as i64),
+            same_site: cookie.same_site,
         })
         .collect())
 }
@@ -656,6 +659,7 @@ mod tests {
             secure: true,
             http_only: true,
             expires: None,
+            same_site: None,
         });
         assert_eq!(
             arguments(&options),
@@ -730,6 +734,7 @@ mod tests {
                 secure: false,
                 http_only: true,
                 expires: Some(1797000000),
+                same_site: Some("lax".into()),
             },
             Cookie {
                 name: "sess".into(),
@@ -739,6 +744,7 @@ mod tests {
                 secure: true,
                 http_only: false,
                 expires: None,
+                same_site: None,
             },
             Cookie {
                 name: "frac".into(),
@@ -748,6 +754,7 @@ mod tests {
                 secure: false,
                 http_only: false,
                 expires: Some(1797000000),
+                same_site: None,
             },
         ]);
         assert!(cookies(json!({"id": 2})).is_err());

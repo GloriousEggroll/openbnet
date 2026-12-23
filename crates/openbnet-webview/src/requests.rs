@@ -66,6 +66,12 @@ pub async fn fill(view: &WebView, cookies: Vec<Cookie>) -> Result<(), String> {
         let mut jar = soup::Cookie::new(&cookie.name, &cookie.value, &cookie.domain, path, age);
         jar.set_secure(cookie.secure);
         jar.set_http_only(cookie.http_only);
+        match cookie.same_site.as_deref() {
+            Some("none") => jar.set_same_site_policy(soup::SameSitePolicy::None),
+            Some("lax") => jar.set_same_site_policy(soup::SameSitePolicy::Lax),
+            Some("strict") => jar.set_same_site_policy(soup::SameSitePolicy::Strict),
+            _ => {}
+        }
         manager.add_cookie_future(&jar).await.map_err(failed)?;
     }
     Ok(())

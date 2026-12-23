@@ -80,6 +80,7 @@ fn cookie_debug_output_hides_the_value() {
         secure: true,
         http_only: true,
         expires: None,
+        same_site: None,
     };
     assert!(!format!("{cookie:?}").contains("very-secret"));
 }
@@ -283,6 +284,7 @@ fn embedded_open_sends_initial_cookies_before_returning() {
         secure: true,
         http_only: true,
         expires: None,
+        same_site: None,
     });
     browser.open(&options).unwrap().close().unwrap();
     let args = fs::read_to_string(dir.path().join("args")).unwrap();

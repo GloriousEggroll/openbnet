@@ -168,6 +168,8 @@ pub struct Cookie {
     pub secure: bool,
     pub http_only: bool,
     pub expires: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_site: Option<String>,
 }
 
 #[cfg(test)]
@@ -248,6 +250,7 @@ mod tests {
             secure: true,
             http_only: false,
             expires: None,
+            same_site: None,
         };
         let v = parse(cookies(2, &[c], true));
         assert_eq!(

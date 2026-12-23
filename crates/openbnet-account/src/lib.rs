@@ -504,13 +504,20 @@ impl Account {
             return Err(Error::LoginServer(waits.to_owned()));
         }
         let store = self.store().quiet();
+        let now = http::unix_now();
+        let mut notes = Vec::new();
         let seed = store
             .session()
             .ok()
             .flatten()
-            .map(|session| seed_cookies(session.cookies, http::unix_now()))
+            .map(|session| {
+                let stored = login_cookie_summary(&session.cookies, now);
+                if !stored.is_empty() {
+                    notes.push(format!("stored login cookies: {stored}"));
+                }
+                seed_cookies(session.cookies, now, true)
+            })
             .unwrap_or_default();
-        let mut notes = Vec::new();
         let result = complete_checkpoint(
             page,
             seed,
@@ -857,7 +864,7 @@ impl Account {
         let mut window_cookies: Vec<openbnet_weblogin::Cookie> = Vec::new();
         let mut show = |url: String, seed_existing: bool, note: &mut dyn FnMut(String)| {
             let seed = if seed_existing {
-                seed_cookies(window_cookies.clone(), http::unix_now())
+                seed_cookies(window_cookies.clone(), http::unix_now(), false)
             } else {
                 Vec::new()
             };
@@ -1015,26 +1022,36 @@ impl Drop for TempProfile {
 }
 
 /// Cookies to seed into a sign-in/checkpoint window: account domains only,
-/// unexpired, and without shop-specific cookies.
+/// unexpired, and without shop-specific cookies. With `persistent_only`,
+/// session cookies (`expires: None`) are dropped as a restarted browser does.
 fn seed_cookies(
     cookies: Vec<openbnet_weblogin::Cookie>,
     now: i64,
+    persistent_only: bool,
 ) -> Vec<openbnet_weblogin::Cookie> {
     cookies::keep(cookies, now)
         .into_iter()
-        .filter(|cookie| !is_shop_cookie(cookie))
+        .filter(|cookie| !is_shop_cookie(cookie) && (!persistent_only || cookie.expires.is_some()))
         .collect()
 }
 
-/// Redacted summary of login cookies (names, domains and paths only, never
-/// values) for `sign-in.log` and `checkpoint.log`.
+/// Redacted summary of login cookies (names, domains, paths, TTL and
+/// `SameSite` policy only, never values) for `sign-in.log` and
+/// `checkpoint.log`.
 fn login_cookie_summary(cookies: &[openbnet_weblogin::Cookie], now: i64) -> String {
     let mut names: Vec<String> = cookies
         .iter()
         .filter(|c| cookies::is_login_cookie(c) && !c.expires.is_some_and(|at| at <= now))
         .map(|c| {
             let host = c.domain.trim_start_matches('.');
-            format!("{}@{host}{}", c.name, c.path)
+            let ttl = match c.expires {
+                Some(at) => http::duration(at - now),
+                None => "session".to_owned(),
+            };
+            match &c.same_site {
+                Some(same_site) => format!("{}@{host}{} ({ttl}, {same_site})", c.name, c.path),
+                None => format!("{}@{host}{} ({ttl})", c.name, c.path),
+            }
         })
         .collect();
     names.sort();
@@ -1847,6 +1864,7 @@ mod tests {
             secure: true,
             http_only: true,
             expires: None,
+            same_site: None,
         };
         let state = ApiState { authenticated: true, account_id: Some(77) };
         with_session(&store, |cookies| {
@@ -1864,7 +1882,24 @@ mod tests {
         assert_eq!(names, ["SESSIONID", "ROTATED", "bnet.pam"]);
 
         let summary = login_cookie_summary(&saved.cookies, 0);
-        assert_eq!(summary, "bnet.pam@battle.net/login");
+        assert_eq!(summary, "bnet.pam@battle.net/login (session)");
         assert!(!summary.contains("secret-pam-value"));
+
+        let web_id = openbnet_weblogin::Cookie {
+            name: "web.id".to_owned(),
+            value: "secret-web-id".to_owned(),
+            domain: ".battle.net".to_owned(),
+            path: "/".to_owned(),
+            secure: true,
+            http_only: true,
+            expires: Some(20 * 86_400),
+            same_site: Some("none".to_owned()),
+        };
+        let seeded = seed_cookies(vec![pam, web_id], 0, true);
+        assert_eq!(seeded.len(), 1);
+        assert_eq!(seeded[0].name, "web.id");
+        let summary = login_cookie_summary(&seeded, 0);
+        assert_eq!(summary, "web.id@battle.net/ (20d, none)");
+        assert!(!summary.contains("secret-web-id"));
     }
 }

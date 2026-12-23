@@ -59,6 +59,9 @@ pub struct Cookie {
     pub http_only: bool,
     /// Seconds since the Unix epoch; `None` for a session cookie.
     pub expires: Option<i64>,
+    /// `SameSite` policy (`none`, `lax`, `strict`), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_site: Option<String>,
 }
 
 /// Cookie values are credentials, so they never appear in debug output.
@@ -72,6 +75,7 @@ impl fmt::Debug for Cookie {
             .field("secure", &self.secure)
             .field("http_only", &self.http_only)
             .field("expires", &self.expires)
+            .field("same_site", &self.same_site)
             .finish()
     }
 }
