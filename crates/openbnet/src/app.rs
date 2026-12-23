@@ -798,6 +798,8 @@ pub enum Message {
     ToggleBar,
     /// Shows a version of a game on the tab it belongs to.
     SelectVersion(&'static str),
+    /// Starts the editor that came with the game, see [`model::Editor`].
+    StartEditor(&'static str),
     /// Where to play the game showing.
     SelectRegion(Region),
     /// Opens the list of regions in the menu next to Play, or closes it.
@@ -3354,6 +3356,10 @@ impl App {
                 Task::none()
             }
             Message::SelectVersion(product) => self.show_product(product),
+            Message::StartEditor(product) => {
+                self.menu = None;
+                self.start_editor(product)
+            }
             Message::RegionSubmenu(open) => {
                 self.region_menu = open;
                 Task::none()
@@ -10268,7 +10274,35 @@ impl App {
             launch_options: self.launch_options(id).to_owned(),
             by_hand: !self.settings.client.online_services,
             login,
+            editor: false,
         }
+    }
+
+    /// The editor of `product`, if it is installed with the game.
+    pub fn installed_editor(&self, product: &str) -> Option<&'static model::Editor> {
+        model::editor(product).filter(|_| self.is_present(product))
+    }
+
+    /// Starts the editor of `product` beside the game, whichever account
+    /// is chosen: it signs in to nothing.
+    fn start_editor(&mut self, product: &'static str) -> Task<Message> {
+        let key = model::editor_key(product);
+        let is_busy = self.launching.contains_key(&key) || self.changing(product).is_some();
+        if is_busy || self.installed_editor(product).is_none() {
+            return Task::none();
+        }
+        let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
+            return Task::none();
+        };
+        let Some((title, _)) = self.shelf.title_for_product(product) else {
+            return Task::none();
+        };
+        let mut request = self.launch_request(title, product, root.clone(), None);
+        request.editor = true;
+        #[cfg(test)]
+        self.starts.push((key.clone(), None));
+        self.begin(&key, None, Launching::Starting);
+        self.run_launch(key, request)
     }
 
     /// Starts a game, signed in with `login` if there is one.
@@ -10292,7 +10326,12 @@ impl App {
         #[cfg(test)]
         self.starts.push((request.product.clone(), request.login.clone()));
         self.begin(&key, played_on, Launching::Starting);
+        self.run_launch(key, request)
+    }
 
+    /// Starts what `request` asks for, with its events for `key` in
+    /// [`App::launching`].
+    fn run_launch(&self, key: String, request: LaunchRequest) -> Task<Message> {
         let transport = self.transport.clone();
         let events = iced::stream::channel(
             2,
@@ -11437,6 +11476,40 @@ mod tests {
         let second = license("WoW", "WoW2", "US").key;
         app.settings.licenses.insert("wow".to_owned(), second);
         app
+    }
+
+    #[test]
+    fn the_editor_runs_beside_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        // Not without the game it comes with.
+        assert_eq!(app.installed_editor("s2"), None);
+        send(&mut app, Message::StartEditor("s2"));
+        assert!(app.starts.is_empty());
+        assert_eq!(app.installed_editor("d3"), None);
+
+        app.installs.insert("s2".to_owned(), present("1.0"));
+        let editor = app.installed_editor("s2").map(|editor| editor.name);
+        assert_eq!(editor, Some("StarCraft II Editor"));
+        let key = model::editor_key("s2");
+        send(&mut app, Message::StartEditor("s2"));
+        send(&mut app, Message::StartEditor("s2"));
+        assert_eq!(app.starts, vec![(key.clone(), None)]);
+        let launch = |key: &str, event| Message::Launch { product: key.to_owned(), event };
+        send(&mut app, launch(&key, LaunchEvent::Folder("/games/example".into())));
+        send(&mut app, launch(&key, LaunchEvent::Started));
+        assert_eq!(app.launching.get(&key), Some(&Launching::Running));
+        assert!(app.is_running("s2"));
+        // The game starts beside it.
+        assert_eq!(app.primary("s2").press, Some(Press::Play));
+        send(&mut app, Message::Play("s2"));
+        assert_eq!(app.starts.last().map(|(product, _)| product.as_str()), Some("s2"));
+        assert_eq!(app.launching.get("s2"), Some(&Launching::Starting));
+        // When it ends, the game goes on.
+        send(&mut app, launch("s2", LaunchEvent::Started));
+        send(&mut app, launch(&key, LaunchEvent::Exited(Ok(0))));
+        assert_eq!(app.launching.get("s2"), Some(&Launching::Running));
+        assert!(app.game_folders.contains_key("s2"));
     }
 
     #[test]

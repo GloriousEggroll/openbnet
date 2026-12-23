@@ -165,13 +165,13 @@ fn action_bar(app: &App) -> Element<'_, Message> {
         }
         None => {
             let licenses = app.licenses();
-            let version = (app.title.variants.len() > 1).then(|| version_picker(app, app.title));
+            let version = has_version_menu(app, app.title).then(|| version_picker(app, app.title));
             let account = license_picker(app, app.title, &licenses);
             let is_picked = account.is_some() && !app.signs_in(app.product());
             // One alone is as wide as each of two.
             let rest = (version.is_none() || account.is_none()).then(space::horizontal);
             let pickers = row![version, account, rest].spacing(10);
-            let has_pickers = app.title.variants.len() > 1 || !licenses.is_empty();
+            let has_pickers = has_version_menu(app, app.title) || !licenses.is_empty();
             let left = column![
                 has_pickers.then_some(pickers),
                 is_picked.then(license_note),
@@ -273,10 +273,11 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     if let Some(note) = sign_in_note(app) {
         panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
     }
-    if let Some(heading) = model::picker_heading(title, !licenses.is_empty()) {
+    let has_versions = has_version_menu(app, title);
+    if let Some(heading) = model::picker_heading(has_versions, !licenses.is_empty()) {
         panel = panel.push(caption(heading).color(theme::TEXT_SOFT));
     }
-    if title.variants.len() > 1 {
+    if has_versions {
         panel = panel.push(version_picker(app, title));
     }
     if let Some(picker) = license_picker(app, title, &licenses) {
@@ -531,7 +532,8 @@ fn version_picker<'a>(app: &'a App, title: &'static Title) -> Element<'a, Messag
     };
     let label = model::version_label(title, app.variant(), name(app.product()));
     let published = |product: &str| app.is_published(product);
-    let entries = model::version_menu(title, app.product(), name, published)
+    let menu = model::version_menu(title, app.product(), name, published);
+    let mut entries: Vec<MenuEntry<Message>> = menu
         .into_iter()
         .map(|entry| match entry {
             MenuEntry::Separator => MenuEntry::Separator,
@@ -546,7 +548,21 @@ fn version_picker<'a>(app: &'a App, title: &'static Title) -> Element<'a, Messag
             },
         })
         .collect();
+    if let Some(editor) = app.installed_editor(app.product()) {
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::Item {
+            label: t!("Launch {editor}", editor = editor.name),
+            selected: false,
+            value: Message::StartEditor(editor.product),
+        });
+    }
     dropdown(app, Menu::Version, label, entries)
+}
+
+/// Whether the game showing has a version menu: for its versions, or for
+/// the editor installed with it.
+fn has_version_menu(app: &App, title: &Title) -> bool {
+    title.variants.len() > 1 || app.installed_editor(app.product()).is_some()
 }
 
 /// A control showing the current choice, which opens a menu of all.
