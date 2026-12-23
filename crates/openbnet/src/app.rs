@@ -879,7 +879,7 @@ pub enum Message {
     /// The offers on a page as the account sees them.
     ShopCardsLoaded {
         asked: u64,
-        result: Result<HashMap<String, ShopCard>, String>,
+        result: Result<HashMap<String, ShopCard>, backend::ShopError>,
     },
     /// "Load More" below the articles.
     LoadMoreNews,
@@ -4554,6 +4554,12 @@ impl App {
                     // The general offers stay.
                     Err(error) => {
                         eprintln!("openbnet: could not load the account's offers: {error}");
+                        // Whether the session itself has ended is for the
+                        // renewal to find out: at the next tick, not in ten
+                        // minutes.
+                        if error.refused {
+                            self.last_renewal = None;
+                        }
                         if asked == self.mine.account {
                             self.mine.waiting = 0;
                             self.mine.ask_again();
@@ -8084,8 +8090,12 @@ impl App {
         self.mine.waiting += 1;
         let (store, asked) = (self.store.clone(), self.mine.account);
         Task::perform(
-            backend::detached(move || backend::shop_cards(&store, &ids, &products)),
-            move |result| Message::ShopCardsLoaded { asked, result },
+            backend::detached(move || Ok(backend::shop_cards(&store, &ids, &products))),
+            move |result| {
+                let failed = |message| Err(backend::ShopError { message, refused: false });
+                let result = result.unwrap_or_else(failed);
+                Message::ShopCardsLoaded { asked, result }
+            },
         )
     }
 
@@ -12406,6 +12416,27 @@ mod tests {
         send(&mut app, Message::ChoosePack(0, false));
         send(&mut app, Message::ShopCardsLoaded { asked, result: cards() });
         assert_eq!(wanted(&app), [false, false], "the user's choice stays");
+    }
+
+    #[test]
+    fn a_shop_that_refuses_the_session_has_it_checked_soon() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        let asked = app.mine.account;
+        let failed = |refused| {
+            let message = "the shop did not accept the sign-in".to_owned();
+            Message::ShopCardsLoaded { asked, result: Err(backend::ShopError { message, refused }) }
+        };
+        // Down, or slow: the session waits for its turn.
+        app.last_renewal = Some(1);
+        send(&mut app, failed(false));
+        assert_eq!(app.last_renewal, Some(1));
+        // Refused: the next tick finds out whether the session has ended,
+        // and nothing says so before that.
+        send(&mut app, failed(true));
+        assert_eq!(app.last_renewal, None);
+        assert!(app.account.as_ref().is_some_and(|account| !account.needs_sign_in));
     }
 
     #[test]
