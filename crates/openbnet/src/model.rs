@@ -71,11 +71,13 @@ pub fn product_of(key: &str) -> &str {
     key.split_once('/').map_or(key, |(product, _)| product)
 }
 
-/// The map editor that is installed with a game. It runs beside the game,
-/// in its prefix, signed in to nothing.
+/// The map editor that is installed with a game. The game's version menu
+/// has it as a version of its own, whose Play starts it beside the game, in
+/// its prefix, signed in to nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Editor {
     pub product: &'static str,
+    /// In the version menu.
     pub name: &'static str,
     /// Where the game's files list it, for a game whose configuration does
     /// not name it.
@@ -83,14 +85,26 @@ pub struct Editor {
 }
 
 pub const EDITORS: &[Editor] = &[
-    Editor { product: "s2", name: "StarCraft II Editor", path: "Support64/SC2Editor_x64.exe" },
-    Editor { product: "w3", name: "World Editor", path: "x86_64/World Editor.exe" },
+    Editor {
+        product: "s2",
+        name: "StarCraft II: Map Editor",
+        path: "Support64/SC2Editor_x64.exe",
+    },
+    Editor {
+        product: "w3",
+        name: "Warcraft III: World Editor",
+        path: "x86_64/World Editor.exe",
+    },
     Editor {
         product: "w2r",
-        name: "Warcraft II Map Editor",
+        name: "Warcraft II: Remastered: Map Editor",
         path: "x86/Warcraft II Map Editor.exe",
     },
-    Editor { product: "w2bn", name: "Warcraft II Map Editor", path: "Warcraft II Map Editor.exe" },
+    Editor {
+        product: "w2bn",
+        name: "Warcraft II: Battle.net Edition: Map Editor",
+        path: "Warcraft II Map Editor.exe",
+    },
 ];
 
 /// The editor of `product`, if it comes with one.
