@@ -81,7 +81,7 @@ impl LoginServer for Online {
             let failed =
                 |error: &Error| eprintln!("openbnet: the checkpoint was not completed: {error}");
             let renewed = check(page).inspect_err(failed)?;
-            verdict = connection.sign_in(&renewed)?;
+            verdict = connection.sign_in_after_checkpoint("us", &renewed)?;
             let after = match verdict {
                 Verdict::SignedIn(_) => "took the new login",
                 Verdict::Refused => "refused the new login",
@@ -196,7 +196,10 @@ pub(crate) fn open_site(
     if !state.authenticated {
         return Err(Error::SessionExpired);
     }
-    *cookies = jar;
+    let mut merged: Vec<Cookie> =
+        cookies.iter().filter(|c| crate::cookies::is_login_cookie(c)).cloned().collect();
+    merged.extend(jar);
+    *cookies = crate::cookies::keep(merged, crate::http::unix_now());
     Ok(state)
 }
 
@@ -470,6 +473,40 @@ pub(crate) mod tests {
         let server = FakeServer::default();
         let state = ensure_session(&store, &FakeSite, &server, &mut cookies).unwrap();
         assert_eq!((state.account_id, cookies[0].name.as_str()), (Some(77), "new"));
+
+        let mut cookies = vec![
+            cookie("old"),
+            Cookie {
+                name: "bnet.pam".to_owned(),
+                value: "secret-pam".to_owned(),
+                domain: ".battle.net".to_owned(),
+                path: "/login".to_owned(),
+                secure: true,
+                http_only: true,
+                expires: None,
+            },
+            Cookie {
+                name: "bnet.extra".to_owned(),
+                value: "secret-extra".to_owned(),
+                domain: ".battle.net".to_owned(),
+                path: "/login".to_owned(),
+                secure: true,
+                http_only: true,
+                expires: None,
+            },
+            Cookie {
+                name: "BA-tassadar".to_owned(),
+                value: "secret-tass".to_owned(),
+                domain: "us.account.battle.net".to_owned(),
+                path: "/".to_owned(),
+                secure: true,
+                http_only: true,
+                expires: None,
+            },
+        ];
+        open_site(&FakeSite, &GameToken::new("token-App".to_owned()), &mut cookies).unwrap();
+        let names: Vec<_> = cookies.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["bnet.pam", "bnet.extra", "BA-tassadar", "new"]);
 
         forget_login(&store).unwrap();
         let mut cookies = vec![cookie("old")];

@@ -373,6 +373,7 @@ mod tests {
             profile_dir: PathBuf::from("/tmp/profile"),
             headless: true,
             title: None,
+            cookies: Vec::new(),
         };
         let args = arguments(&options);
         assert_eq!(args[0], "--user-data-dir=/tmp/profile");

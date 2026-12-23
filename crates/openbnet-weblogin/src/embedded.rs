@@ -12,7 +12,7 @@
 //! The helper is started as
 //!
 //! ```text
-//! openbnet-webview --url URL [--title TITLE] [--hidden]
+//! openbnet-webview --url URL [--title TITLE] [--hidden] [--wait]
 //! ```
 //!
 //! and talks over its standard input and output, which are pipes only the
@@ -48,6 +48,10 @@
 //! the launcher.
 //!
 //! `--hidden` keeps the window from being shown; it is for tests.
+//! `--wait` holds back showing the window and loading `URL` until one
+//! `{"id":1,"cmd":"fill","cookies":[COOKIE, …]}` command arrives; it answers
+//! `{"id":1,"filled":true}`, shows the window (unless `--hidden`), and loads
+//! `URL`. A second `fill` in window mode is refused.
 //!
 //! # Requests without a window
 //!
@@ -170,6 +174,9 @@ pub(crate) fn arguments(options: &OpenOptions) -> Vec<String> {
     }
     if let Some(title) = &options.title {
         args.extend(["--title".to_owned(), title.clone()]);
+    }
+    if !options.cookies.is_empty() {
+        args.push("--wait".to_owned());
     }
     args
 }
@@ -636,10 +643,24 @@ mod tests {
             profile_dir: PathBuf::from("/unused"),
             headless: false,
             title: None,
+            cookies: Vec::new(),
         };
         assert_eq!(arguments(&options), ["--url", "https://example.test/login?x=1"]);
         options.headless = true;
         assert_eq!(arguments(&options), ["--url", "https://example.test/login?x=1", "--hidden"]);
+        options.cookies.push(Cookie {
+            name: "n".into(),
+            value: "v".into(),
+            domain: ".example.test".into(),
+            path: "/".into(),
+            secure: true,
+            http_only: true,
+            expires: None,
+        });
+        assert_eq!(
+            arguments(&options),
+            ["--url", "https://example.test/login?x=1", "--hidden", "--wait"]
+        );
     }
 
     #[test]

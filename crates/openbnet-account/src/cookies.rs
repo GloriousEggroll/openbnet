@@ -25,6 +25,47 @@ pub(crate) fn is_account_domain(domain: &str) -> bool {
     })
 }
 
+/// Whether `cookie` belongs to the sign-in flow (`bnet.pam`, `bnet.extra`,
+/// `web.id`, `deviceTrackingId`, `/login`, or regional login hosts like
+/// `us.account.battle.net`). Kept across `open_site` renewals and seeded into
+/// checkpoint windows.
+pub(crate) fn is_login_cookie(cookie: &Cookie) -> bool {
+    if !is_account_domain(&cookie.domain) {
+        return false;
+    }
+    let host = cookie.domain.trim_start_matches('.').to_ascii_lowercase();
+    cookie.path == "/login"
+        || cookie.path.starts_with("/login/")
+        || host.ends_with(".account.battle.net")
+        || matches!(cookie.name.as_str(), "web.id" | "deviceTrackingId")
+}
+
+/// Merges non-expired login cookies from `source` into `cookies`, replacing
+/// matching `(name, domain, path)` entries.
+pub(crate) fn keep_login_cookies(cookies: &mut Vec<Cookie>, source: &[Cookie], now: i64) {
+    let mut merged = std::mem::take(cookies);
+    merged.extend(source.iter().filter(|c| is_login_cookie(c)).cloned());
+    *cookies = keep(merged, now);
+}
+
+/// Appends non-expired login cookies from `source` that are not already in
+/// `cookies` (matching `(name, domain, path)`).
+pub(crate) fn add_missing_login_cookies(cookies: &mut Vec<Cookie>, source: &[Cookie], now: i64) {
+    for cookie in source {
+        if !is_login_cookie(cookie) || cookie.expires.is_some_and(|at| at <= now) {
+            continue;
+        }
+        let exists = cookies.iter().any(|other| {
+            other.name == cookie.name
+                && other.domain.eq_ignore_ascii_case(&cookie.domain)
+                && other.path == cookie.path
+        });
+        if !exists {
+            cookies.push(cookie.clone());
+        }
+    }
+}
+
 /// The cookies worth keeping: account domains only, not yet expired.
 pub(crate) fn keep(cookies: Vec<Cookie>, now: i64) -> Vec<Cookie> {
     let mut kept: Vec<Cookie> = Vec::new();
@@ -230,6 +271,44 @@ mod tests {
         let names: Vec<_> = kept.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["web", "SESSIONID"]);
         assert_eq!(kept[1].value, "secret-value");
+    }
+
+    #[test]
+    fn login_cookies_match_login_state_only() {
+        let with = |name: &str, domain: &str, path: &str| Cookie {
+            path: path.to_owned(),
+            ..cookie(name, domain)
+        };
+        assert!(is_login_cookie(&with("bnet.pam", ".battle.net", "/login")));
+        assert!(is_login_cookie(&with("bnet.extra", ".battle.net", "/login/")));
+        assert!(is_login_cookie(&with("web.id", ".battle.net", "/")));
+        assert!(is_login_cookie(&with("deviceTrackingId", ".battle.net", "/")));
+        assert!(is_login_cookie(&with("BA-tassadar", "us.account.battle.net", "/")));
+
+        assert!(!is_login_cookie(&with("SESSIONID", "account.battle.net", "/")));
+        assert!(!is_login_cookie(&with("shop", "us.shop.battle.net", "/")));
+        assert!(!is_login_cookie(&with("bnet.pam", ".example.com", "/login")));
+
+        let mut cookies = vec![
+            with("SESSIONID", "account.battle.net", "/"),
+            Cookie { value: "old".into(), ..with("bnet.pam", ".battle.net", "/login") },
+        ];
+        let source = vec![
+            Cookie { value: "new".into(), ..with("bnet.pam", ".battle.net", "/login") },
+            with("bnet.extra", ".battle.net", "/login"),
+            with("ignored", "account.battle.net", "/"),
+        ];
+        add_missing_login_cookies(&mut cookies, &source, 100);
+        assert_eq!(cookies.len(), 3);
+        assert_eq!(cookies[1].value, "old", "existing entry is kept");
+        assert_eq!(cookies[2].name, "bnet.extra");
+
+        keep_login_cookies(&mut cookies, &source, 100);
+        assert_eq!(cookies.len(), 3);
+        assert_eq!(
+            cookies.iter().find(|c| c.name == "bnet.pam").unwrap().value,
+            "new"
+        );
     }
 
     #[test]

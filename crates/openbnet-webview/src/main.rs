@@ -41,6 +41,8 @@ thread_local! {
     static REQUESTS: Cell<bool> = const { Cell::new(false) };
     /// The state of "Keep me logged in".
     static REMEMBER: Cell<bool> = const { Cell::new(true) };
+    /// With `--wait`, the window and page held back until the first `fill`.
+    static PENDING: RefCell<Option<(gtk::Window, String, bool)>> = const { RefCell::new(None) };
 }
 
 /// Of the official client's login window.
@@ -194,11 +196,15 @@ fn main() -> ExitCode {
     });
     UI.with(|ui| *ui.borrow_mut() = Some(Ui { view: view.clone(), main_loop: main_loop.clone() }));
 
-    if !args.hidden {
-        window.present();
-        view.grab_focus();
+    if args.wait {
+        PENDING.with(|pending| *pending.borrow_mut() = Some((window, args.url, args.hidden)));
+    } else {
+        if !args.hidden {
+            window.present();
+            view.grab_focus();
+        }
+        view.load_uri(&args.url);
     }
-    view.load_uri(&args.url);
     send(&protocol::ready(&engine()));
 
     std::thread::spawn(read_commands);
@@ -353,6 +359,26 @@ fn handle(input: Result<(u64, Cmd), Rejected>) {
         Cmd::Close => {
             send(&protocol::closed(id));
             quit();
+        }
+        Cmd::Fill(cookies) if !REQUESTS.with(Cell::get) => {
+            let Some((window, url, hidden)) = PENDING.with(|pending| pending.borrow_mut().take())
+            else {
+                send(&protocol::error(Some(id), "not without --requests"));
+                return;
+            };
+            glib::spawn_future_local(async move {
+                match requests::fill(&view, cookies).await {
+                    Ok(()) => {
+                        if !hidden {
+                            window.present();
+                            view.grab_focus();
+                        }
+                        view.load_uri(&url);
+                        send(&protocol::filled(id));
+                    }
+                    Err(error) => send(&protocol::error(Some(id), &error)),
+                }
+            });
         }
         // Nothing but the user moves the sign-in window.
         _ if !REQUESTS.with(Cell::get) => {

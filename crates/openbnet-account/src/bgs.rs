@@ -321,6 +321,22 @@ impl Connection {
         Ok(connection)
     }
 
+    /// Signs in with a renewed checkpoint token, reopening the connection once
+    /// if the previous socket closed while the user completed the checkpoint.
+    pub(crate) fn sign_in_after_checkpoint(
+        &mut self,
+        region: &str,
+        token: &GameToken,
+    ) -> Result<Verdict, Error> {
+        match self.sign_in(token) {
+            Err(_) if !self.is_open() => {
+                *self = Connection::open(region)?;
+                self.sign_in(token)
+            }
+            other => other,
+        }
+    }
+
     /// Signs in with a token from the sign-in page of the client.
     pub fn sign_in(&mut self, token: &GameToken) -> Result<Verdict, Error> {
         let mut verify = Vec::new();

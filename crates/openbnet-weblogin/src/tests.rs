@@ -97,6 +97,7 @@ fn urls_that_look_like_flags_are_refused() {
         profile_dir: dir.path().join("profile"),
         headless: true,
         title: None,
+        cookies: Vec::new(),
     };
     assert!(matches!(browser.open(&options), Err(Error::Launch { .. })));
     assert!(!options.profile_dir.exists());
@@ -115,6 +116,7 @@ fn profile_dir_is_private() {
         profile_dir: dir.path().join("profile"),
         headless: true,
         title: None,
+        cookies: Vec::new(),
     };
     assert!(matches!(browser.open(&options), Err(Error::Launch { .. })));
     let mode = fs::metadata(&options.profile_dir).unwrap().permissions().mode();
@@ -171,6 +173,7 @@ fn embedded_options(dir: &Path) -> OpenOptions {
         profile_dir: dir.join("profile"),
         headless: true,
         title: None,
+        cookies: Vec::new(),
     }
 }
 
@@ -257,6 +260,35 @@ fn a_visible_window_is_not_asked_to_hide() {
     browser.open(&options).unwrap().close().unwrap();
     let args = fs::read_to_string(dir.path().join("args")).unwrap();
     assert_eq!(args, "--url\nhttp://127.0.0.1:9/start?code=x\n");
+}
+
+#[test]
+fn embedded_open_sends_initial_cookies_before_returning() {
+    let dir = tempfile::tempdir().unwrap();
+    let fill_branch = format!(
+        r#"*'"cmd":"fill"'*)
+      printf '%s\n' "$line" > '{}/fill'
+      printf '{{"id":%s,"filled":true}}\n' "$id" ;;
+    *'"cmd":"close"'*)"#,
+        dir.path().display()
+    );
+    let answer = ANSWER.replace(r#"*'"cmd":"close"'*)"#, &fill_branch);
+    let browser = fake_helper(dir.path(), &format!("{READY}\n{answer}"));
+    let mut options = embedded_options(dir.path());
+    options.cookies.push(Cookie {
+        name: "bnet.pam".into(),
+        value: "secret-pam".into(),
+        domain: ".battle.net".into(),
+        path: "/login".into(),
+        secure: true,
+        http_only: true,
+        expires: None,
+    });
+    browser.open(&options).unwrap().close().unwrap();
+    let args = fs::read_to_string(dir.path().join("args")).unwrap();
+    assert!(args.contains("--wait\n"), "{args}");
+    let fill = fs::read_to_string(dir.path().join("fill")).unwrap();
+    assert!(fill.contains("\"cmd\":\"fill\"") && fill.contains("bnet.pam"), "{fill}");
 }
 
 #[test]
@@ -447,6 +479,7 @@ fn open(program: &str, profile_dir: &Path, url: String) -> Window {
         profile_dir: profile_dir.to_path_buf(),
         headless: true,
         title: None,
+        cookies: Vec::new(),
     };
     browser.open(&options).unwrap()
 }
@@ -631,6 +664,7 @@ fn open_real(browser: &Browser, dir: &Path, url: String) -> Window {
         profile_dir: dir.join("profile"),
         headless: true,
         title: None,
+        cookies: Vec::new(),
     };
     let window = browser.open(&options).unwrap();
     assert!(!options.profile_dir.exists(), "the sign-in window gets no profile");

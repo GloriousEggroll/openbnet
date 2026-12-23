@@ -18,8 +18,8 @@ const REPLY: Duration = Duration::from_secs(15);
 
 struct Server {
     port: u16,
-    /// Paths requested so far.
-    seen: Arc<Mutex<Vec<String>>>,
+    /// Paths requested so far, with their raw request headers.
+    seen: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl Server {
@@ -42,11 +42,15 @@ impl Server {
     }
 
     fn saw(&self, path: &str) -> bool {
-        self.seen.lock().unwrap().iter().any(|p| p == path)
+        self.seen.lock().unwrap().iter().any(|(p, _)| p == path)
+    }
+
+    fn headers_for(&self, path: &str) -> Option<String> {
+        self.seen.lock().unwrap().iter().find(|(p, _)| p == path).map(|(_, h)| h.clone())
     }
 }
 
-fn serve(mut stream: TcpStream, log: &Mutex<Vec<String>>) {
+fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, String)>>) {
     stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
@@ -58,7 +62,7 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<String>>) {
     }
     let head = String::from_utf8_lossy(&head);
     let path = head.split_whitespace().nth(1).unwrap_or("").to_owned();
-    log.lock().unwrap().push(path.clone());
+    log.lock().unwrap().push((path.clone(), head.to_string()));
 
     let page = |body: &str| (200, Vec::new(), format!("<!doctype html><title>t</title>{body}"));
     let (status, headers, body) = match path.as_str() {
@@ -458,4 +462,36 @@ fn raw_requests_run_side_by_side() {
     assert_eq!(page["answer"]["body"], "w6kACg==", "{page}");
     let refused = helper.tell(json!({"cmd": "fetch", "url": "file:///etc/hostname", "raw": true}));
     assert!(refused["error"].is_string(), "{refused}");
+}
+
+#[test]
+fn wait_fills_cookies_before_loading_the_page() {
+    let server = Server::start();
+    let url = server.url("/echo");
+    let mut helper = Helper::with(&["--url", &url, "--hidden", "--wait"]);
+    assert!(!server.saw("/echo"), "page loaded before fill");
+
+    let cookie = json!({
+        "name": "seed",
+        "value": "v1",
+        "domain": "127.0.0.1",
+        "path": "/",
+        "secure": false,
+        "http_only": false,
+        "expires": null
+    });
+    let filled = helper.tell(json!({"cmd": "fill", "cookies": [cookie]}));
+    assert_eq!(filled["filled"], true, "{filled}");
+
+    // Only one fill is allowed in window mode.
+    let again = helper.tell(json!({"cmd": "fill", "cookies": []}));
+    assert!(again["error"].is_string(), "{again}");
+
+    let deadline = Instant::now() + REPLY;
+    while !server.saw("/echo") {
+        assert!(Instant::now() < deadline, "/echo was never requested");
+        thread::sleep(Duration::from_millis(25));
+    }
+    let headers = server.headers_for("/echo").unwrap();
+    assert!(headers.contains("seed=v1"), "{headers}");
 }

@@ -419,6 +419,7 @@ mod tests {
             profile_dir: PathBuf::from("/tmp/profile"),
             headless: false,
             title: None,
+            cookies: Vec::new(),
         };
         let args = arguments(&options);
         assert_eq!(&args[..2], ["--profile", "/tmp/profile"]);
