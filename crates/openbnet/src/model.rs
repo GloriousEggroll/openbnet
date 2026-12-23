@@ -9,7 +9,7 @@ use openbnet_account::{Library, License, Profile};
 use openbnet_core::catalog::{self, LIVE, Title, Variant};
 use openbnet_core::classic;
 use openbnet_core::install::{Install, Unfinished};
-use openbnet_core::product_config::ProductConfig;
+use openbnet_core::product_config::{Binary, ProductConfig};
 use openbnet_core::ribbit::Region;
 use openbnet_runner::Launch;
 use openbnet_runner::options::Options;
@@ -69,6 +69,62 @@ pub fn instance_key(product: &str, license: &str) -> String {
 /// The product of an entry in [`App::launching`](crate::app::App).
 pub fn product_of(key: &str) -> &str {
     key.split_once('/').map_or(key, |(product, _)| product)
+}
+
+/// The map editor that is installed with a game. The game's version menu
+/// has it as a version of its own, whose Play starts it beside the game, in
+/// its prefix, signed in to nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Editor {
+    pub product: &'static str,
+    /// In the version menu.
+    pub name: &'static str,
+    /// Where the game's files list it, for a game whose configuration does
+    /// not name it.
+    path: &'static str,
+}
+
+pub const EDITORS: &[Editor] = &[
+    Editor {
+        product: "s2",
+        name: "StarCraft II: Map Editor",
+        path: "Support64/SC2Editor_x64.exe",
+    },
+    Editor {
+        product: "w3",
+        name: "Warcraft III: World Editor",
+        path: "x86_64/World Editor.exe",
+    },
+    Editor {
+        product: "w2r",
+        name: "Warcraft II: Remastered: Map Editor",
+        path: "x86/Warcraft II Map Editor.exe",
+    },
+    Editor {
+        product: "w2bn",
+        name: "Warcraft II: Battle.net Edition: Map Editor",
+        path: "Warcraft II Map Editor.exe",
+    },
+];
+
+/// The editor of `product`, if it comes with one.
+pub fn editor(product: &str) -> Option<&'static Editor> {
+    EDITORS.iter().find(|editor| editor.product == product)
+}
+
+/// The entry in [`App::launching`](crate::app::App) of the editor of
+/// `product`.
+pub fn editor_key(product: &str) -> String {
+    instance_key(product, "editor")
+}
+
+/// The editor's program: as the configuration names it, with the arguments
+/// it gives, or where the game's files have it.
+pub fn editor_binary(editor: &Editor, config: &ProductConfig) -> Binary {
+    config.binaries.get("editor").cloned().unwrap_or_else(|| Binary {
+        relative_path: PathBuf::from(editor.path),
+        launch_arguments: Vec::new(),
+    })
 }
 
 /// What pressing the big button does.
@@ -358,9 +414,9 @@ pub fn license_label(title: &Title, license: &License) -> String {
 }
 
 /// Heading over the version and account dropdowns; `None` when there are
-/// neither.
-pub fn picker_heading(title: &Title, has_licenses: bool) -> Option<&'static str> {
-    match (title.variants.len() > 1, has_licenses) {
+/// neither. A game of one version has a version menu for its editor.
+pub fn picker_heading(has_versions: bool, has_licenses: bool) -> Option<&'static str> {
+    match (has_versions, has_licenses) {
         (_, true) => Some(t!("GAME VERSION & ACCOUNT")),
         (true, false) => Some(t!("GAME VERSION")),
         (false, false) => None,
@@ -1468,11 +1524,10 @@ eu|1|1.0|zzz
         let unnamed = license("", "", "Good");
         assert_eq!(license_label(title("wow-classic"), &unnamed), "Unnamed account");
 
-        assert_eq!(picker_heading(title("wow"), true), Some("GAME VERSION & ACCOUNT"));
-        assert_eq!(picker_heading(title("wow"), false), Some("GAME VERSION"));
-        assert_eq!(picker_heading(title("warcraft3"), false), Some("GAME VERSION"));
-        assert_eq!(picker_heading(title("diablo4"), false), Some("GAME VERSION"));
-        assert_eq!(picker_heading(title("overwatch"), false), None);
+        assert_eq!(picker_heading(true, true), Some("GAME VERSION & ACCOUNT"));
+        assert_eq!(picker_heading(true, false), Some("GAME VERSION"));
+        assert_eq!(picker_heading(false, true), Some("GAME VERSION & ACCOUNT"));
+        assert_eq!(picker_heading(false, false), None);
     }
 
     fn config(shared: Option<&str>, game: bool) -> ProductConfig {
@@ -1501,6 +1556,28 @@ eu|1|1.0|zzz
             binaries,
             sso_arguments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn an_editor_is_where_the_configuration_or_the_files_have_it() {
+        for editor in EDITORS {
+            assert!(catalog::title_for_product(editor.product).is_some(), "{}", editor.product);
+        }
+        assert_eq!(editor("s1"), None);
+        let reforged = editor("w3").unwrap();
+        let mut named = config(Some("_retail_"), true);
+        let own = Binary {
+            relative_path: PathBuf::from("x86_64/World Editor.exe"),
+            launch_arguments: vec!["-launch".to_owned()],
+        };
+        named.binaries.insert("editor".to_owned(), own.clone());
+        assert_eq!(editor_binary(reforged, &named), own);
+        let unnamed = config(None, true);
+        let found = editor_binary(editor("w2bn").unwrap(), &unnamed);
+        assert_eq!(found.relative_path, PathBuf::from("Warcraft II Map Editor.exe"));
+        assert!(found.launch_arguments.is_empty());
+        assert_eq!(editor_key("s2"), "s2/editor");
+        assert_eq!(product_of(&editor_key("s2")), "s2");
     }
 
     #[test]

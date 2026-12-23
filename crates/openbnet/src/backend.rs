@@ -517,6 +517,8 @@ pub struct LaunchRequest {
     pub by_hand: bool,
     /// For signing the game in.
     pub login: Option<Login>,
+    /// Start the game's editor instead, see [`model::Editor`].
+    pub editor: bool,
 }
 
 /// Looks up how the installed product is started and starts it through umu.
@@ -563,7 +565,16 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
         ),
     )?;
     launch.options = options;
-    if request.by_hand {
+    if let Some(editor) = model::editor(&request.product).filter(|_| request.editor) {
+        let binary = model::editor_binary(editor, &config);
+        launch.exe = config.program_in(&install.root, &binary);
+        if !launch.exe.is_file() {
+            return Err(LaunchError::NotInstalled(launch.exe));
+        }
+        launch.args = binary.launch_arguments;
+        // The rest of them are the game's.
+        launch.options.args.clear();
+    } else if request.by_hand {
         launch.args = model::arguments_by_hand(&request.product, launch.args);
     } else if request.login.is_some() {
         launch.args = model::signed_in_arguments(&config, launch.args);
@@ -581,8 +592,9 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
     }
     let languages = install.build(&request.product).and_then(|build| build.languages());
     let languages = languages.as_ref();
-    let LaunchRequest { product, root, data_dir, login, .. } = &request;
-    Ok(handoff::start(&umu, launch, product, root, data_dir, languages, login.clone())?)
+    let LaunchRequest { product, root, data_dir, login, editor, .. } = &request;
+    let login = login.clone().filter(|_| !editor);
+    Ok(handoff::start(&umu, launch, product, root, data_dir, languages, login)?)
 }
 
 /// Moves the prefix that umu made for the game before it had one of its own,
@@ -841,6 +853,7 @@ mod tests {
             launch_options: String::new(),
             by_hand: false,
             login: None,
+            editor: false,
         };
         assert!(!is_registered(&prefix, &root));
         let running = launch(&HttpTransport::default(), request).unwrap();

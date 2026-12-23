@@ -165,13 +165,13 @@ fn action_bar(app: &App) -> Element<'_, Message> {
         }
         None => {
             let licenses = app.licenses();
-            let version = (app.title.variants.len() > 1).then(|| version_picker(app, app.title));
+            let version = has_version_menu(app, app.title).then(|| version_picker(app, app.title));
             let account = license_picker(app, app.title, &licenses);
             let is_picked = account.is_some() && !app.signs_in(app.product());
             // One alone is as wide as each of two.
             let rest = (version.is_none() || account.is_none()).then(space::horizontal);
             let pickers = row![version, account, rest].spacing(10);
-            let has_pickers = app.title.variants.len() > 1 || !licenses.is_empty();
+            let has_pickers = has_version_menu(app, app.title) || !licenses.is_empty();
             let left = column![
                 has_pickers.then_some(pickers),
                 is_picked.then(license_note),
@@ -273,10 +273,11 @@ fn controls<'a>(app: &'a App, title: &'static Title) -> Element<'a, Message> {
     if let Some(note) = sign_in_note(app) {
         panel = panel.push(container(note).padding(Padding::ZERO.bottom(8)));
     }
-    if let Some(heading) = model::picker_heading(title, !licenses.is_empty()) {
+    let has_versions = has_version_menu(app, title);
+    if let Some(heading) = model::picker_heading(has_versions, !licenses.is_empty()) {
         panel = panel.push(caption(heading).color(theme::TEXT_SOFT));
     }
-    if title.variants.len() > 1 {
+    if has_versions {
         panel = panel.push(version_picker(app, title));
     }
     if let Some(picker) = license_picker(app, title, &licenses) {
@@ -529,9 +530,15 @@ fn version_picker<'a>(app: &'a App, title: &'static Title) -> Element<'a, Messag
         let shown = app.presentation(product)?;
         shown.menu_name.as_deref().or(shown.name.as_deref())
     };
-    let label = model::version_label(title, app.variant(), name(app.product()));
+    let editor = app.installed_editor(app.product());
+    let editing = app.shows_editor(app.product());
+    let label = match editor.filter(|_| editing) {
+        Some(editor) => editor.name.to_owned(),
+        None => model::version_label(title, app.variant(), name(app.product())),
+    };
     let published = |product: &str| app.is_published(product);
-    let entries = model::version_menu(title, app.product(), name, published)
+    let menu = model::version_menu(title, app.product(), name, published);
+    let mut entries: Vec<MenuEntry<Message>> = menu
         .into_iter()
         .map(|entry| match entry {
             MenuEntry::Separator => MenuEntry::Separator,
@@ -541,12 +548,26 @@ fn version_picker<'a>(app: &'a App, title: &'static Title) -> Element<'a, Messag
                 value,
             } => MenuEntry::Item {
                 label,
-                selected,
+                selected: selected && !editing,
                 value: Message::SelectVersion(value),
             },
         })
         .collect();
+    if let Some(editor) = editor {
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::Item {
+            label: editor.name.to_owned(),
+            selected: editing,
+            value: Message::SelectEditor(editor.product),
+        });
+    }
     dropdown(app, Menu::Version, label, entries)
+}
+
+/// Whether the game showing has a version menu: for its versions, or for
+/// the editor installed with it.
+fn has_version_menu(app: &App, title: &Title) -> bool {
+    title.variants.len() > 1 || app.installed_editor(app.product()).is_some()
 }
 
 /// A control showing the current choice, which opens a menu of all.
@@ -593,20 +614,26 @@ fn play(app: &App) -> Element<'_, Message> {
         .padding(0)
         .on_press_maybe(primary.press.map(|press| press_message(press, app.product())));
     let mut actions = Vec::new();
+    // The editor is no installation of its own, and signs in to nothing.
+    let editing = app.shows_editor(app.product());
+    let game = !editing;
     // An old version may still work, so openbnet does not stand in the way.
-    if primary.press == Some(Press::Update) {
+    if game && primary.press == Some(Press::Update) {
         actions.push((t!("Play without updating"), Message::Play(app.product())));
     }
     let stops = primary.press == Some(Press::Stop);
-    if primary.press.is_some() && !stops && app.signs_in(app.product()) {
+    if game && primary.press.is_some() && !stops && app.signs_in(app.product()) {
         actions.push((t!("Play without signing in"), Message::PlayWithoutLogin(app.product())));
     }
-    if can_locate(app) {
+    if game && can_locate(app) {
         actions.push((t!("Locate the game…"), Message::Locate));
     }
     let entry = app.downloads.get(app.product());
     let is_there = matches!(installed, Some(Installed::Present { .. }));
-    let anew = !is_there && primary.press.is_some() && app.installer_of(app.product()).is_some();
+    let anew = game
+        && !is_there
+        && primary.press.is_some()
+        && app.installer_of(app.product()).is_some();
     if anew {
         actions.push((t!("Download again"), Message::InstallAfresh(app.product())));
     }
@@ -618,7 +645,7 @@ fn play(app: &App) -> Element<'_, Message> {
         };
         actions.push((label, Message::CancelDownload(app.product())));
     }
-    if matches!(installed, Some(Installed::Present { .. })) {
+    if game && matches!(installed, Some(Installed::Present { .. })) {
         actions.push((t!("Game Settings"), Message::OpenGameSettings(app.product())));
     }
     // Looked for only while the menu is open.
@@ -626,10 +653,10 @@ fn play(app: &App) -> Element<'_, Message> {
     if let Some(log) = log {
         actions.push((t!("View Log"), Message::OpenLog(log)));
     }
-    if app.may_modify(app.product()) {
+    if game && app.may_modify(app.product()) {
         actions.push((t!("Modify Install"), Message::Modify(app.product())));
     }
-    let may_remove = app.may_remove(app.product());
+    let may_remove = game && app.may_remove(app.product());
     if may_remove {
         actions.push((t!("Remove Game…"), Message::AskRemove(app.product())));
     }
@@ -643,7 +670,7 @@ fn play(app: &App) -> Element<'_, Message> {
     if !has_options {
         return start;
     }
-    let region = app.told_region();
+    let region = app.told_region().filter(|_| game);
     let entries = actions.into_iter().map(|(label, value)| {
         let entry = menu_item(label.to_owned(), false, Some(value));
         match region {

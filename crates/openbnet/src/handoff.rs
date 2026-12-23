@@ -230,8 +230,8 @@ impl Login {
 pub struct Game {
     child: Child,
     exe: PathBuf,
-    /// Its programs are in there.
-    folder: PathBuf,
+    /// Its programs, of this start of it.
+    programs: running::Programs,
     started: SystemTime,
     login: Option<Login>,
 }
@@ -248,6 +248,9 @@ pub fn start(
     login: Option<Login>,
 ) -> Result<Game, openbnet_runner::Error> {
     let started = SystemTime::now();
+    // Each start is told from the others in the folder by a tag of its own.
+    let programs = running::Programs::new(running::folder_of(root, &launch.exe));
+    launch.options.env.push((running::TAG.to_owned(), programs.tag.clone()));
     let child = match &login {
         Some(login) => {
             let own = std::mem::take(&mut launch.args);
@@ -262,7 +265,7 @@ pub fn start(
     };
     Ok(Game {
         child,
-        folder: running::folder_of(root, &launch.exe),
+        programs,
         exe: launch.exe,
         started,
         login,
@@ -270,15 +273,15 @@ pub fn start(
 }
 
 impl Game {
-    /// The folder whose programs are the game's.
-    pub fn folder(&self) -> &Path {
-        &self.folder
+    /// The programs of this start of the game.
+    pub fn programs(&self) -> &running::Programs {
+        &self.programs
     }
 
     /// Waits until the game ends and returns its exit status, and whose login
     /// was not accepted, if so.
     pub fn wait(self) -> (Result<i32, String>, Option<Handoff>) {
-        let status = running::wait(self.child, &self.folder);
+        let status = self.programs.wait(self.child);
         let status = status
             .map(|status| status.map_or(0, |status| status.code().unwrap_or(-1)))
             .map_err(|error| error.to_string());

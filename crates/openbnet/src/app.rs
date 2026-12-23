@@ -640,8 +640,8 @@ struct GameSignIn {
 
 #[derive(Debug, Clone)]
 pub enum LaunchEvent {
-    /// The folder whose programs are the game's, for stopping it.
-    Folder(PathBuf),
+    /// The programs of this start of the game, for stopping it.
+    Folder(openbnet_runner::running::Programs),
     Started,
     /// Nothing was started, so there is no log to point at.
     Failed(String),
@@ -798,6 +798,9 @@ pub enum Message {
     ToggleBar,
     /// Shows a version of a game on the tab it belongs to.
     SelectVersion(&'static str),
+    /// Shows the editor that came with the game, see [`model::Editor`], as
+    /// the version whose Play starts it.
+    SelectEditor(&'static str),
     /// Where to play the game showing.
     SelectRegion(Region),
     /// Opens the list of regions in the menu next to Play, or closes it.
@@ -1378,8 +1381,12 @@ pub struct App {
     pub launching: HashMap<String, Launching>,
     /// The game account the game under its product plays on.
     first_license: HashMap<String, String>,
-    /// Where the programs of each game that runs are, by product.
-    game_folders: HashMap<String, PathBuf>,
+    /// The game whose editor its version menu has chosen, see
+    /// [`App::shows_editor`].
+    editor_shown: Option<&'static str>,
+    /// The programs of each start of a game that runs, by its key in
+    /// [`App::launching`].
+    game_programs: HashMap<String, openbnet_runner::running::Programs>,
     /// Oldest first.
     pub toasts: Vec<Toast>,
     /// What is wrong with the games, by address.
@@ -1685,7 +1692,8 @@ impl App {
             installs,
             launching: HashMap::new(),
             first_license: HashMap::new(),
-            game_folders: HashMap::new(),
+            game_programs: HashMap::new(),
+            editor_shown: None,
             toasts: Vec::new(),
             alerts: HashMap::new(),
             ratings: HashMap::new(),
@@ -2061,6 +2069,10 @@ impl App {
 
     /// Game accounts to choose from for the shown version.
     pub fn licenses(&self) -> Vec<&License> {
+        // The editor plays on no account.
+        if self.shows_editor(self.product()) {
+            return Vec::new();
+        }
         model::licenses(self.library(), self.title, self.variant())
     }
 
@@ -2396,6 +2408,9 @@ impl App {
         if !self.is_out(product) {
             return model::coming_soon();
         }
+        if self.shows_editor(product) {
+            return self.editor_primary(product);
+        }
         // A game is being installed while its expansion is.
         let expansion = classic::expansion_of(product)
             .and_then(|expansion| self.launching.get(expansion.product))
@@ -2447,6 +2462,24 @@ impl App {
             return Primary { label: t!("Not Compatible"), press: None };
         }
         Primary { press: button.press.filter(|_| !is_blocked), ..button }
+    }
+
+    /// The button while the editor of `product` is shown: its own Play and
+    /// Stop, beside those of the game.
+    fn editor_primary(&self, product: &str) -> Primary {
+        let launching = self.launching.get(&model::editor_key(product)).copied();
+        let launching = launching.unwrap_or_default();
+        if launching != Launching::Idle {
+            return model::primary(self.installs.get(product), None, launching);
+        }
+        let press = Some(Press::Play).filter(|_| self.changing(product).is_none());
+        Primary { label: t!("Play"), press }
+    }
+
+    /// Whether the version menu of `product` has its editor chosen, and it
+    /// is there.
+    pub fn shows_editor(&self, product: &str) -> bool {
+        self.editor_shown == Some(product) && self.installed_editor(product).is_some()
     }
 
     /// The product that is being changed in the folder of `product`.
@@ -3353,7 +3386,17 @@ impl App {
                 self.bar_open = !self.bar_open;
                 Task::none()
             }
-            Message::SelectVersion(product) => self.show_product(product),
+            Message::SelectVersion(product) => {
+                self.editor_shown = None;
+                self.show_product(product)
+            }
+            Message::SelectEditor(product) => {
+                self.menu = None;
+                if self.installed_editor(product).is_some() {
+                    self.editor_shown = Some(product);
+                }
+                Task::none()
+            }
             Message::RegionSubmenu(open) => {
                 self.region_menu = open;
                 Task::none()
@@ -4732,12 +4775,16 @@ impl App {
                     self.play_asked(),
                 ])
             }
+            Message::Play(product) if self.shows_editor(product) => self.start_editor(product),
             Message::Play(product) => self.play(product),
             Message::PlayWithoutLogin(product) if self.changing(product).is_some() => {
                 self.make_way(product, false);
                 Task::none()
             }
             Message::PlayWithoutLogin(product) => self.start(product, None),
+            Message::Stop(product) if self.shows_editor(product) => {
+                self.stop_instance(model::editor_key(product))
+            }
             Message::Stop(product) => self.stop_game(product),
             Message::HelperChecked(has_helper) => {
                 self.has_helper = Some(has_helper);
@@ -10268,7 +10315,35 @@ impl App {
             launch_options: self.launch_options(id).to_owned(),
             by_hand: !self.settings.client.online_services,
             login,
+            editor: false,
         }
+    }
+
+    /// The editor of `product`, if it is installed with the game.
+    pub fn installed_editor(&self, product: &str) -> Option<&'static model::Editor> {
+        model::editor(product).filter(|_| self.is_present(product))
+    }
+
+    /// Starts the editor of `product` beside the game, whichever account
+    /// is chosen: it signs in to nothing.
+    fn start_editor(&mut self, product: &'static str) -> Task<Message> {
+        let key = model::editor_key(product);
+        let is_busy = self.launching.contains_key(&key) || self.changing(product).is_some();
+        if is_busy || self.installed_editor(product).is_none() {
+            return Task::none();
+        }
+        let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
+            return Task::none();
+        };
+        let Some((title, _)) = self.shelf.title_for_product(product) else {
+            return Task::none();
+        };
+        let mut request = self.launch_request(title, product, root.clone(), None);
+        request.editor = true;
+        #[cfg(test)]
+        self.starts.push((key.clone(), None));
+        self.begin(&key, None, Launching::Starting);
+        self.run_launch(key, request)
     }
 
     /// Starts a game, signed in with `login` if there is one.
@@ -10292,7 +10367,12 @@ impl App {
         #[cfg(test)]
         self.starts.push((request.product.clone(), request.login.clone()));
         self.begin(&key, played_on, Launching::Starting);
+        self.run_launch(key, request)
+    }
 
+    /// Starts what `request` asks for, with its events for `key` in
+    /// [`App::launching`].
+    fn run_launch(&self, key: String, request: LaunchRequest) -> Task<Message> {
         let transport = self.transport.clone();
         let events = iced::stream::channel(
             2,
@@ -10313,7 +10393,7 @@ impl App {
                         return;
                     }
                 };
-                let _ = events.send(LaunchEvent::Folder(game.folder().to_owned())).await;
+                let _ = events.send(LaunchEvent::Folder(game.programs().clone())).await;
                 let _ = events.send(LaunchEvent::Started).await;
                 let (exit, refused) = tokio::task::spawn_blocking(move || game.wait())
                     .await
@@ -10330,30 +10410,29 @@ impl App {
         })
     }
 
-    /// Ends the game, by the programs from its folder. The button says so
-    /// until the game is seen to have ended.
-    /// Every instance of it: they are the programs of one folder.
+    /// Ends the game on the account chosen for it.
     fn stop_game(&mut self, product: &'static str) -> Task<Message> {
-        let chosen = self.chosen_instance(product);
-        let running = self.launching.get(&chosen) == Some(&Launching::Running);
-        let Some(folder) = self.game_folders.get(product).filter(|_| running).cloned() else {
+        self.stop_instance(self.chosen_instance(product))
+    }
+
+    /// Ends the start of a game under `key` in [`App::launching`], by its
+    /// programs: the others in its folder go on. The button says so until
+    /// it is seen to have ended.
+    fn stop_instance(&mut self, key: String) -> Task<Message> {
+        let running = self.launching.get(&key) == Some(&Launching::Running);
+        let Some(programs) = self.game_programs.get(&key).filter(|_| running).cloned() else {
             return Task::none();
         };
-        for (key, state) in &mut self.launching {
-            if model::product_of(key) == product && *state == Launching::Running {
-                *state = Launching::Stopping;
-            }
-        }
-        Task::perform(
-            backend::detached(move || Ok(openbnet_runner::running::stop(&folder))),
-            |_| Message::Spin,
-        )
+        let others = self.game_programs.iter().filter(|(other, _)| **other != key);
+        let alone = others.into_iter().all(|(_, other)| other.folder != programs.folder);
+        self.launching.insert(key, Launching::Stopping);
+        Task::perform(backend::detached(move || Ok(programs.stop(alone))), |_| Message::Spin)
     }
 
     fn launch_event(&mut self, key: String, event: LaunchEvent) -> Task<Message> {
         let product = model::product_of(&key).to_owned();
-        if let LaunchEvent::Folder(folder) = event {
-            self.game_folders.insert(product, folder);
+        if let LaunchEvent::Folder(programs) = event {
+            self.game_programs.insert(key, programs);
             return Task::none();
         }
         let title = self.shelf.title_for_product(&product).map(|(title, _)| title);
@@ -10379,10 +10458,7 @@ impl App {
             }
             _ => {
                 self.launching.remove(&key);
-                // The others go on in the same folder.
-                if !self.is_running(&product) {
-                    self.game_folders.remove(&product);
-                }
+                self.game_programs.remove(&key);
             }
         };
         // No window of the login server's comes up over a game.
@@ -11440,6 +11516,62 @@ mod tests {
     }
 
     #[test]
+    fn the_editor_runs_beside_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        open_client(&mut app);
+        let launch = |key: &str, event| Message::Launch { product: key.to_owned(), event };
+        send(&mut app, Message::SelectTitle("starcraft2"));
+        assert_eq!(app.product(), "s2");
+        // Not without the game it comes with.
+        assert_eq!(app.installed_editor("s2"), None);
+        send(&mut app, Message::SelectEditor("s2"));
+        assert!(!app.shows_editor("s2"));
+        assert_eq!(app.installed_editor("d3"), None);
+
+        app.installs.insert("s2".to_owned(), present("1.0"));
+        let editor = app.installed_editor("s2").map(|editor| editor.name);
+        assert_eq!(editor, Some("StarCraft II: Map Editor"));
+        // Chosen in the version menu, the button is the editor's.
+        send(&mut app, Message::SelectEditor("s2"));
+        assert!(app.shows_editor("s2"));
+        assert!(app.licenses().is_empty());
+        let key = model::editor_key("s2");
+        send(&mut app, Message::Play("s2"));
+        send(&mut app, Message::Play("s2"));
+        assert_eq!(app.starts, vec![(key.clone(), None)]);
+        assert_eq!(app.primary("s2").label, "Launching…");
+        let folder = std::path::Path::new("/games/example");
+        send(&mut app, launch(&key, LaunchEvent::Folder(programs(folder, "editor"))));
+        send(&mut app, launch(&key, LaunchEvent::Started));
+        assert_eq!(app.primary("s2").label, "Stop");
+        // The game, chosen again, starts beside it.
+        send(&mut app, Message::SelectVersion("s2"));
+        assert!(!app.shows_editor("s2"));
+        assert_eq!(app.primary("s2").label, "Play");
+        send(&mut app, Message::Play("s2"));
+        assert_eq!(app.starts.last().map(|(product, _)| product.as_str()), Some("s2"));
+        send(&mut app, launch("s2", LaunchEvent::Folder(programs(folder, "game"))));
+        send(&mut app, launch("s2", LaunchEvent::Started));
+        // Each Stop is for its own.
+        send(&mut app, Message::Stop("s2"));
+        assert_eq!(app.launching.get("s2"), Some(&Launching::Stopping));
+        assert_eq!(app.launching.get(&key), Some(&Launching::Running));
+        send(&mut app, launch("s2", LaunchEvent::Exited(Ok(0))));
+        send(&mut app, Message::SelectEditor("s2"));
+        assert_eq!(app.primary("s2").label, "Stop");
+        send(&mut app, Message::Stop("s2"));
+        assert_eq!(app.launching.get(&key), Some(&Launching::Stopping));
+        send(&mut app, launch(&key, LaunchEvent::Exited(Ok(0))));
+        assert!(app.launching.is_empty() && app.game_programs.is_empty());
+        assert_eq!(app.primary("s2").label, "Play");
+    }
+
+    fn programs(folder: &std::path::Path, tag: &str) -> openbnet_runner::running::Programs {
+        openbnet_runner::running::Programs { folder: folder.to_owned(), tag: tag.to_owned() }
+    }
+
+    #[test]
     fn another_game_account_plays_beside_the_first() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = warcraft(dir.path());
@@ -11450,7 +11582,8 @@ mod tests {
         };
         // On WoW2, as chosen.
         press_play(&mut app, Found::Token("/helper.exe".into(), token()));
-        send(&mut app, launch("wow", LaunchEvent::Folder("/games/wow".into())));
+        let folder = std::path::Path::new("/games/wow");
+        send(&mut app, launch("wow", LaunchEvent::Folder(programs(folder, "first"))));
         send(&mut app, launch("wow", LaunchEvent::Started));
         assert_eq!(app.primary("wow").label, "Stop");
         // Another account: it can start as well.
@@ -11465,6 +11598,7 @@ mod tests {
         assert_eq!(login.license.name, "WoW1");
         let second = model::instance_key("wow", &license("WoW", "WoW1", "US").key);
         assert_eq!(app.launching.get(&second), Some(&Launching::Starting));
+        send(&mut app, launch(&second, LaunchEvent::Folder(programs(folder, "second"))));
         send(&mut app, launch(&second, LaunchEvent::Started));
         assert_eq!(app.primary("wow").label, "Stop");
         choose(&mut app, "WoW2");
@@ -11472,16 +11606,19 @@ mod tests {
         // Not a third time on the same one.
         send(&mut app, Message::Play("wow"));
         assert_eq!(app.starts.len(), 2);
-        // The first ends; the other goes on, and can still be stopped.
+        // Stop is for the account chosen: the other goes on.
+        send(&mut app, Message::Stop("wow"));
+        assert_eq!(app.launching.get("wow"), Some(&Launching::Stopping));
+        assert_eq!(app.launching.get(&second), Some(&Launching::Running));
         send(&mut app, launch("wow", LaunchEvent::Exited(Ok(0))));
         assert_eq!(app.primary("wow").label, "Play");
         assert!(app.is_running("wow") && app.in_game());
         choose(&mut app, "WoW1");
         assert_eq!(app.primary("wow").label, "Stop");
-        let _ = app.stop_game("wow");
+        send(&mut app, Message::Stop("wow"));
         assert_eq!(app.launching.get(&second), Some(&Launching::Stopping));
         send(&mut app, launch(&second, LaunchEvent::Exited(Ok(0))));
-        assert!(app.launching.is_empty() && app.game_folders.is_empty());
+        assert!(app.launching.is_empty() && app.game_programs.is_empty());
     }
 
     #[test]
@@ -12375,7 +12512,7 @@ mod tests {
         app.launching.insert(product(), Launching::Running);
         send(&mut app, Message::Stop("fenris"));
         assert_eq!(app.launching.get("fenris"), Some(&Launching::Running));
-        let folder = LaunchEvent::Folder(dir.path().join("nothing-runs-here"));
+        let folder = LaunchEvent::Folder(programs(&dir.path().join("nothing-runs-here"), "a"));
         send(&mut app, Message::Launch { product: product(), event: folder });
         send(&mut app, Message::Stop("fenris"));
         assert_eq!(app.launching.get("fenris"), Some(&Launching::Stopping));
@@ -12384,7 +12521,7 @@ mod tests {
         send(&mut app, Message::Stop("fenris"));
         let ended = LaunchEvent::Exited(Ok(0));
         send(&mut app, Message::Launch { product: product(), event: ended });
-        assert!(app.launching.get("fenris").is_none() && app.game_folders.is_empty());
+        assert!(app.launching.get("fenris").is_none() && app.game_programs.is_empty());
     }
 
     #[test]
