@@ -156,6 +156,10 @@ The programs go to `/usr/bin` and `/usr/libexec/openbnet`. The packaging is
 in `packaging/`; `packaging/wpewebkit/` builds the WPE WebKit release it names,
 checked against its published checksum, with only what the shop's pages use.
 
+On NixOS, and anywhere else with Nix, the flake in the repository is the
+package: `nix run github:GloriousEggroll/openbnet` (or `…/openbnet/v<version>`
+for a release). See "Building" for what it builds.
+
 ## Building
 
 ```sh

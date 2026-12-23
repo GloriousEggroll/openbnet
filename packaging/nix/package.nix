@@ -67,6 +67,9 @@ rustPlatform.buildRustPackage {
   src = lib.fileset.toSource {
     root = ../..;
     fileset = lib.fileset.unions [
+      ../../COPYING
+      ../../NOTICE
+      ../../README.md
       ../../Cargo.toml
       ../../Cargo.lock
       ../../crates
@@ -151,6 +154,8 @@ rustPlatform.buildRustPackage {
 
     install -Dm644 crates/openbnet/assets/openbattlenet.desktop -t $out/share/applications
     install -Dm644 crates/openbnet/assets/openbattlenet.svg -t $out/share/icons/hicolor/scalable/apps
+    install -Dm644 COPYING -t $out/share/licenses/openbattlenet
+    install -Dm644 NOTICE README.md -t $out/share/doc/openbattlenet
   '';
 
   postFixup = ''
