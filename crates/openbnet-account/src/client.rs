@@ -74,8 +74,20 @@ impl LoginServer for Online {
     ) -> Result<Tokens, Error> {
         let mut connection = bgs::Connection::open("us")?;
         let mut verdict = connection.sign_in(login)?;
+        // How it went, for finding out why a session ended: never the page,
+        // which can hold a token, nor any token.
         if let Verdict::Checkpoint(page) = verdict {
-            verdict = connection.sign_in(&check(page)?)?;
+            eprintln!("openbnet: the login server asked for a checkpoint; showing it");
+            let failed =
+                |error: &Error| eprintln!("openbnet: the checkpoint was not completed: {error}");
+            let renewed = check(page).inspect_err(failed)?;
+            verdict = connection.sign_in(&renewed)?;
+            let after = match verdict {
+                Verdict::SignedIn(_) => "took the new login",
+                Verdict::Refused => "refused the new login",
+                Verdict::Checkpoint(_) => "asked for another checkpoint",
+            };
+            eprintln!("openbnet: after the checkpoint, the login server {after}");
         }
         let Verdict::SignedIn(account) = verdict else {
             return Err(Error::SessionExpired);
@@ -434,7 +446,9 @@ pub(crate) mod tests {
         let expired = ensure_session(&store, &FakeSite, &Unused, &mut cookies);
         assert!(matches!(expired, Err(Error::SessionExpired)));
         assert!(login(&store).unwrap().is_some(), "kept for when it is switched on");
-        assert!(matches!(Unused.tokens(&login(&store).unwrap().unwrap(), &["WoW"], &mut no_check), Err(Error::ServicesOff)));
+        let stored = login(&store).unwrap().unwrap();
+        let tokens = Unused.tokens(&stored, &["WoW"], &mut no_check);
+        assert!(matches!(tokens, Err(Error::ServicesOff)));
     }
 
     #[test]

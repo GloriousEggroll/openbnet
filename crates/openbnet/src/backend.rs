@@ -406,13 +406,51 @@ pub fn refresh_library(account: &Account) -> Result<Library, AccountError> {
     account.refresh_library().map_err(account_error)
 }
 
+/// How long the start waits for Battle.net to be found on the network.
+const NETWORK_WAIT: Duration = Duration::from_secs(45);
+
 /// Whether the saved session still works.
 /// [`AccountError::Lapsed`] for a stored session the site refused.
+///
+/// Started with the desktop, openbnet can be up before the network is. A
+/// session checked then may need the login server, which can ask for a
+/// page in the sign-in window, and that is better not tried half-connected:
+/// with a session stored, this first waits for a while until Battle.net's
+/// address can be looked up.
 pub fn resume(account: &Account) -> Result<(), AccountError> {
+    if account.saved_profile().is_some() && !wait_for_name(SITE_HOST, NETWORK_WAIT) {
+        eprintln!("openbnet: {SITE_HOST} could not be looked up; checking the session anyway");
+    }
     account.resume().map_err(|error| match error {
         openbnet_account::Error::SessionExpired => AccountError::Lapsed,
         error => account_error(error),
     })
+}
+
+/// The account site's host, which checking a session starts with.
+const SITE_HOST: &str = "account.battle.net";
+
+/// Waits until `host` can be looked up, for up to `limit`. Whether it could.
+fn wait_for_name(host: &str, limit: Duration) -> bool {
+    use std::net::ToSocketAddrs;
+    let until = Instant::now() + limit;
+    let mut waited = false;
+    loop {
+        if (host, 443).to_socket_addrs().is_ok_and(|mut found| found.next().is_some()) {
+            if waited {
+                eprintln!("openbnet: the network is there now");
+            }
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        if !waited {
+            eprintln!("openbnet: waiting for the network before checking the session");
+            waited = true;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
 }
 
 pub fn keep_alive(account: &Account) -> Result<(), AccountError> {
@@ -703,6 +741,15 @@ fn registration(root: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_waits_for_a_name_only_as_long_as_it_may() {
+        assert!(wait_for_name("localhost", Duration::from_secs(5)));
+        let start = Instant::now();
+        assert!(!wait_for_name("openbnet.invalid", Duration::from_secs(3)));
+        let waited = start.elapsed();
+        assert!(waited >= Duration::from_secs(3) && waited < Duration::from_secs(20), "{waited:?}");
+    }
 
     /// Writes what the first games need to the registry of a new prefix.
     #[test]
