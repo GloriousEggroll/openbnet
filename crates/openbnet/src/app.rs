@@ -628,6 +628,8 @@ fn toast_time(tone: Tone) -> Duration {
 /// A sign-in to a game that the user asked to play.
 struct GameSignIn {
     product: &'static str,
+    /// Its entry in `launching`.
+    key: String,
     handoff: Handoff,
     license: License,
     helper: PathBuf,
@@ -1369,8 +1371,14 @@ pub struct App {
     /// Live builds by (product, region).
     pub live: HashMap<(String, Region), Live>,
     pub installs: HashMap<String, Installed>,
+    /// What each game is doing, by product. A game with several game
+    /// accounts, such as World of Warcraft, can also run on another one at
+    /// the same time, in the same prefix: that one is under
+    /// `<product>/<license key>`, see [`App::instance`].
     pub launching: HashMap<String, Launching>,
-    /// Where the programs of each game that runs are.
+    /// The game account the game under its product plays on.
+    first_license: HashMap<String, String>,
+    /// Where the programs of each game that runs are, by product.
     game_folders: HashMap<String, PathBuf>,
     /// Oldest first.
     pub toasts: Vec<Toast>,
@@ -1676,6 +1684,7 @@ impl App {
             live: HashMap::new(),
             installs,
             launching: HashMap::new(),
+            first_license: HashMap::new(),
             game_folders: HashMap::new(),
             toasts: Vec::new(),
             alerts: HashMap::new(),
@@ -2391,7 +2400,8 @@ impl App {
         let expansion = classic::expansion_of(product)
             .and_then(|expansion| self.launching.get(expansion.product))
             .filter(|state| **state == Launching::Installing);
-        let launching = self.launching.get(product).or(expansion).copied().unwrap_or_default();
+        let chosen = self.launching.get(&self.chosen_instance(product));
+        let launching = chosen.or(expansion).copied().unwrap_or_default();
         let installed = self.installs.get(product);
         let button = model::primary(installed, self.live_version(product), launching);
         if launching != Launching::Idle {
@@ -2423,7 +2433,9 @@ impl App {
         };
         let is_blocked = match button.press {
             _ if self.other_classic(product).is_some() => true,
-            Some(Press::Play) => self.blocking(product).is_some(),
+            Some(Press::Play) => {
+                self.blocking(product).is_some() || self.chosen_account_in_use(product).is_some()
+            }
             Some(Press::Install) => {
                 !self.may_have(product) || self.lacks_for(product).is_some()
             }
@@ -2618,7 +2630,7 @@ impl App {
     fn folders_in_use(&self) -> Vec<PathBuf> {
         let running = self.launching.iter().filter(|(_, state)| **state != Launching::Idle);
         running
-            .filter_map(|(product, _)| match self.installs.get(product) {
+            .filter_map(|(key, _)| match self.installs.get(model::product_of(key)) {
                 Some(Installed::Present { root, .. }) => Some(root.clone()),
                 _ => None,
             })
@@ -2912,7 +2924,7 @@ impl App {
     }
 
     pub fn is_signing_in(&self, product: &str) -> bool {
-        matches!(self.launching.get(product), Some(Launching::SigningIn(_)))
+        self.instances(product).any(|state| matches!(state, Launching::SigningIn(_)))
     }
 
     /// Whether a game is running.
@@ -2921,10 +2933,82 @@ impl App {
         self.launching.values().any(playing)
     }
 
+    /// Whether `product` does anything, on any of its game accounts.
     pub fn is_running(&self, product: &str) -> bool {
-        self.launching
-            .get(product)
-            .is_some_and(|state| *state != Launching::Idle)
+        self.instances(product).any(|state| *state != Launching::Idle)
+    }
+
+    /// What `product` does on each game account it runs on.
+    fn instances<'a>(&'a self, product: &'a str) -> impl Iterator<Item = &'a Launching> + 'a {
+        let of = move |key: &String| model::product_of(key) == product;
+        self.launching.iter().filter(move |(key, _)| of(key)).map(|(_, state)| state)
+    }
+
+    /// The entry in `launching` for `product` played on the game account
+    /// `license`: the product's own, unless that plays on another one.
+    fn instance(&self, product: &str, license: Option<&str>) -> String {
+        let Some(license) = license else {
+            return product.to_owned();
+        };
+        let other = model::instance_key(product, license);
+        let first = self.first_license.get(product).map(String::as_str);
+        if self.launching.contains_key(&other) {
+            other
+        } else if !self.launching.contains_key(product) || first == Some(license) {
+            product.to_owned()
+        } else {
+            other
+        }
+    }
+
+    /// The game account that tells instances of `product` apart: `license`
+    /// or the one chosen, for games whose accounts are chosen from a menu.
+    fn played_on(&self, product: &str, license: Option<&License>) -> Option<String> {
+        let (title, variant) = self.shelf.title_for_product(product)?;
+        let licenses = model::licenses(self.library(), title, variant);
+        if licenses.is_empty() {
+            return None;
+        }
+        let license = license.or_else(|| self.selected_license(product, &licenses))?;
+        Some(license.key.clone())
+    }
+
+    /// The game that plays on the game account `license` already, if one
+    /// does. One account is in one World of Warcraft at a time, whichever
+    /// version; each test realm's are accounts of their own, with keys of
+    /// their own.
+    fn account_in_use(&self, license: &str) -> Option<&str> {
+        let busy = self.launching.iter().filter(|(_, state)| **state != Launching::Idle);
+        busy.map(|(key, _)| key.as_str()).find_map(|key| {
+            let product = model::product_of(key);
+            let on = match key.split_once('/') {
+                Some((_, license)) => Some(license),
+                None => self.first_license.get(product).map(String::as_str),
+            };
+            (on == Some(license)).then_some(product)
+        })
+    }
+
+    /// The same for the game account chosen for `product`.
+    fn chosen_account_in_use(&self, product: &str) -> Option<&str> {
+        self.account_in_use(&self.played_on(product, None)?)
+    }
+
+    /// The entry in `launching` that the button of `product` is for.
+    fn chosen_instance(&self, product: &str) -> String {
+        self.instance(product, self.played_on(product, None).as_deref())
+    }
+
+    /// Notes that the instance `key` of `product` has begun to `state`.
+    fn begin(&mut self, key: &str, license: Option<String>, state: Launching) {
+        let product = model::product_of(key);
+        if key == product {
+            match license {
+                Some(license) => self.first_license.insert(product.to_owned(), license),
+                None => self.first_license.remove(product),
+            };
+        }
+        self.launching.insert(key.to_owned(), state);
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -9905,11 +9989,14 @@ impl App {
             }
             return self.start(product, None);
         };
-        if self.is_running(product) || !self.is_present(product) {
+        let played_on = self.played_on(product, Some(&license));
+        let key = self.instance(product, played_on.as_deref());
+        let elsewhere = played_on.as_deref().and_then(|license| self.account_in_use(license));
+        if self.launching.contains_key(&key) || elsewhere.is_some() || !self.is_present(product) {
             return Task::none();
         }
         let license = license.clone();
-        self.launching.insert(product.to_owned(), Launching::Starting);
+        self.begin(&key, played_on, Launching::Starting);
         let (store, data_dir) = (self.store.clone(), self.paths.data_dir.clone());
         Task::perform(
             backend::blocking(move || Ok(handoff::find(&store, &data_dir, handoff))),
@@ -10020,7 +10107,8 @@ impl App {
         license: License,
         found: Found,
     ) -> Task<Message> {
-        if self.launching.remove(product) != Some(Launching::Starting) {
+        let key = self.instance(product, self.played_on(product, Some(&license)).as_deref());
+        if self.launching.remove(&key) != Some(Launching::Starting) {
             return Task::none();
         }
         self.has_helper = Some(found != Found::NoHelper);
@@ -10052,9 +10140,11 @@ impl App {
                 self.notify(about(&self.shelf, product, Tone::Normal, text.to_owned()))
             }
             Found::NoToken(helper) => {
-                self.launching.insert(product.to_owned(), Launching::SigningIn(handoff));
+                let played_on = self.played_on(product, Some(&license));
+                self.begin(&key, played_on, Launching::SigningIn(handoff));
                 self.game_sign_in = Some(GameSignIn {
                     product,
+                    key,
                     handoff,
                     license,
                     helper,
@@ -10103,7 +10193,7 @@ impl App {
             return;
         };
         wanted.cancel.store(true, Ordering::Relaxed);
-        self.launching.remove(wanted.product);
+        self.launching.remove(&wanted.key);
         // One that is open reports back when its window has closed. Until
         // then the session is in use.
         if !wanted.open {
@@ -10124,7 +10214,7 @@ impl App {
         } else {
             Task::none()
         };
-        self.launching.remove(wanted.product);
+        self.launching.remove(&wanted.key);
         if wanted.cancel.load(Ordering::Relaxed) {
             return refresh;
         }
@@ -10183,7 +10273,13 @@ impl App {
 
     /// Starts a game, signed in with `login` if there is one.
     fn start(&mut self, product: &'static str, login: Option<Login>) -> Task<Message> {
-        if self.is_running(product) || self.changing(product).is_some() {
+        let played_on = self.played_on(product, login.as_ref().map(|login| &login.license));
+        // Without a login, the game asks for one itself: only once.
+        let played_on = played_on.filter(|_| login.is_some());
+        let key = self.instance(product, played_on.as_deref());
+        let elsewhere = played_on.as_deref().and_then(|license| self.account_in_use(license));
+        let busy = self.launching.contains_key(&key) || elsewhere.is_some();
+        if busy || self.changing(product).is_some() {
             return Task::none();
         }
         let Some(Installed::Present { root, .. }) = self.installs.get(product) else {
@@ -10195,7 +10291,7 @@ impl App {
         let request = self.launch_request(title, product, root.clone(), login);
         #[cfg(test)]
         self.starts.push((request.product.clone(), request.login.clone()));
-        self.launching.insert(product.to_owned(), Launching::Starting);
+        self.begin(&key, played_on, Launching::Starting);
 
         let transport = self.transport.clone();
         let events = iced::stream::channel(
@@ -10228,28 +10324,34 @@ impl App {
                 let _ = events.send(LaunchEvent::Exited(exit)).await;
             },
         );
-        let product = product.to_owned();
         Task::run(events, move |event| Message::Launch {
-            product: product.clone(),
+            product: key.clone(),
             event,
         })
     }
 
     /// Ends the game, by the programs from its folder. The button says so
     /// until the game is seen to have ended.
+    /// Every instance of it: they are the programs of one folder.
     fn stop_game(&mut self, product: &'static str) -> Task<Message> {
-        let running = self.launching.get(product) == Some(&Launching::Running);
+        let chosen = self.chosen_instance(product);
+        let running = self.launching.get(&chosen) == Some(&Launching::Running);
         let Some(folder) = self.game_folders.get(product).filter(|_| running).cloned() else {
             return Task::none();
         };
-        self.launching.insert(product.to_owned(), Launching::Stopping);
+        for (key, state) in &mut self.launching {
+            if model::product_of(key) == product && *state == Launching::Running {
+                *state = Launching::Stopping;
+            }
+        }
         Task::perform(
             backend::detached(move || Ok(openbnet_runner::running::stop(&folder))),
             |_| Message::Spin,
         )
     }
 
-    fn launch_event(&mut self, product: String, event: LaunchEvent) -> Task<Message> {
+    fn launch_event(&mut self, key: String, event: LaunchEvent) -> Task<Message> {
+        let product = model::product_of(&key).to_owned();
         if let LaunchEvent::Folder(folder) = event {
             self.game_folders.insert(product, folder);
             return Task::none();
@@ -10272,10 +10374,15 @@ impl App {
         let has_ended = matches!(event, LaunchEvent::Exited(_));
         // However it ended, the button is ready again.
         match event {
-            LaunchEvent::Started => self.launching.insert(product.clone(), Launching::Running),
+            LaunchEvent::Started => {
+                self.launching.insert(key, Launching::Running);
+            }
             _ => {
-                self.game_folders.remove(&product);
-                self.launching.remove(&product)
+                self.launching.remove(&key);
+                // The others go on in the same folder.
+                if !self.is_running(&product) {
+                    self.game_folders.remove(&product);
+                }
             }
         };
         // No window of the login server's comes up over a game.
@@ -11330,6 +11437,85 @@ mod tests {
         let second = license("WoW", "WoW2", "US").key;
         app.settings.licenses.insert("wow".to_owned(), second);
         app
+    }
+
+    #[test]
+    fn another_game_account_plays_beside_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        let token = || GameToken::parse("EXAMPLE-TOKEN-FOR-ONE-LAUNCH").unwrap();
+        let launch = |key: &str, event| Message::Launch { product: key.to_owned(), event };
+        let choose = |app: &mut App, name: &str| {
+            app.settings.licenses.insert("wow".to_owned(), license("WoW", name, "US").key);
+        };
+        // On WoW2, as chosen.
+        press_play(&mut app, Found::Token("/helper.exe".into(), token()));
+        send(&mut app, launch("wow", LaunchEvent::Folder("/games/wow".into())));
+        send(&mut app, launch("wow", LaunchEvent::Started));
+        assert_eq!(app.primary("wow").label, "Stop");
+        // Another account: it can start as well.
+        choose(&mut app, "WoW1");
+        assert_eq!(app.primary("wow").label, "Play");
+        send(&mut app, Message::Play("wow"));
+        assert_eq!(app.primary("wow").label, "Launching…");
+        let (handoff, license_of) = app.handoff("wow").unwrap();
+        let found = Found::Token("/helper.exe".into(), token());
+        send(&mut app, Message::LoginFound("wow", handoff, license_of, found));
+        let (_, Some(login)) = &app.starts[1] else { panic!("not signed in") };
+        assert_eq!(login.license.name, "WoW1");
+        let second = model::instance_key("wow", &license("WoW", "WoW1", "US").key);
+        assert_eq!(app.launching.get(&second), Some(&Launching::Starting));
+        send(&mut app, launch(&second, LaunchEvent::Started));
+        assert_eq!(app.primary("wow").label, "Stop");
+        choose(&mut app, "WoW2");
+        assert_eq!(app.primary("wow").label, "Stop");
+        // Not a third time on the same one.
+        send(&mut app, Message::Play("wow"));
+        assert_eq!(app.starts.len(), 2);
+        // The first ends; the other goes on, and can still be stopped.
+        send(&mut app, launch("wow", LaunchEvent::Exited(Ok(0))));
+        assert_eq!(app.primary("wow").label, "Play");
+        assert!(app.is_running("wow") && app.in_game());
+        choose(&mut app, "WoW1");
+        assert_eq!(app.primary("wow").label, "Stop");
+        let _ = app.stop_game("wow");
+        assert_eq!(app.launching.get(&second), Some(&Launching::Stopping));
+        send(&mut app, launch(&second, LaunchEvent::Exited(Ok(0))));
+        assert!(app.launching.is_empty() && app.game_folders.is_empty());
+    }
+
+    #[test]
+    fn a_game_account_plays_in_one_world_of_warcraft_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = warcraft(dir.path());
+        app.installs.insert("wowf".to_owned(), present("1.0"));
+        let key = |name: &str| license("WoW", name, "US").key;
+        let choose = |app: &mut App, product: &str, name: &str| {
+            app.settings.licenses.insert(product.to_owned(), key(name));
+        };
+        let token = GameToken::parse("EXAMPLE-TOKEN-FOR-ONE-LAUNCH").unwrap();
+        press_play(&mut app, Found::Token("/helper.exe".into(), token.clone()));
+        let launch = |event| Message::Launch { product: "wow".to_owned(), event };
+        send(&mut app, launch(LaunchEvent::Started));
+        // WoW2 plays World of Warcraft: not WoW: Forever as well.
+        choose(&mut app, "wowf", "WoW2");
+        assert_eq!(app.primary("wowf").press, None);
+        send(&mut app, Message::Play("wowf"));
+        assert!(!app.is_running("wowf"));
+        // WoW1 can.
+        choose(&mut app, "wowf", "WoW1");
+        assert_eq!(app.primary("wowf").press, Some(Press::Play));
+        send(&mut app, Message::Play("wowf"));
+        let (handoff, license_of) = app.handoff("wowf").unwrap();
+        let found = Found::Token("/helper.exe".into(), token);
+        send(&mut app, Message::LoginFound("wowf", handoff, license_of, found));
+        let (product, Some(login)) = &app.starts[1] else { panic!("not signed in") };
+        assert_eq!((product.as_str(), login.license.name.as_str()), ("wowf", "WoW1"));
+        // Once the other has ended, WoW2 is free again.
+        send(&mut app, launch(LaunchEvent::Exited(Ok(0))));
+        choose(&mut app, "wowf", "WoW2");
+        assert_eq!(app.primary("wowf").label, "Play");
+        assert_eq!(app.primary("wowf").press, Some(Press::Play));
     }
 
     #[test]
