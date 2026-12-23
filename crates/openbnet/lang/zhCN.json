@@ -108,6 +108,7 @@
   "Remove from Queue": "从队列中移除",
   "Select an Avatar": "选择头像",
   "Select an Avatar · OpenBattlenet": "选择头像 · OpenBattlenet",
+  "Stop {editor}": "停止 {editor}",
   "The avatar could not be changed.": "无法更改头像。",
   "The download of {name} stops and is taken off the queue.": "{name} 的下载将停止并从队列中移除。",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "此游戏使用动视的反作弊系统 Ricochet，它无法在 Linux 上运行。无法安装此游戏。",

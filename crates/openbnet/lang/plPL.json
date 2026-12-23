@@ -108,6 +108,7 @@
   "Remove from Queue": "Usuń z kolejki",
   "Select an Avatar": "Wybierz awatar",
   "Select an Avatar · OpenBattlenet": "Wybierz awatar · OpenBattlenet",
+  "Stop {editor}": "Zatrzymaj {editor}",
   "The avatar could not be changed.": "Nie udało się zmienić awatara.",
   "The download of {name} stops and is taken off the queue.": "Pobieranie {name} zostanie zatrzymane i usunięte z kolejki.",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "Ta gra używa Ricochet, zabezpieczenia przed oszustwami firmy Activision, które nie działa w systemie Linux. Nie można jej zainstalować.",

@@ -108,6 +108,7 @@
   "Remove from Queue": "대기열에서 제거",
   "Select an Avatar": "아바타 선택",
   "Select an Avatar · OpenBattlenet": "아바타 선택 · OpenBattlenet",
+  "Stop {editor}": "{editor} 종료",
   "The avatar could not be changed.": "아바타를 변경할 수 없습니다.",
   "The download of {name} stops and is taken off the queue.": "{name} 다운로드가 중지되고 대기열에서 제거됩니다.",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "이 게임은 Activision의 안티 치트인 Ricochet을 사용하며, Ricochet은 Linux에서 실행되지 않습니다. 설치할 수 없습니다.",

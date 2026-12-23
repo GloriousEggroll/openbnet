@@ -23,6 +23,7 @@ use super::{
 };
 use openbnet_core::classic;
 use crate::app::{self, App, Menu, Message, Page as ShownPage, WebPage};
+use crate::model::Launching;
 use crate::downloads::Kind;
 use crate::home;
 use crate::look;
@@ -549,12 +550,20 @@ fn version_picker<'a>(app: &'a App, title: &'static Title) -> Element<'a, Messag
         })
         .collect();
     if let Some(editor) = app.installed_editor(app.product()) {
+        // It has a Play and a Stop of its own, beside the game's.
+        let state = app.launching.get(&model::editor_key(editor.product));
+        let (label, value) = match state {
+            Some(Launching::Running | Launching::Stopping) => (
+                t!("Stop {editor}", editor = editor.name),
+                Message::StopEditor(editor.product),
+            ),
+            _ => (
+                t!("Launch {editor}", editor = editor.name),
+                Message::StartEditor(editor.product),
+            ),
+        };
         entries.push(MenuEntry::Separator);
-        entries.push(MenuEntry::Item {
-            label: t!("Launch {editor}", editor = editor.name),
-            selected: false,
-            value: Message::StartEditor(editor.product),
-        });
+        entries.push(MenuEntry::Item { label, selected: false, value });
     }
     dropdown(app, Menu::Version, label, entries)
 }

@@ -108,6 +108,7 @@
   "Remove from Queue": "キューから削除",
   "Select an Avatar": "アバターを選択",
   "Select an Avatar · OpenBattlenet": "アバターを選択 · OpenBattlenet",
+  "Stop {editor}": "{editor}を終了",
   "The avatar could not be changed.": "アバターを変更できませんでした。",
   "The download of {name} stops and is taken off the queue.": "{name}のダウンロードを中止し、キューから削除します。",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "このゲームはActivisionのアンチチート「Ricochet」を使用しており、Linuxでは動作しません。インストールできません。",

@@ -108,6 +108,7 @@
   "Remove from Queue": "นำออกจากคิว",
   "Select an Avatar": "เลือกอวตาร",
   "Select an Avatar · OpenBattlenet": "เลือกอวตาร · OpenBattlenet",
+  "Stop {editor}": "หยุด {editor}",
   "The avatar could not be changed.": "ไม่สามารถเปลี่ยนอวตารได้",
   "The download of {name} stops and is taken off the queue.": "การดาวน์โหลด {name} จะหยุดและถูกนำออกจากคิว",
   "This game uses Ricochet, Activision's anti-cheat, which does not run on Linux. It cannot be installed.": "เกมนี้ใช้ Ricochet ระบบกันโกงของ Activision ซึ่งไม่ทำงานบน Linux จึงติดตั้งไม่ได้",

@@ -640,8 +640,8 @@ struct GameSignIn {
 
 #[derive(Debug, Clone)]
 pub enum LaunchEvent {
-    /// The folder whose programs are the game's, for stopping it.
-    Folder(PathBuf),
+    /// The programs of this start of the game, for stopping it.
+    Folder(openbnet_runner::running::Programs),
     Started,
     /// Nothing was started, so there is no log to point at.
     Failed(String),
@@ -800,6 +800,7 @@ pub enum Message {
     SelectVersion(&'static str),
     /// Starts the editor that came with the game, see [`model::Editor`].
     StartEditor(&'static str),
+    StopEditor(&'static str),
     /// Where to play the game showing.
     SelectRegion(Region),
     /// Opens the list of regions in the menu next to Play, or closes it.
@@ -1380,8 +1381,9 @@ pub struct App {
     pub launching: HashMap<String, Launching>,
     /// The game account the game under its product plays on.
     first_license: HashMap<String, String>,
-    /// Where the programs of each game that runs are, by product.
-    game_folders: HashMap<String, PathBuf>,
+    /// The programs of each start of a game that runs, by its key in
+    /// [`App::launching`].
+    game_programs: HashMap<String, openbnet_runner::running::Programs>,
     /// Oldest first.
     pub toasts: Vec<Toast>,
     /// What is wrong with the games, by address.
@@ -1687,7 +1689,7 @@ impl App {
             installs,
             launching: HashMap::new(),
             first_license: HashMap::new(),
-            game_folders: HashMap::new(),
+            game_programs: HashMap::new(),
             toasts: Vec::new(),
             alerts: HashMap::new(),
             ratings: HashMap::new(),
@@ -3359,6 +3361,10 @@ impl App {
             Message::StartEditor(product) => {
                 self.menu = None;
                 self.start_editor(product)
+            }
+            Message::StopEditor(product) => {
+                self.menu = None;
+                self.stop_instance(model::editor_key(product))
             }
             Message::RegionSubmenu(open) => {
                 self.region_menu = open;
@@ -10352,7 +10358,7 @@ impl App {
                         return;
                     }
                 };
-                let _ = events.send(LaunchEvent::Folder(game.folder().to_owned())).await;
+                let _ = events.send(LaunchEvent::Folder(game.programs().clone())).await;
                 let _ = events.send(LaunchEvent::Started).await;
                 let (exit, refused) = tokio::task::spawn_blocking(move || game.wait())
                     .await
@@ -10369,30 +10375,29 @@ impl App {
         })
     }
 
-    /// Ends the game, by the programs from its folder. The button says so
-    /// until the game is seen to have ended.
-    /// Every instance of it: they are the programs of one folder.
+    /// Ends the game on the account chosen for it.
     fn stop_game(&mut self, product: &'static str) -> Task<Message> {
-        let chosen = self.chosen_instance(product);
-        let running = self.launching.get(&chosen) == Some(&Launching::Running);
-        let Some(folder) = self.game_folders.get(product).filter(|_| running).cloned() else {
+        self.stop_instance(self.chosen_instance(product))
+    }
+
+    /// Ends the start of a game under `key` in [`App::launching`], by its
+    /// programs: the others in its folder go on. The button says so until
+    /// it is seen to have ended.
+    fn stop_instance(&mut self, key: String) -> Task<Message> {
+        let running = self.launching.get(&key) == Some(&Launching::Running);
+        let Some(programs) = self.game_programs.get(&key).filter(|_| running).cloned() else {
             return Task::none();
         };
-        for (key, state) in &mut self.launching {
-            if model::product_of(key) == product && *state == Launching::Running {
-                *state = Launching::Stopping;
-            }
-        }
-        Task::perform(
-            backend::detached(move || Ok(openbnet_runner::running::stop(&folder))),
-            |_| Message::Spin,
-        )
+        let others = self.game_programs.iter().filter(|(other, _)| **other != key);
+        let alone = others.into_iter().all(|(_, other)| other.folder != programs.folder);
+        self.launching.insert(key, Launching::Stopping);
+        Task::perform(backend::detached(move || Ok(programs.stop(alone))), |_| Message::Spin)
     }
 
     fn launch_event(&mut self, key: String, event: LaunchEvent) -> Task<Message> {
         let product = model::product_of(&key).to_owned();
-        if let LaunchEvent::Folder(folder) = event {
-            self.game_folders.insert(product, folder);
+        if let LaunchEvent::Folder(programs) = event {
+            self.game_programs.insert(key, programs);
             return Task::none();
         }
         let title = self.shelf.title_for_product(&product).map(|(title, _)| title);
@@ -10418,10 +10423,7 @@ impl App {
             }
             _ => {
                 self.launching.remove(&key);
-                // The others go on in the same folder.
-                if !self.is_running(&product) {
-                    self.game_folders.remove(&product);
-                }
+                self.game_programs.remove(&key);
             }
         };
         // No window of the login server's comes up over a game.
@@ -11496,7 +11498,8 @@ mod tests {
         send(&mut app, Message::StartEditor("s2"));
         assert_eq!(app.starts, vec![(key.clone(), None)]);
         let launch = |key: &str, event| Message::Launch { product: key.to_owned(), event };
-        send(&mut app, launch(&key, LaunchEvent::Folder("/games/example".into())));
+        let folder = std::path::Path::new("/games/example");
+        send(&mut app, launch(&key, LaunchEvent::Folder(programs(folder, "editor"))));
         send(&mut app, launch(&key, LaunchEvent::Started));
         assert_eq!(app.launching.get(&key), Some(&Launching::Running));
         assert!(app.is_running("s2"));
@@ -11505,11 +11508,22 @@ mod tests {
         send(&mut app, Message::Play("s2"));
         assert_eq!(app.starts.last().map(|(product, _)| product.as_str()), Some("s2"));
         assert_eq!(app.launching.get("s2"), Some(&Launching::Starting));
-        // When it ends, the game goes on.
+        send(&mut app, launch("s2", LaunchEvent::Folder(programs(folder, "game"))));
         send(&mut app, launch("s2", LaunchEvent::Started));
+        // Each has a Stop of its own.
+        send(&mut app, Message::Stop("s2"));
+        assert_eq!(app.launching.get("s2"), Some(&Launching::Stopping));
+        assert_eq!(app.launching.get(&key), Some(&Launching::Running));
+        send(&mut app, launch("s2", LaunchEvent::Exited(Ok(0))));
+        assert_eq!(app.primary("s2").label, "Play");
+        send(&mut app, Message::StopEditor("s2"));
+        assert_eq!(app.launching.get(&key), Some(&Launching::Stopping));
         send(&mut app, launch(&key, LaunchEvent::Exited(Ok(0))));
-        assert_eq!(app.launching.get("s2"), Some(&Launching::Running));
-        assert!(app.game_folders.contains_key("s2"));
+        assert!(app.launching.is_empty() && app.game_programs.is_empty());
+    }
+
+    fn programs(folder: &std::path::Path, tag: &str) -> openbnet_runner::running::Programs {
+        openbnet_runner::running::Programs { folder: folder.to_owned(), tag: tag.to_owned() }
     }
 
     #[test]
@@ -11523,7 +11537,8 @@ mod tests {
         };
         // On WoW2, as chosen.
         press_play(&mut app, Found::Token("/helper.exe".into(), token()));
-        send(&mut app, launch("wow", LaunchEvent::Folder("/games/wow".into())));
+        let folder = std::path::Path::new("/games/wow");
+        send(&mut app, launch("wow", LaunchEvent::Folder(programs(folder, "first"))));
         send(&mut app, launch("wow", LaunchEvent::Started));
         assert_eq!(app.primary("wow").label, "Stop");
         // Another account: it can start as well.
@@ -11538,6 +11553,7 @@ mod tests {
         assert_eq!(login.license.name, "WoW1");
         let second = model::instance_key("wow", &license("WoW", "WoW1", "US").key);
         assert_eq!(app.launching.get(&second), Some(&Launching::Starting));
+        send(&mut app, launch(&second, LaunchEvent::Folder(programs(folder, "second"))));
         send(&mut app, launch(&second, LaunchEvent::Started));
         assert_eq!(app.primary("wow").label, "Stop");
         choose(&mut app, "WoW2");
@@ -11545,16 +11561,19 @@ mod tests {
         // Not a third time on the same one.
         send(&mut app, Message::Play("wow"));
         assert_eq!(app.starts.len(), 2);
-        // The first ends; the other goes on, and can still be stopped.
+        // Stop is for the account chosen: the other goes on.
+        send(&mut app, Message::Stop("wow"));
+        assert_eq!(app.launching.get("wow"), Some(&Launching::Stopping));
+        assert_eq!(app.launching.get(&second), Some(&Launching::Running));
         send(&mut app, launch("wow", LaunchEvent::Exited(Ok(0))));
         assert_eq!(app.primary("wow").label, "Play");
         assert!(app.is_running("wow") && app.in_game());
         choose(&mut app, "WoW1");
         assert_eq!(app.primary("wow").label, "Stop");
-        let _ = app.stop_game("wow");
+        send(&mut app, Message::Stop("wow"));
         assert_eq!(app.launching.get(&second), Some(&Launching::Stopping));
         send(&mut app, launch(&second, LaunchEvent::Exited(Ok(0))));
-        assert!(app.launching.is_empty() && app.game_folders.is_empty());
+        assert!(app.launching.is_empty() && app.game_programs.is_empty());
     }
 
     #[test]
@@ -12448,7 +12467,7 @@ mod tests {
         app.launching.insert(product(), Launching::Running);
         send(&mut app, Message::Stop("fenris"));
         assert_eq!(app.launching.get("fenris"), Some(&Launching::Running));
-        let folder = LaunchEvent::Folder(dir.path().join("nothing-runs-here"));
+        let folder = LaunchEvent::Folder(programs(&dir.path().join("nothing-runs-here"), "a"));
         send(&mut app, Message::Launch { product: product(), event: folder });
         send(&mut app, Message::Stop("fenris"));
         assert_eq!(app.launching.get("fenris"), Some(&Launching::Stopping));
@@ -12457,7 +12476,7 @@ mod tests {
         send(&mut app, Message::Stop("fenris"));
         let ended = LaunchEvent::Exited(Ok(0));
         send(&mut app, Message::Launch { product: product(), event: ended });
-        assert!(app.launching.get("fenris").is_none() && app.game_folders.is_empty());
+        assert!(app.launching.get("fenris").is_none() && app.game_programs.is_empty());
     }
 
     #[test]
