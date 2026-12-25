@@ -175,7 +175,7 @@ pub(crate) fn arguments(options: &OpenOptions) -> Vec<String> {
     if let Some(title) = &options.title {
         args.extend(["--title".to_owned(), title.clone()]);
     }
-    if !options.cookies.is_empty() {
+    if !options.cookies.is_empty() || options.device_id.is_some() {
         args.push("--wait".to_owned());
     }
     args
@@ -647,10 +647,17 @@ mod tests {
             headless: false,
             title: None,
             cookies: Vec::new(),
+            device_id: None,
         };
         assert_eq!(arguments(&options), ["--url", "https://example.test/login?x=1"]);
         options.headless = true;
         assert_eq!(arguments(&options), ["--url", "https://example.test/login?x=1", "--hidden"]);
+        options.device_id = Some("00000000-0000-4000-8000-000000000001".into());
+        assert_eq!(
+            arguments(&options),
+            ["--url", "https://example.test/login?x=1", "--hidden", "--wait"]
+        );
+        options.device_id = None;
         options.cookies.push(Cookie {
             name: "n".into(),
             value: "v".into(),

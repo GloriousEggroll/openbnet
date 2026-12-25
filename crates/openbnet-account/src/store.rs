@@ -27,11 +27,13 @@ const LIBRARY_FILE: &str = "library.json";
 /// Who is signed in, when the credentials are in the keyring.
 const PROFILE_FILE: &str = "profile.json";
 const TOKENS_FILE: &str = "game-tokens.json";
+const DEVICE_ID_FILE: &str = "device-id.json";
 /// There if the session is not to outlive the program.
 const BRIEF_FILE: &str = "brief";
 /// Names in the keyring.
 const SESSION: &str = "session";
 const TOKENS: &str = "game-tokens";
+const DEVICE_ID: &str = "device-id";
 pub(crate) const BROWSER_PROFILE_PREFIX: &str = "browser-profile-";
 
 const PRIVATE_FILE_MODE: u32 = 0o600;
@@ -158,6 +160,27 @@ impl Store {
         Ok(())
     }
 
+    /// The random id that Battle.net's sign-in pages know this device by, made
+    /// at sign-in and kept as long as the login.
+    pub fn device_id(&self) -> Result<Option<String>, Error> {
+        if let Some(id) = read_json::<String>(&self.dir.join(DEVICE_ID_FILE)) {
+            if self.vault.is_some() {
+                self.move_from_file(DEVICE_ID_FILE, || self.save_device_id(&id))?;
+            }
+            return Ok(Some(id));
+        }
+        self.secret(DEVICE_ID)
+    }
+
+    pub fn save_device_id(&self, id: &str) -> Result<(), Error> {
+        if self.keep_secret(DEVICE_ID, &id)? {
+            remove_file(&self.dir.join(DEVICE_ID_FILE))?;
+        } else {
+            self.write_json(DEVICE_ID_FILE, &id)?;
+        }
+        Ok(())
+    }
+
     /// Moves what an older openbnet kept in the file `name` to the keyring
     /// with `save`. Without a keyring the file is deleted: it is not kept
     /// anywhere then.
@@ -225,7 +248,9 @@ impl Store {
     pub fn remove_account_data(&self) -> Result<(), Error> {
         self.remove_library()?;
         remove_file(&self.dir.join(TOKENS_FILE))?;
-        self.forget_secret(TOKENS)
+        remove_file(&self.dir.join(DEVICE_ID_FILE))?;
+        self.forget_secret(TOKENS)?;
+        self.forget_secret(DEVICE_ID)
     }
 
     /// Creates the directory owner-only, or narrows it to that if it exists.
@@ -271,12 +296,20 @@ impl Store {
     /// Deletes the session, the cached library and the games' tokens. Fine if they are absent.
     pub fn clear(&self) -> Result<(), Error> {
         // Files first: a keyring that stays locked must not keep them.
-        for name in [SESSION_FILE, PROFILE_FILE, LIBRARY_FILE, TOKENS_FILE, BRIEF_FILE] {
+        for name in [
+            SESSION_FILE,
+            PROFILE_FILE,
+            LIBRARY_FILE,
+            TOKENS_FILE,
+            DEVICE_ID_FILE,
+            BRIEF_FILE,
+        ] {
             remove_file(&self.dir.join(name))?;
         }
         self.remove_browser_profiles()?;
         self.forget_secret(SESSION)?;
-        self.forget_secret(TOKENS)
+        self.forget_secret(TOKENS)?;
+        self.forget_secret(DEVICE_ID)
     }
 
     fn write_json<T: Serialize>(&self, name: &str, value: &T) -> io::Result<()> {
@@ -344,6 +377,24 @@ fn random() -> u64 {
     );
     hasher.write_u32(std::process::id());
     hasher.finish()
+}
+
+/// Generates a random RFC 4122 UUIDv4 (lowercase hex).
+pub(crate) fn new_uuid() -> String {
+    use std::io::Read;
+
+    let mut bytes = [0u8; 16];
+    let filled = fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .is_ok();
+    if !filled {
+        bytes[..8].copy_from_slice(&random().to_le_bytes());
+        bytes[8..].copy_from_slice(&random().to_le_bytes());
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex = format!("{:032x}", u128::from_be_bytes(bytes));
+    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
 #[cfg(test)]
@@ -542,5 +593,25 @@ mod tests {
         assert!(matches!(store.session(), Err(Error::NoKeyring)));
         assert!(matches!(store.game_tokens(), Err(Error::NoKeyring)));
         assert!(names(temp.path()).is_empty(), "{:?}", names(temp.path()));
+    }
+
+    #[test]
+    fn device_id_uuid_and_round_trip() {
+        let a = new_uuid();
+        let b = new_uuid();
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 36);
+        let bytes = a.as_bytes();
+        assert_eq!([bytes[8], bytes[13], bytes[18], bytes[23]], *b"----");
+        assert_eq!(bytes[14], b'4');
+        assert!(matches!(bytes[19], b'8' | b'9' | b'a' | b'b'));
+
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::files(temp.path().to_owned());
+        assert_eq!(store.device_id().unwrap(), None);
+        store.save_device_id(&a).unwrap();
+        assert_eq!(store.device_id().unwrap().as_deref(), Some(a.as_str()));
+        store.clear().unwrap();
+        assert_eq!(store.device_id().unwrap(), None);
     }
 }

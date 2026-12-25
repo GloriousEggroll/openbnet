@@ -140,6 +140,37 @@ window.addEventListener("load", () => {
 });
 "#;
 
+/// Whether `id` can stand in a script: hexadecimal digits and hyphens only.
+fn is_safe_device_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// Gives Battle.net's sign-in pages `id` as the one they know this device by.
+/// They make up a random one where there is none, which here is every time, as
+/// the view keeps nothing; checkpoints then take each window for a new device.
+fn seed_device_id(view: &WebView, id: &str) {
+    if !is_safe_device_id(id) {
+        return;
+    }
+    let Some(content) = view.user_content_manager() else {
+        return;
+    };
+    let script = format!(
+        r#"(() => {{
+  if (/^(?:[a-z]{{2}}\.)?account\.battle\.net$/.test(location.hostname)) {{
+    try {{ window.localStorage.setItem("BDP.global", "{id}"); }} catch (_) {{}}
+  }}
+}})();"#
+    );
+    content.add_script(&UserScript::new(
+        &script,
+        UserContentInjectedFrames::TopFrame,
+        UserScriptInjectionTime::Start,
+        &["https://*.battle.net/*"],
+        &[],
+    ));
+}
+
 fn main() -> ExitCode {
     let args = match protocol::parse_args(std::env::args().skip(1)) {
         Ok(Some(args)) => args,
@@ -360,12 +391,15 @@ fn handle(input: Result<(u64, Cmd), Rejected>) {
             send(&protocol::closed(id));
             quit();
         }
-        Cmd::Fill(cookies) if !REQUESTS.with(Cell::get) => {
+        Cmd::Fill { cookies, device_id } if !REQUESTS.with(Cell::get) => {
             let Some((window, url, hidden)) = PENDING.with(|pending| pending.borrow_mut().take())
             else {
                 send(&protocol::error(Some(id), "not without --requests"));
                 return;
             };
+            if let Some(ref id) = device_id {
+                seed_device_id(&view, id);
+            }
             glib::spawn_future_local(async move {
                 match requests::fill(&view, cookies).await {
                     Ok(()) => {
@@ -387,7 +421,7 @@ fn handle(input: Result<(u64, Cmd), Rejected>) {
         cmd => {
             glib::spawn_future_local(async move {
                 let reply = match cmd {
-                    Cmd::Fill(cookies) => {
+                    Cmd::Fill { cookies, .. } => {
                         requests::fill(&view, cookies).await.map(|()| protocol::filled(id))
                     }
                     Cmd::Visit { url, limit, raw } => requests::visit(&view, &url, limit, raw)
@@ -449,4 +483,17 @@ fn send(line: &str) {
 fn engine() -> String {
     use webkit6::functions::{major_version, micro_version, minor_version};
     format!("WebKitGTK {}.{}.{}", major_version(), minor_version(), micro_version())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_id_cannot_leave_its_string() {
+        assert!(is_safe_device_id("00000000-0000-4000-8000-000000000001"));
+        for id in ["", "\"); alert(1); (\"", "0\n0", &"0".repeat(65)] {
+            assert!(!is_safe_device_id(id), "{id:?}");
+        }
+    }
 }

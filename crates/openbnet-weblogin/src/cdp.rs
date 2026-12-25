@@ -377,6 +377,7 @@ mod tests {
             headless: true,
             title: None,
             cookies: Vec::new(),
+            device_id: None,
         };
         let args = arguments(&options);
         assert_eq!(args[0], "--user-data-dir=/tmp/profile");

@@ -58,7 +58,7 @@ pub enum Cmd {
     Cookies,
     Close,
     /// These cookies and no others. With `--requests` only, as the next two.
-    Fill(Vec<Cookie>),
+    Fill { cookies: Vec<Cookie>, device_id: Option<String> },
     /// Goes to a page, and answers with it.
     /// `raw`: with the body in Base64, for what is not text.
     Visit { url: String, limit: usize, raw: bool },
@@ -77,6 +77,8 @@ struct Request {
     #[serde(default)]
     raw: bool,
     cookies: Option<Vec<Cookie>>,
+    #[serde(default)]
+    device_id: Option<String>,
 }
 
 /// A line the helper cannot act on, and the reply it gets.
@@ -94,7 +96,10 @@ pub fn decode(line: &str) -> Result<(u64, Cmd), Rejected> {
         Some("urls") => Cmd::Urls,
         Some("cookies") => Cmd::Cookies,
         Some("close") => Cmd::Close,
-        Some("fill") => Cmd::Fill(request.cookies.unwrap_or_default()),
+        Some("fill") => Cmd::Fill {
+            cookies: request.cookies.unwrap_or_default(),
+            device_id: request.device_id,
+        },
         Some(cmd @ ("visit" | "fetch")) => {
             let limit = request.limit.unwrap_or(usize::MAX);
             let raw = request.raw;
@@ -214,6 +219,20 @@ mod tests {
                     raw: false
                 }
             ))
+        );
+        assert_eq!(
+            decode(r#"{"id":6,"cmd":"fill","cookies":[],"device_id":"00000000-0000-4000-8000-000000000001"}"#),
+            Ok((
+                6,
+                Cmd::Fill {
+                    cookies: Vec::new(),
+                    device_id: Some("00000000-0000-4000-8000-000000000001".into()),
+                }
+            ))
+        );
+        assert_eq!(
+            decode(r#"{"id":7,"cmd":"fill","cookies":[]}"#),
+            Ok((7, Cmd::Fill { cookies: Vec::new(), device_id: None }))
         );
         assert!(decode(r#"{"id":5,"cmd":"visit"}"#).is_err());
     }

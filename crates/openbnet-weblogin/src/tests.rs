@@ -99,6 +99,7 @@ fn urls_that_look_like_flags_are_refused() {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     assert!(matches!(browser.open(&options), Err(Error::Launch { .. })));
     assert!(!options.profile_dir.exists());
@@ -118,6 +119,7 @@ fn profile_dir_is_private() {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     assert!(matches!(browser.open(&options), Err(Error::Launch { .. })));
     let mode = fs::metadata(&options.profile_dir).unwrap().permissions().mode();
@@ -175,6 +177,7 @@ fn embedded_options(dir: &Path) -> OpenOptions {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     }
 }
 
@@ -482,6 +485,7 @@ fn open(program: &str, profile_dir: &Path, url: String) -> Window {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     browser.open(&options).unwrap()
 }
@@ -667,6 +671,7 @@ fn open_real(browser: &Browser, dir: &Path, url: String) -> Window {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     let window = browser.open(&options).unwrap();
     assert!(!options.profile_dir.exists(), "the sign-in window gets no profile");

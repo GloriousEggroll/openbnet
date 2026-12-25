@@ -424,6 +424,7 @@ mod tests {
             headless: false,
             title: None,
             cookies: Vec::new(),
+            device_id: None,
         };
         let args = arguments(&options);
         assert_eq!(&args[..2], ["--profile", "/tmp/profile"]);

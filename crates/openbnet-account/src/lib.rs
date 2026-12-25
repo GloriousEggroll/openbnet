@@ -518,9 +518,11 @@ impl Account {
                 seed_cookies(session.cookies, now, true)
             })
             .unwrap_or_default();
+        let device_id = checkpoint_device_id(&store)?;
         let result = complete_checkpoint(
             page,
             seed,
+            device_id,
             &AtomicBool::new(false),
             &mut |line| notes.push(line),
         );
@@ -630,6 +632,7 @@ impl Account {
                         headless: false,
                         title: None,
                         cookies: Vec::new(),
+                        device_id: None,
                     })
                     .map_err(signin::browser_error)?;
                 profile_dir = Some(dir);
@@ -861,6 +864,7 @@ impl Account {
         let store = self.store();
         let known = if title.is_some() { store.profile() } else { None };
         let mut remember = true;
+        let device_id = store::new_uuid();
         let mut window_cookies: Vec<openbnet_weblogin::Cookie> = Vec::new();
         let mut show = |url: String, seed_existing: bool, note: &mut dyn FnMut(String)| {
             let seed = if seed_existing {
@@ -868,7 +872,9 @@ impl Account {
             } else {
                 Vec::new()
             };
-            let (_, mut window) = open_window_at(Browser::embedded(), url, title.clone(), seed)?;
+            let known_as = Some(device_id.clone());
+            let (_, mut window) =
+                open_window_at(Browser::embedded(), url, title.clone(), seed, known_as)?;
             let token = game_token::wait(&mut window, &SystemClock, cancel, note);
             // Asking for the cookies brings the state of the box along.
             if token.is_ok()
@@ -921,6 +927,7 @@ impl Account {
         let dump = dump_dir();
         let profile = finish_sign_in(&store, &Web::default(), merged, state, dump.as_deref())?;
         client::save_login(&store, &login)?;
+        store.save_device_id(&device_id)?;
         store.set_brief(!remember)?;
         self.fresh.store(true, Ordering::Relaxed);
         Ok((profile, tokens))
@@ -1059,12 +1066,26 @@ fn login_cookie_summary(cookies: &[openbnet_weblogin::Cookie], now: i64) -> Stri
     names.join(", ")
 }
 
+/// The id that checkpoints recognise this device by. A login from before
+/// openbnet kept one gets it at its first checkpoint, where the login server
+/// takes any and remembers it. Not being able to read or keep it is an error:
+/// a checkpoint with another id costs the login.
+fn checkpoint_device_id(store: &Store) -> Result<String, Error> {
+    if let Some(id) = store.device_id()? {
+        return Ok(id);
+    }
+    let id = store::new_uuid();
+    store.save_device_id(&id)?;
+    Ok(id)
+}
+
 /// Opens openbnet's own sign-in window on a checkpoint challenge page and
 /// returns the new login token and resulting cookies once the page hands one
 /// back.
 fn complete_checkpoint(
     page: String,
     seed: Vec<openbnet_weblogin::Cookie>,
+    device_id: String,
     cancel: &AtomicBool,
     note: &mut dyn FnMut(String),
 ) -> Result<(GameToken, Vec<openbnet_weblogin::Cookie>), Error> {
@@ -1075,7 +1096,7 @@ fn complete_checkpoint(
     } else {
         note(format!("seeded {} cookies ({summary})", seed.len()));
     }
-    let (_, mut window) = open_window_at(Browser::embedded(), page, None, seed)?;
+    let (_, mut window) = open_window_at(Browser::embedded(), page, None, seed, Some(device_id))?;
     let token = game_token::wait(&mut window, &SystemClock, cancel, note);
     let found = if token.is_ok() {
         openbnet_weblogin::Pages::cookies(&mut window).unwrap_or_default()
@@ -1095,15 +1116,17 @@ fn complete_checkpoint(
 fn open_window(
     browser: Result<Browser, openbnet_weblogin::Error>,
 ) -> Result<(Browser, openbnet_weblogin::Window), Error> {
-    open_window_at(browser, LOGIN_URL.to_owned(), None, Vec::new())
+    open_window_at(browser, LOGIN_URL.to_owned(), None, Vec::new(), None)
 }
 
-/// [`open_window`] on another page, optionally seeded with `cookies`.
+/// [`open_window`] on another page, optionally seeded with `cookies` and a
+/// `device_id`.
 fn open_window_at(
     browser: Result<Browser, openbnet_weblogin::Error>,
     url: String,
     title: Option<String>,
     cookies: Vec<openbnet_weblogin::Cookie>,
+    device_id: Option<String>,
 ) -> Result<(Browser, openbnet_weblogin::Window), Error> {
     let browser = browser.map_err(window_error)?;
     let window = browser
@@ -1114,6 +1137,7 @@ fn open_window_at(
             headless: false,
             title,
             cookies,
+            device_id,
         })
         .map_err(window_error)?;
     Ok((browser, window))
@@ -1840,6 +1864,19 @@ mod tests {
         assert!(account.saved_profile().is_some(), "for the name on the login window");
         store.set_brief(false).unwrap();
         assert!(!store.is_brief());
+    }
+
+    #[test]
+    fn checkpoints_keep_to_one_device_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::files(temp.path().to_owned());
+        // A login from before there was one.
+        let first = checkpoint_device_id(&store).unwrap();
+        assert_eq!(checkpoint_device_id(&store).unwrap(), first);
+        // The next sign-in brings its own.
+        let next = store::new_uuid();
+        store.save_device_id(&next).unwrap();
+        assert_eq!(checkpoint_device_id(&store).unwrap(), next);
     }
 
     #[test]
