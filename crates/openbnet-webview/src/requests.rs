@@ -6,15 +6,20 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use futures_channel::oneshot;
 use webkit6::prelude::*;
 use webkit6::{
-    LoadEvent, NetworkError, PolicyDecisionType, ResponsePolicyDecision, WebView, glib, soup,
+    LoadEvent, NetworkError, PolicyDecisionType, ResponsePolicyDecision, WebResource, WebView,
+    glib, soup,
 };
 
 use crate::policy;
 use crate::protocol::{Answer, Cookie};
+
+/// How long to wait for the end of a load that is stopped.
+const STOP: Duration = Duration::from_secs(1);
 
 thread_local! {
     /// The status of the page that loads, which WebKit tells before any
@@ -74,6 +79,16 @@ pub async fn fill(view: &WebView, cookies: Vec<Cookie>) -> Result<(), String> {
 /// Starts a load with `start` and waits until the page has begun, or with
 /// `whole` until all of it is there.
 async fn load(view: &WebView, whole: bool, start: impl FnOnce()) -> Result<(), String> {
+    load_within(view, whole, None, start).await
+}
+
+/// [`load`], waiting no longer than `limit`, if there is one.
+async fn load_within(
+    view: &WebView,
+    whole: bool,
+    limit: Option<Duration>,
+    start: impl FnOnce(),
+) -> Result<(), String> {
     let (sender, done) = oneshot::channel();
     let sender = Rc::new(RefCell::new(Some(sender)));
     let tell = move |result: Result<(), String>| {
@@ -101,7 +116,13 @@ async fn load(view: &WebView, whole: bool, start: impl FnOnce()) -> Result<(), S
         false
     });
     start();
-    let result = done.await.unwrap_or_else(|_| Err("the page is gone".to_owned()));
+    let done = async { done.await.unwrap_or_else(|_| Err("the page is gone".to_owned())) };
+    let result = match limit {
+        None => done.await,
+        Some(limit) => glib::future_with_timeout(limit, Box::pin(done))
+            .await
+            .unwrap_or_else(|_| Err("the page took too long".to_owned())),
+    };
     view.disconnect(changed);
     view.disconnect(failed);
     result
@@ -122,7 +143,23 @@ pub async fn visit(
     raw: bool,
 ) -> Result<Answer, String> {
     check(url)?;
-    load(view, false, || view.load_uri(url)).await?;
+    // The resources that have ended, well or not, noted from the start: the
+    // page itself can end before it is known which one it is.
+    let ended: Rc<RefCell<Vec<WebResource>>> = Rc::default();
+    let started = view.connect_resource_load_started({
+        let ended = Rc::downgrade(&ended);
+        move |_, resource, _| {
+            let ended = ended.clone();
+            resource.connect_finished(move |resource| {
+                if let Some(ended) = ended.upgrade() {
+                    ended.borrow_mut().push(resource.clone());
+                }
+            });
+        }
+    });
+    let begun = load(view, false, || view.load_uri(url)).await;
+    view.disconnect(started);
+    begun?;
     let status = STATUS.with(Cell::get);
     let page = view.main_resource().ok_or("the page is gone")?;
     let content_type = page.response().and_then(|response| response.mime_type()).map(String::from);
@@ -133,11 +170,10 @@ pub async fn visit(
             let _ = sender.send(());
         }
     };
-    if !view.is_loading() {
+    if !view.is_loading() || ended.borrow().contains(&page) {
         tell();
     }
-    // The page itself, or all of it, if it was there before this listens.
-    // Either comes after a failure too.
+    // The page itself, or all of it. Either comes after a failure too.
     let finished = page.connect_finished({
         let tell = tell.clone();
         move |_| tell()
@@ -151,9 +187,10 @@ pub async fn visit(
     page.disconnect(finished);
     view.disconnect(all);
     let body = page.data_future().await;
-    // The end of this load must not be taken for that of the next.
+    // The end of this load must not be taken for that of the next. WebKit
+    // does not always tell it, though.
     if view.is_loading() {
-        let _ = load(view, true, || view.stop_loading()).await;
+        let _ = load_within(view, true, Some(STOP), || view.stop_loading()).await;
     }
     // So that the page does no more.
     let _ = empty_page(view, "about:blank").await;

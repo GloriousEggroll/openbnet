@@ -88,6 +88,7 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, String)>>) {
             "<img src='http://192.0.2.1/x'><img src='/never'>\
              <script>setTimeout(() => location.replace('/scripted'))</script>",
         ),
+        "/framed" => page("<iframe src='/never'></iframe>"),
         "/never" => return thread::sleep(Duration::from_secs(20)),
         "/bytes" => (200, Vec::new(), "\u{e9}\0\n".to_owned()),
         "/to-echo" => (302, vec!["Location: /echo"], String::new()),
@@ -423,6 +424,24 @@ fn requests_without_a_window() {
             assert!(refused["error"].is_string(), "{refused}");
         }
     }
+}
+
+/// What a page holds may never come. Many times and side by side, as it is a
+/// matter of which of WebKit's messages is first.
+#[test]
+fn a_visit_does_not_wait_for_a_frame() {
+    let server = Server::start();
+    thread::scope(|scope| {
+        for _ in 0..7 {
+            scope.spawn(|| {
+                let mut helper = Helper::with(&["--requests"]);
+                for _ in 0..20 {
+                    let reply = helper.tell(json!({"cmd": "visit", "url": server.url("/framed")}));
+                    assert_eq!(reply["answer"]["status"], 200, "{reply}");
+                }
+            });
+        }
+    });
 }
 
 #[test]
