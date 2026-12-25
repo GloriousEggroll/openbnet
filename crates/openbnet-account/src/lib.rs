@@ -916,10 +916,11 @@ impl Account {
         let mut cookies = Vec::new();
         let state = client::open_site(&Web::default(), &ours, &mut cookies)?;
         note("the account site accepted it too".to_owned());
-        // Keep login cookies from the sign-in window ahead of SSO cookies so
-        // fresher SSO cookies win on duplicates.
-        let mut merged = window_cookies;
-        merged.extend(cookies);
+        // Keep account-site cookies from SSO ahead of sign-in window cookies so
+        // the sign-in window's login cookies (bnet.extra, bnet.pam, web.id,
+        // deviceTrackingId) stay authoritative.
+        let mut merged = cookies;
+        merged.extend(window_cookies);
         let login_names = login_cookie_summary(&merged, http::unix_now());
         if !login_names.is_empty() {
             note(format!("login cookies: {login_names}"));
@@ -1646,6 +1647,29 @@ mod tests {
         keep_shop_session(&mut ours, &after);
         // Only the shop's come and go here.
         assert_eq!(ours, [on(".battle.net", "1"), on("us.shop.battle.net", "new")]);
+    }
+
+    #[test]
+    fn a_login_cookie_the_shops_sign_in_renews_is_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::files(temp.path().to_owned());
+        let extra = |value: &str| openbnet_weblogin::Cookie {
+            path: "/login".to_owned(),
+            value: value.to_owned(),
+            ..cookie("bnet.extra")
+        };
+        let mut session = signed_in_session();
+        session.cookies.push(extra("old"));
+        store.save_session(&session).unwrap();
+        let http = FakeHttp { set_cookie: Some(extra("new")), ..FakeHttp::default() };
+        http.reply(
+            "https://us.shop.battle.net/api/user-next",
+            200,
+            "application/json",
+            r#"{"id":"77"}"#,
+        );
+        shop_cards(&store, &http, &[], &[]).unwrap();
+        assert_eq!(store.session().unwrap().unwrap().cookies, [cookie("SESSIONID"), extra("new")]);
     }
 
     #[test]

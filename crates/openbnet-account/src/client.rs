@@ -196,9 +196,12 @@ pub(crate) fn open_site(
     if !state.authenticated {
         return Err(Error::SessionExpired);
     }
+    // Keep only non-login account-site cookies from /login/sso so SSO never
+    // overwrites the sign-in window's bnet.extra, bnet.pam, web.id or
+    // deviceTrackingId.
     let mut merged: Vec<Cookie> =
-        cookies.iter().filter(|c| crate::cookies::is_login_cookie(c)).cloned().collect();
-    merged.extend(jar);
+        jar.into_iter().filter(|c| !crate::cookies::is_login_cookie(c)).collect();
+    merged.extend(cookies.iter().filter(|c| crate::cookies::is_login_cookie(c)).cloned());
     *cookies = crate::cookies::keep(merged, crate::http::unix_now());
     Ok(state)
 }
@@ -212,11 +215,14 @@ pub(crate) fn ensure_session(
     server: &dyn LoginServer,
     cookies: &mut Vec<Cookie>,
 ) -> Result<ApiState, Error> {
+    let saved_login: Vec<Cookie> =
+        cookies.iter().filter(|c| crate::cookies::is_login_cookie(c)).cloned().collect();
     match site::ensure_session(http, cookies) {
         Err(Error::SessionExpired) => {}
         result => return result,
     }
     let token = token(store, server, PROGRAM)?.ok_or(Error::SessionExpired)?;
+    *cookies = saved_login;
     open_site(http, &token, cookies)
 }
 
@@ -509,12 +515,119 @@ pub(crate) mod tests {
         ];
         open_site(&FakeSite, &GameToken::new("token-App".to_owned()), &mut cookies).unwrap();
         let names: Vec<_> = cookies.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["bnet.pam", "bnet.extra", "BA-tassadar", "new"]);
+        assert_eq!(names, ["new", "bnet.pam", "bnet.extra", "BA-tassadar"]);
 
         forget_login(&store).unwrap();
         let mut cookies = vec![cookie("old")];
         let expired = ensure_session(&store, &FakeSite, &server, &mut cookies);
         assert!(matches!(expired, Err(Error::SessionExpired)));
+    }
+
+    #[test]
+    fn open_site_and_ensure_session_preserve_original_login_cookies() {
+        struct OverwritingSite;
+        impl Http for OverwritingSite {
+            fn send(
+                &self,
+                url: &str,
+                _: Option<&str>,
+                cookies: &mut Vec<Cookie>,
+                _: u64,
+            ) -> Result<Reply, Error> {
+                if url.starts_with(SSO_URL) {
+                    cookies.push(cookie("new"));
+                    cookies.push(Cookie {
+                        name: "bnet.extra".to_owned(),
+                        value: "sso-extra".to_owned(),
+                        domain: ".battle.net".to_owned(),
+                        path: "/login".to_owned(),
+                        secure: true,
+                        http_only: true,
+                        expires: None,
+                        same_site: Some("none".to_owned()),
+                    });
+                    cookies.push(Cookie {
+                        name: "deviceTrackingId".to_owned(),
+                        value: "sso-device".to_owned(),
+                        domain: ".battle.net".to_owned(),
+                        path: "/".to_owned(),
+                        secure: true,
+                        http_only: true,
+                        expires: None,
+                        same_site: Some("none".to_owned()),
+                    });
+                } else if url == LOGIN_URL {
+                    // Simulate failed oauth2 redirect clearing bnet.extra and altering bnet.pam.
+                    cookies.retain(|c| c.name != "bnet.extra");
+                    if let Some(pam) = cookies.iter_mut().find(|c| c.name == "bnet.pam") {
+                        pam.same_site = Some("strict".to_owned());
+                    }
+                }
+                let known = cookies.iter().any(|c| c.name == "new");
+                Ok(Reply {
+                    status: 200,
+                    content_type: Some("application/json".to_owned()),
+                    body: format!(r#"{{"authenticated":{known},"accountId":77}}"#).into_bytes(),
+                })
+            }
+        }
+
+        // Empty jar: /login/sso login cookies are not kept.
+        let mut empty = Vec::new();
+        open_site(&OverwritingSite, &GameToken::new("token-App".to_owned()), &mut empty).unwrap();
+        let names: Vec<_> = empty.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["new"]);
+
+        // Full ensure_session renewal: original login cookies survive both LOGIN_URL and /login/sso.
+        let temp = tempfile::tempdir().unwrap();
+        let store = store(temp.path(), LOGIN);
+        let server = FakeServer::default();
+        let mut cookies = vec![
+            cookie("old"),
+            Cookie {
+                name: "bnet.extra".to_owned(),
+                value: "orig-extra".to_owned(),
+                domain: ".battle.net".to_owned(),
+                path: "/login".to_owned(),
+                secure: true,
+                http_only: true,
+                expires: None,
+                same_site: Some("none".to_owned()),
+            },
+            Cookie {
+                name: "bnet.pam".to_owned(),
+                value: "orig-pam".to_owned(),
+                domain: ".battle.net".to_owned(),
+                path: "/login".to_owned(),
+                secure: true,
+                http_only: true,
+                expires: None,
+                same_site: Some("lax".to_owned()),
+            },
+            Cookie {
+                name: "deviceTrackingId".to_owned(),
+                value: "orig-device".to_owned(),
+                domain: ".battle.net".to_owned(),
+                path: "/".to_owned(),
+                secure: true,
+                http_only: true,
+                expires: None,
+                same_site: Some("lax".to_owned()),
+            },
+        ];
+        ensure_session(&store, &OverwritingSite, &server, &mut cookies).unwrap();
+        assert_eq!(
+            cookies.iter().find(|c| c.name == "bnet.extra").unwrap().value,
+            "orig-extra"
+        );
+        assert_eq!(
+            cookies.iter().find(|c| c.name == "bnet.pam").unwrap().same_site.as_deref(),
+            Some("lax")
+        );
+        assert_eq!(
+            cookies.iter().find(|c| c.name == "deviceTrackingId").unwrap().value,
+            "orig-device"
+        );
     }
 
     /// With the login that openbnet stored for whoever runs this. Changes
