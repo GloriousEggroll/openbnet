@@ -499,6 +499,8 @@ pub enum LaunchError {
     Runner(#[from] openbnet_runner::Error),
     #[error(transparent)]
     Options(#[from] openbnet_runner::options::Unclosed),
+    #[error("{}", t!("No Proton is installed, and GE-Proton could not be installed: {error}", error = .0))]
+    NoProton(String),
 }
 
 pub struct LaunchRequest {
@@ -510,6 +512,8 @@ pub struct LaunchRequest {
     /// The game's own choice, and the global one.
     pub own_proton: Option<String>,
     pub proton: Option<String>,
+    /// The latest release of GE-Proton that is known, for the default.
+    pub latest_proton: Option<String>,
     /// As the user wrote them, see [`Options::parse`].
     pub launch_options: String,
     /// Without Battle.net's services: start it as if by hand, with nothing
@@ -528,7 +532,7 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
         let exe = classic::file_in(&request.root, classic::PROGRAM)
             .filter(|_| classic.version_in(&request.root).is_some())
             .ok_or_else(|| LaunchError::NotInstalled(request.root.clone()))?;
-        let launch = classic_launch(exe, &request, options);
+        let launch = classic_launch(exe, &request, options, proton_for(transport, &request)?);
         adopt_old_prefix(&launch);
         let umu = Umu::resolve(&request.data_dir)?;
         // In a new prefix, or after the game was moved.
@@ -559,10 +563,7 @@ pub fn launch(transport: &HttpTransport, request: LaunchRequest) -> Result<Runni
         &install,
         &config,
         &request.data_dir,
-        &openbnet_runner::proton::proton_path(
-            request.own_proton.as_deref(),
-            request.proton.as_deref(),
-        ),
+        &proton_for(transport, &request)?,
     )?;
     launch.options = options;
     if let Some(editor) = model::editor(&request.product).filter(|_| request.editor) {
@@ -642,14 +643,33 @@ pub fn remove_prefix(prefix: &PathBuf) {
     }
 }
 
-fn classic_launch(exe: PathBuf, request: &LaunchRequest, options: Options) -> Launch {
+/// The Proton to start the game with: as chosen, see
+/// [`openbnet_runner::proton::choose`]. Where none is installed, the latest
+/// GE-Proton is downloaded first.
+fn proton_for(transport: &HttpTransport, request: &LaunchRequest) -> Result<String, LaunchError> {
+    let own = request.own_proton.as_deref();
+    let latest = request.latest_proton.as_deref();
+    let global = request.proton.as_deref();
+    if let Some(path) = openbnet_runner::proton::proton_path(own, global, latest) {
+        return Ok(path);
+    }
+    eprintln!("openbnet: no Proton is installed; downloading the latest GE-Proton");
+    let release = crate::ge_proton::latest(transport).map_err(LaunchError::NoProton)?;
+    let installed = crate::ge_proton::install(transport, &release);
+    let path = installed.map_err(LaunchError::NoProton)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn classic_launch(
+    exe: PathBuf,
+    request: &LaunchRequest,
+    options: Options,
+    proton: String,
+) -> Launch {
     Launch {
         exe,
         args: Vec::new(),
-        proton: openbnet_runner::proton::proton_path(
-            request.own_proton.as_deref(),
-            request.proton.as_deref(),
-        ),
+        proton,
         game_id: openbnet_runner::game_id(classic::PREFIX),
         prefix: model::game_prefix(&request.product),
         log: Some(model::log_path(&request.data_dir, request.title)),
@@ -850,6 +870,7 @@ mod tests {
             data_dir: data.path().to_owned(),
             own_proton: None,
             proton: std::env::var("PROTONPATH").ok(),
+            latest_proton: None,
             launch_options: String::new(),
             by_hand: false,
             login: None,

@@ -6,11 +6,48 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// `PROTONPATH` value that makes umu download and use the latest GE-Proton.
+/// `PROTONPATH` value that makes umu download and use the latest GE-Proton;
+/// also the name of that family of builds.
 pub const LATEST_GE: &str = "GE-Proton";
 
-/// The version openbnet uses unless the user picks another one.
-pub const PREFERRED: &str = "GE-Proton11-19";
+/// The processor that builds of GE-Proton name, such as `x86_64` in
+/// `GE-Proton11-19-x86_64`: this computer's.
+pub fn host_arch() -> &'static str {
+    std::env::consts::ARCH
+}
+
+/// The processor in the name of a build, if it has one.
+fn arch_of(name: &str) -> Option<&str> {
+    ["x86_64", "aarch64"].into_iter().find(|arch| name.ends_with(&format!("-{arch}")))
+}
+
+/// Whether the build called `name` runs on this computer, as far as its
+/// name says.
+fn suits(name: &str) -> bool {
+    arch_of(name).is_none_or(|arch| arch == host_arch())
+}
+
+/// Whether `release`, such as `GE-Proton11-19`, is installed for this
+/// computer's processor.
+pub fn is_installed(installed: &[Proton], release: &str) -> bool {
+    find(installed, release).is_some()
+}
+
+/// The installed build of `release`, see [`is_installed`].
+pub fn find<'a>(installed: &'a [Proton], release: &str) -> Option<&'a Proton> {
+    let wanted = split_name(release);
+    installed.iter().find(|proton| suits(&proton.name) && split_name(&proton.name) == wanted)
+}
+
+/// Where a Proton that openbnet downloads goes: among Steam's own, where
+/// Steam is, else among umu's.
+pub fn install_folder(home: &Path) -> PathBuf {
+    let steam = [home.join(".local/share/Steam"), home.join(".steam/root")];
+    match steam.into_iter().find(|steam| steam.is_dir()) {
+        Some(steam) => steam.join("compatibilitytools.d"),
+        None => home.join(".local/share/umu/compatibilitytools"),
+    }
+}
 
 /// An installed Proton.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +80,11 @@ fn folders(home: &Path) -> Vec<PathBuf> {
     folders.push(home.join(".local/share/umu/compatibilitytools"));
     folders.push(PathBuf::from("/usr/share/steam/compatibilitytools.d"));
     folders
+}
+
+/// [`installed`] in `folders` alone.
+pub fn installed_in_folders(folders: &[PathBuf]) -> Vec<Proton> {
+    installed_in(folders)
 }
 
 fn installed_in(folders: &[PathBuf]) -> Vec<Proton> {
@@ -83,18 +125,21 @@ fn split_name(name: &str) -> (&str, Vec<u32>) {
 }
 
 /// The Proton for a saved `choice` (a [`Proton::name`]). Without a choice,
-/// or when it is no longer installed: [`PREFERRED`], else the newest
-/// GE-Proton, else the first one installed. `None` when there is none.
-pub fn choose<'a>(installed: &'a [Proton], choice: Option<&str>) -> Option<&'a Proton> {
-    let (preferred_family, preferred_version) = split_name(PREFERRED);
+/// or when it is no longer installed: the `latest` release of GE-Proton
+/// that is known, such as `GE-Proton11-19`, else the newest GE-Proton
+/// installed, for this computer's processor, else the first one installed.
+/// `None` when there is none.
+pub fn choose<'a>(
+    installed: &'a [Proton],
+    choice: Option<&str>,
+    latest: Option<&str>,
+) -> Option<&'a Proton> {
+    let is_ge = |proton: &&Proton| split_name(&proton.name).0 == LATEST_GE;
     choice
         .and_then(|choice| installed.iter().find(|proton| proton.name == choice))
-        .or_else(|| {
-            installed.iter().find(|proton| {
-                let (family, version) = split_name(&proton.name);
-                family == preferred_family && version == preferred_version
-            })
-        })
+        .or_else(|| latest.and_then(|latest| find(installed, latest)))
+        .or_else(|| installed.iter().filter(is_ge).find(|proton| suits(&proton.name)))
+        .or_else(|| installed.iter().find(|proton| suits(&proton.name)))
         .or_else(|| installed.first())
 }
 
@@ -109,14 +154,15 @@ pub fn choice_for<'a>(
 }
 
 /// `PROTONPATH` for a game, see [`choice_for`] and [`choose`]: the folder of
-/// the Proton to use, or [`LATEST_GE`], which umu downloads, when none is
-/// installed.
-pub fn proton_path(own: Option<&str>, global: Option<&str>) -> String {
+/// the Proton to use. `None` when none is installed.
+pub fn proton_path(
+    own: Option<&str>,
+    global: Option<&str>,
+    latest: Option<&str>,
+) -> Option<String> {
     let installed = installed();
-    choose(&installed, choice_for(&installed, own, global)).map_or_else(
-        || LATEST_GE.to_owned(),
-        |proton| proton.path.to_string_lossy().into_owned(),
-    )
+    let chosen = choose(&installed, choice_for(&installed, own, global), latest)?;
+    Some(chosen.path.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -182,13 +228,31 @@ mod tests {
                 })
                 .collect()
         };
-        let all = list(&["GE-Proton11-20", "GE-Proton11-19-x86_64", "Proton 11.0"]);
-        let name = |choice| choose(&all, choice).unwrap().name.as_str();
-        assert_eq!(name(Some("Proton 11.0")), "Proton 11.0");
-        assert_eq!(name(None), "GE-Proton11-19-x86_64");
-        assert_eq!(name(Some("Removed")), "GE-Proton11-19-x86_64");
-        let without = list(&["GE-Proton11-20", "GE-Proton11-1"]);
-        assert_eq!(choose(&without, None).unwrap().name, "GE-Proton11-20");
-        assert_eq!(choose(&[], None), None);
+        let other = if host_arch() == "x86_64" { "aarch64" } else { "x86_64" };
+        let foreign = format!("GE-Proton12-1-{other}");
+        let own = format!("GE-Proton11-19-{}", host_arch());
+        let all = list(&[&foreign, "GE-Proton11-20", &own, "Proton 11.0"]);
+        let name = |choice, latest| choose(&all, choice, latest).unwrap().name.as_str();
+        assert_eq!(name(Some("Proton 11.0"), None), "Proton 11.0");
+        // The latest release, though one is built here that is newer.
+        assert_eq!(name(None, Some("GE-Proton11-19")), own);
+        assert_eq!(name(Some("Removed"), Some("GE-Proton11-19")), own);
+        // Not known, or not installed: the newest for this processor.
+        assert_eq!(name(None, None), "GE-Proton11-20");
+        assert_eq!(name(None, Some("GE-Proton12-1")), "GE-Proton11-20");
+        assert!(is_installed(&all, "GE-Proton11-19") && !is_installed(&all, "GE-Proton12-1"));
+        let without = list(&["Proton 11.0", "GE-Proton11-1"]);
+        assert_eq!(choose(&without, None, None).unwrap().name, "GE-Proton11-1");
+        assert_eq!(choose(&[], None, None), None);
+    }
+
+    #[test]
+    fn a_download_goes_where_steam_is() {
+        let home = tempfile::tempdir().unwrap();
+        let umu = home.path().join(".local/share/umu/compatibilitytools");
+        assert_eq!(install_folder(home.path()), umu);
+        fs::create_dir_all(home.path().join(".local/share/Steam")).unwrap();
+        let steam = home.path().join(".local/share/Steam/compatibilitytools.d");
+        assert_eq!(install_folder(home.path()), steam);
     }
 }

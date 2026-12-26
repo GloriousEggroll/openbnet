@@ -1241,6 +1241,10 @@ pub enum Message {
     /// The Escape key, where no menu took it.
     Escape,
     ProtonsFound(Vec<Proton>),
+    /// The latest release of GE-Proton, or why it could not be found.
+    LatestProton(Result<crate::ge_proton::Release, String>),
+    /// That release, by name, was downloaded and installed, or why not.
+    ProtonInstalled(String, Result<PathBuf, String>),
     SelectProton(Option<String>),
     /// For the game whose page is shown.
     OverrideProton(&'static str, Option<String>),
@@ -1840,7 +1844,7 @@ impl App {
         );
 
         let data_dir = app.paths.data_dir.clone();
-        let protons = find_protons();
+        let protons = Task::batch([find_protons(), app.look_for_latest_proton()]);
         let helper = Task::perform(
             backend::blocking(move || Ok(login::install_helper(&data_dir).is_some())),
             |found| Message::HelperChecked(found.unwrap_or(false)),
@@ -6808,6 +6812,25 @@ impl App {
                 self.protons = Some(found);
                 Task::none()
             }
+            Message::LatestProton(Ok(release)) => self.found_latest_proton(release),
+            Message::LatestProton(Err(error)) => {
+                eprintln!("openbnet: could not look up the latest GE-Proton: {error}");
+                self.lacking_proton(&error)
+            }
+            Message::ProtonInstalled(name, Ok(path)) => {
+                eprintln!("openbnet: installed {name} in {}", path.display());
+                let text = t!("{name} is installed", name = name);
+                Task::batch([self.notify(Notice::new(Tone::Good, text)), find_protons()])
+            }
+            Message::ProtonInstalled(name, Err(error)) => {
+                eprintln!("openbnet: could not install {name}: {error}");
+                if proton::installed().is_empty() {
+                    return self.lacking_proton(&error);
+                }
+                // The newest that is installed is used meanwhile.
+                let text = t!("Could not install {name}: {error}", name = name, error = error);
+                self.notify(Notice::new(Tone::Warning, text))
+            }
             Message::SelectProton(choice) => {
                 self.settings.proton = choice;
                 self.save()
@@ -10312,6 +10335,7 @@ impl App {
             data_dir: self.paths.data_dir.clone(),
             own_proton: self.settings.proton_overrides.get(id).cloned(),
             proton: self.settings.proton.clone(),
+            latest_proton: self.settings.latest_proton.clone(),
             launch_options: self.launch_options(id).to_owned(),
             by_hand: !self.settings.client.online_services,
             login,
@@ -10674,6 +10698,50 @@ fn news_id(entry: &HomeCard) -> &str {
 /// A notice about the game of `product`.
 fn about(shelf: &Shelf, product: &str, tone: Tone, text: String) -> Notice {
     Notice::about(product, shelf.product_name(product), tone, text)
+}
+
+impl App {
+    /// Looks up the latest release of GE-Proton, for games that use the
+    /// default Proton: unless the user chose one for all of them.
+    fn look_for_latest_proton(&self) -> Task<Message> {
+        if self.settings.proton.is_some() || cfg!(test) {
+            return Task::none();
+        }
+        let transport = self.transport.clone();
+        let latest = move || crate::ge_proton::latest(&transport);
+        Task::perform(backend::blocking(latest), Message::LatestProton)
+    }
+
+    /// Keeps `release` as the default, and installs it if it is not there.
+    fn found_latest_proton(&mut self, release: crate::ge_proton::Release) -> Task<Message> {
+        let name = release.tag.clone();
+        let saved = if self.settings.latest_proton.as_deref() == Some(name.as_str()) {
+            Task::none()
+        } else {
+            self.settings.latest_proton = Some(name.clone());
+            self.save()
+        };
+        if proton::is_installed(&proton::installed(), &name) {
+            return saved;
+        }
+        eprintln!("openbnet: downloading {name}");
+        let told = self.notify(Notice::new(Tone::Normal, t!("Downloading {name}…", name = name)));
+        let transport = self.transport.clone();
+        let install = move || crate::ge_proton::install(&transport, &release);
+        let installed = Task::perform(backend::detached(install), move |result| {
+            Message::ProtonInstalled(name.clone(), result)
+        });
+        Task::batch([saved, told, installed])
+    }
+
+    /// Tells the user when no Proton is installed and none could be.
+    fn lacking_proton(&mut self, error: &str) -> Task<Message> {
+        if !proton::installed().is_empty() {
+            return Task::none();
+        }
+        let text = t!("No Proton is installed, and GE-Proton could not be installed: {error}", error = error);
+        self.notify(Notice::new(Tone::Error, text))
+    }
 }
 
 fn find_protons() -> Task<Message> {
