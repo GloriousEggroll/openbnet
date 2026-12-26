@@ -48,7 +48,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let launch = Launch {
         exe: exe.into(),
         args: login::wow_arguments(product),
-        proton: proton::proton_path(None, None),
+        proton: proton::proton_path(None, None, None)
+            .unwrap_or_else(|| proton::LATEST_GE.to_owned()),
         game_id: game_id(product),
         prefix: None,
         log: Some(data_dir.join("logs/wow-login-test.log")),

@@ -153,6 +153,17 @@ impl HttpTransport {
         Self { agent: self.agent.clone(), pace: Some(pace) }
     }
 
+    /// Writes the body of `url`, at most `limit` long, to `out` as it
+    /// comes, for a file too big to hold. It may take as long as it keeps
+    /// coming. Returns how long it was.
+    pub fn download(&self, url: &str, limit: u64, out: &mut dyn std::io::Write) -> Result<u64> {
+        let failed = |message: String| Error::Http { url: url.to_owned(), message };
+        let request = self.agent.get(url).config().timeout_recv_body(None).build();
+        let mut response = request.call().map_err(|error| failed(error.to_string()))?;
+        let mut body = response.body_mut().with_config().limit(limit).reader();
+        std::io::copy(&mut body, out).map_err(|error| failed(error.to_string()))
+    }
+
     fn turn(&self) -> Option<Turn<'_>> {
         self.pace.as_deref().map(Turn::new)
     }

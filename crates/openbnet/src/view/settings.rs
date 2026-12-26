@@ -562,7 +562,8 @@ pub(super) fn proton(app: &App) -> Element<'_, Message> {
     match &app.protons {
         None => section = section.push(note(t!("Looking for installed versions…"))),
         Some(installed) => {
-            let choices = proton_choices(installed, choice).into_iter().map(|entry| {
+            let latest = app.settings.latest_proton.as_deref();
+            let choices = proton_choices(installed, choice, latest).into_iter().map(|entry| {
                 option(entry.label, entry.selected, Message::SelectProton(entry.value))
             });
             let list = column(choices).spacing(2);

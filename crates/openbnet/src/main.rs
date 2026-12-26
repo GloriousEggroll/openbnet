@@ -22,6 +22,7 @@ mod fit;
 mod frame;
 mod giphy;
 mod friends;
+mod ge_proton;
 mod handoff;
 mod home;
 mod hover;

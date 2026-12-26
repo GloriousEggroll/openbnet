@@ -185,7 +185,8 @@ fn proton_of<'a>(app: &'a App, game: &InstalledGame) -> Element<'a, Message> {
     let global = app.settings.proton.as_deref();
     let own = app.settings.proton_overrides.get(title).map(String::as_str);
     let installed = app.protons.as_deref();
-    let choices = override_choices(installed.unwrap_or_default(), global, own);
+    let latest = app.settings.latest_proton.as_deref();
+    let choices = override_choices(installed.unwrap_or_default(), global, own, latest);
     let label = match (installed, own) {
         // Still looking: nothing can be said about what is installed.
         (None, Some(own)) => short_name(own).to_owned(),
