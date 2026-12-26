@@ -340,19 +340,23 @@ jobs:
           esac
           tar xf openbattlenet-*.tar.gz --strip-components=2 --wildcards \
             '*/packaging/check-installed.sh'
+          # The images leave out /usr/share/doc, where NOTICE goes; a
+          # computer does not.
           case ${{ matrix.id }} in
             fedora*)
-              dnf -y install ./package/*.rpm
+              dnf -y install --setopt=tsflags= ./package/*.rpm
               sh check-installed.sh
               dnf -y remove openbattlenet
               ;;
             ubuntu*)
+              rm -f /etc/dpkg/dpkg.cfg.d/excludes
               apt-get update
               apt-get -y install ./package/*.deb
               sh check-installed.sh
               apt-get -y purge openbattlenet
               ;;
             arch)
+              sed -i 's| usr/share/doc/\*||' /etc/pacman.conf
               pacman -Syu --noconfirm
               pacman -U --noconfirm package/*.pkg.tar.zst
               sh check-installed.sh
