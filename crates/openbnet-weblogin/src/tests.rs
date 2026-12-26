@@ -80,6 +80,7 @@ fn cookie_debug_output_hides_the_value() {
         secure: true,
         http_only: true,
         expires: None,
+        same_site: None,
     };
     assert!(!format!("{cookie:?}").contains("very-secret"));
 }
@@ -98,6 +99,7 @@ fn urls_that_look_like_flags_are_refused() {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     assert!(matches!(browser.open(&options), Err(Error::Launch { .. })));
     assert!(!options.profile_dir.exists());
@@ -117,6 +119,7 @@ fn profile_dir_is_private() {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     assert!(matches!(browser.open(&options), Err(Error::Launch { .. })));
     let mode = fs::metadata(&options.profile_dir).unwrap().permissions().mode();
@@ -174,6 +177,7 @@ fn embedded_options(dir: &Path) -> OpenOptions {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     }
 }
 
@@ -283,6 +287,7 @@ fn embedded_open_sends_initial_cookies_before_returning() {
         secure: true,
         http_only: true,
         expires: None,
+        same_site: None,
     });
     browser.open(&options).unwrap().close().unwrap();
     let args = fs::read_to_string(dir.path().join("args")).unwrap();
@@ -480,6 +485,7 @@ fn open(program: &str, profile_dir: &Path, url: String) -> Window {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     browser.open(&options).unwrap()
 }
@@ -665,6 +671,7 @@ fn open_real(browser: &Browser, dir: &Path, url: String) -> Window {
         headless: true,
         title: None,
         cookies: Vec::new(),
+        device_id: None,
     };
     let window = browser.open(&options).unwrap();
     assert!(!options.profile_dir.exists(), "the sign-in window gets no profile");

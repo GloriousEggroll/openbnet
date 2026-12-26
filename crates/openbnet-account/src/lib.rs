@@ -504,16 +504,25 @@ impl Account {
             return Err(Error::LoginServer(waits.to_owned()));
         }
         let store = self.store().quiet();
+        let now = http::unix_now();
+        let mut notes = Vec::new();
         let seed = store
             .session()
             .ok()
             .flatten()
-            .map(|session| seed_cookies(session.cookies, http::unix_now()))
+            .map(|session| {
+                let stored = login_cookie_summary(&session.cookies, now);
+                if !stored.is_empty() {
+                    notes.push(format!("stored login cookies: {stored}"));
+                }
+                seed_cookies(session.cookies, now, true)
+            })
             .unwrap_or_default();
-        let mut notes = Vec::new();
+        let device_id = checkpoint_device_id(&store)?;
         let result = complete_checkpoint(
             page,
             seed,
+            device_id,
             &AtomicBool::new(false),
             &mut |line| notes.push(line),
         );
@@ -623,6 +632,7 @@ impl Account {
                         headless: false,
                         title: None,
                         cookies: Vec::new(),
+                        device_id: None,
                     })
                     .map_err(signin::browser_error)?;
                 profile_dir = Some(dir);
@@ -854,14 +864,17 @@ impl Account {
         let store = self.store();
         let known = if title.is_some() { store.profile() } else { None };
         let mut remember = true;
+        let device_id = store::new_uuid();
         let mut window_cookies: Vec<openbnet_weblogin::Cookie> = Vec::new();
         let mut show = |url: String, seed_existing: bool, note: &mut dyn FnMut(String)| {
             let seed = if seed_existing {
-                seed_cookies(window_cookies.clone(), http::unix_now())
+                seed_cookies(window_cookies.clone(), http::unix_now(), false)
             } else {
                 Vec::new()
             };
-            let (_, mut window) = open_window_at(Browser::embedded(), url, title.clone(), seed)?;
+            let known_as = Some(device_id.clone());
+            let (_, mut window) =
+                open_window_at(Browser::embedded(), url, title.clone(), seed, known_as)?;
             let token = game_token::wait(&mut window, &SystemClock, cancel, note);
             // Asking for the cookies brings the state of the box along.
             if token.is_ok()
@@ -903,10 +916,11 @@ impl Account {
         let mut cookies = Vec::new();
         let state = client::open_site(&Web::default(), &ours, &mut cookies)?;
         note("the account site accepted it too".to_owned());
-        // Keep login cookies from the sign-in window ahead of SSO cookies so
-        // fresher SSO cookies win on duplicates.
-        let mut merged = window_cookies;
-        merged.extend(cookies);
+        // Keep account-site cookies from SSO ahead of sign-in window cookies so
+        // the sign-in window's login cookies (bnet.extra, bnet.pam, web.id,
+        // deviceTrackingId) stay authoritative.
+        let mut merged = cookies;
+        merged.extend(window_cookies);
         let login_names = login_cookie_summary(&merged, http::unix_now());
         if !login_names.is_empty() {
             note(format!("login cookies: {login_names}"));
@@ -914,6 +928,7 @@ impl Account {
         let dump = dump_dir();
         let profile = finish_sign_in(&store, &Web::default(), merged, state, dump.as_deref())?;
         client::save_login(&store, &login)?;
+        store.save_device_id(&device_id)?;
         store.set_brief(!remember)?;
         self.fresh.store(true, Ordering::Relaxed);
         Ok((profile, tokens))
@@ -1015,31 +1030,54 @@ impl Drop for TempProfile {
 }
 
 /// Cookies to seed into a sign-in/checkpoint window: account domains only,
-/// unexpired, and without shop-specific cookies.
+/// unexpired, and without shop-specific cookies. With `persistent_only`,
+/// session cookies (`expires: None`) are dropped as a restarted browser does.
 fn seed_cookies(
     cookies: Vec<openbnet_weblogin::Cookie>,
     now: i64,
+    persistent_only: bool,
 ) -> Vec<openbnet_weblogin::Cookie> {
     cookies::keep(cookies, now)
         .into_iter()
-        .filter(|cookie| !is_shop_cookie(cookie))
+        .filter(|cookie| !is_shop_cookie(cookie) && (!persistent_only || cookie.expires.is_some()))
         .collect()
 }
 
-/// Redacted summary of login cookies (names, domains and paths only, never
-/// values) for `sign-in.log` and `checkpoint.log`.
+/// Redacted summary of login cookies (names, domains, paths, TTL and
+/// `SameSite` policy only, never values) for `sign-in.log` and
+/// `checkpoint.log`.
 fn login_cookie_summary(cookies: &[openbnet_weblogin::Cookie], now: i64) -> String {
     let mut names: Vec<String> = cookies
         .iter()
         .filter(|c| cookies::is_login_cookie(c) && !c.expires.is_some_and(|at| at <= now))
         .map(|c| {
             let host = c.domain.trim_start_matches('.');
-            format!("{}@{host}{}", c.name, c.path)
+            let ttl = match c.expires {
+                Some(at) => http::duration(at - now),
+                None => "session".to_owned(),
+            };
+            match &c.same_site {
+                Some(same_site) => format!("{}@{host}{} ({ttl}, {same_site})", c.name, c.path),
+                None => format!("{}@{host}{} ({ttl})", c.name, c.path),
+            }
         })
         .collect();
     names.sort();
     names.dedup();
     names.join(", ")
+}
+
+/// The id that checkpoints recognise this device by. A login from before
+/// openbnet kept one gets it at its first checkpoint, where the login server
+/// takes any and remembers it. Not being able to read or keep it is an error:
+/// a checkpoint with another id costs the login.
+fn checkpoint_device_id(store: &Store) -> Result<String, Error> {
+    if let Some(id) = store.device_id()? {
+        return Ok(id);
+    }
+    let id = store::new_uuid();
+    store.save_device_id(&id)?;
+    Ok(id)
 }
 
 /// Opens openbnet's own sign-in window on a checkpoint challenge page and
@@ -1048,6 +1086,7 @@ fn login_cookie_summary(cookies: &[openbnet_weblogin::Cookie], now: i64) -> Stri
 fn complete_checkpoint(
     page: String,
     seed: Vec<openbnet_weblogin::Cookie>,
+    device_id: String,
     cancel: &AtomicBool,
     note: &mut dyn FnMut(String),
 ) -> Result<(GameToken, Vec<openbnet_weblogin::Cookie>), Error> {
@@ -1058,7 +1097,7 @@ fn complete_checkpoint(
     } else {
         note(format!("seeded {} cookies ({summary})", seed.len()));
     }
-    let (_, mut window) = open_window_at(Browser::embedded(), page, None, seed)?;
+    let (_, mut window) = open_window_at(Browser::embedded(), page, None, seed, Some(device_id))?;
     let token = game_token::wait(&mut window, &SystemClock, cancel, note);
     let found = if token.is_ok() {
         openbnet_weblogin::Pages::cookies(&mut window).unwrap_or_default()
@@ -1078,15 +1117,17 @@ fn complete_checkpoint(
 fn open_window(
     browser: Result<Browser, openbnet_weblogin::Error>,
 ) -> Result<(Browser, openbnet_weblogin::Window), Error> {
-    open_window_at(browser, LOGIN_URL.to_owned(), None, Vec::new())
+    open_window_at(browser, LOGIN_URL.to_owned(), None, Vec::new(), None)
 }
 
-/// [`open_window`] on another page, optionally seeded with `cookies`.
+/// [`open_window`] on another page, optionally seeded with `cookies` and a
+/// `device_id`.
 fn open_window_at(
     browser: Result<Browser, openbnet_weblogin::Error>,
     url: String,
     title: Option<String>,
     cookies: Vec<openbnet_weblogin::Cookie>,
+    device_id: Option<String>,
 ) -> Result<(Browser, openbnet_weblogin::Window), Error> {
     let browser = browser.map_err(window_error)?;
     let window = browser
@@ -1097,6 +1138,7 @@ fn open_window_at(
             headless: false,
             title,
             cookies,
+            device_id,
         })
         .map_err(window_error)?;
     Ok((browser, window))
@@ -1608,6 +1650,29 @@ mod tests {
     }
 
     #[test]
+    fn a_login_cookie_the_shops_sign_in_renews_is_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::files(temp.path().to_owned());
+        let extra = |value: &str| openbnet_weblogin::Cookie {
+            path: "/login".to_owned(),
+            value: value.to_owned(),
+            ..cookie("bnet.extra")
+        };
+        let mut session = signed_in_session();
+        session.cookies.push(extra("old"));
+        store.save_session(&session).unwrap();
+        let http = FakeHttp { set_cookie: Some(extra("new")), ..FakeHttp::default() };
+        http.reply(
+            "https://us.shop.battle.net/api/user-next",
+            200,
+            "application/json",
+            r#"{"id":"77"}"#,
+        );
+        shop_cards(&store, &http, &[], &[]).unwrap();
+        assert_eq!(store.session().unwrap().unwrap().cookies, [cookie("SESSIONID"), extra("new")]);
+    }
+
+    #[test]
     fn finish_sign_in_stores_filtered_session() {
         let (_temp, account) = account();
         let http = FakeHttp::default();
@@ -1826,6 +1891,19 @@ mod tests {
     }
 
     #[test]
+    fn checkpoints_keep_to_one_device_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::files(temp.path().to_owned());
+        // A login from before there was one.
+        let first = checkpoint_device_id(&store).unwrap();
+        assert_eq!(checkpoint_device_id(&store).unwrap(), first);
+        // The next sign-in brings its own.
+        let next = store::new_uuid();
+        store.save_device_id(&next).unwrap();
+        assert_eq!(checkpoint_device_id(&store).unwrap(), next);
+    }
+
+    #[test]
     fn with_session_keeps_stored_cookies_on_timed_out_and_merges_checkpoint_cookies() {
         let (_temp, account) = account();
         let store = account.store();
@@ -1847,6 +1925,7 @@ mod tests {
             secure: true,
             http_only: true,
             expires: None,
+            same_site: None,
         };
         let state = ApiState { authenticated: true, account_id: Some(77) };
         with_session(&store, |cookies| {
@@ -1864,7 +1943,24 @@ mod tests {
         assert_eq!(names, ["SESSIONID", "ROTATED", "bnet.pam"]);
 
         let summary = login_cookie_summary(&saved.cookies, 0);
-        assert_eq!(summary, "bnet.pam@battle.net/login");
+        assert_eq!(summary, "bnet.pam@battle.net/login (session)");
         assert!(!summary.contains("secret-pam-value"));
+
+        let web_id = openbnet_weblogin::Cookie {
+            name: "web.id".to_owned(),
+            value: "secret-web-id".to_owned(),
+            domain: ".battle.net".to_owned(),
+            path: "/".to_owned(),
+            secure: true,
+            http_only: true,
+            expires: Some(20 * 86_400),
+            same_site: Some("none".to_owned()),
+        };
+        let seeded = seed_cookies(vec![pam, web_id], 0, true);
+        assert_eq!(seeded.len(), 1);
+        assert_eq!(seeded[0].name, "web.id");
+        let summary = login_cookie_summary(&seeded, 0);
+        assert_eq!(summary, "web.id@battle.net/ (20d, none)");
+        assert!(!summary.contains("secret-web-id"));
     }
 }

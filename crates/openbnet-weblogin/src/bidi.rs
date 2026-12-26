@@ -197,6 +197,7 @@ pub(crate) fn cookies(result: Value) -> Result<Vec<Cookie>, String> {
                 secure: cookie.secure,
                 http_only: cookie.http_only,
                 expires: cookie.expiry.map(|expiry| expiry.floor() as i64),
+                same_site: None,
             })
         })
         .collect())
@@ -362,6 +363,7 @@ mod tests {
                 secure: false,
                 http_only: true,
                 expires: Some(1797000000),
+                same_site: None,
             },
             Cookie {
                 name: "sess".into(),
@@ -371,6 +373,7 @@ mod tests {
                 secure: true,
                 http_only: false,
                 expires: None,
+                same_site: None,
             },
             Cookie {
                 name: "bin".into(),
@@ -380,6 +383,7 @@ mod tests {
                 secure: false,
                 http_only: false,
                 expires: None,
+                same_site: None,
             },
         ]);
     }
@@ -420,6 +424,7 @@ mod tests {
             headless: false,
             title: None,
             cookies: Vec::new(),
+            device_id: None,
         };
         let args = arguments(&options);
         assert_eq!(&args[..2], ["--profile", "/tmp/profile"]);
