@@ -389,6 +389,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For the notes: the version's section of CHANGELOG.md.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          path: source
       # Not the builds of WPE WebKit and openbnet-gamelogin.exe, which are in
       # the packages.
       - uses: actions/download-artifact@v8
@@ -416,10 +421,16 @@ jobs:
         run: |
           ls -l packages
           (cd packages && sha256sum -- * > SHA256SUMS)
+          # The section "## <version> ..." up to the next one, without its
+          # heading; GitHub's list of changes where there is none.
+          awk -v version="${{ needs.source.outputs.version }}" \
+            '/^## / { if (found) exit; found = ($2 == version); next } found' \
+            source/CHANGELOG.md > notes.md || true
+          if [ -s notes.md ]; then notes="--notes-file notes.md"; else notes=--generate-notes; fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" packages/* --clobber
           else
             case $TAG in *-*) pre=--prerelease ;; *) pre= ;; esac
-            gh release create "$TAG" packages/* --verify-tag --generate-notes \
+            gh release create "$TAG" packages/* --verify-tag $notes \
               --title "OpenBattlenet ${{ needs.source.outputs.version }}" $pre
           fi
