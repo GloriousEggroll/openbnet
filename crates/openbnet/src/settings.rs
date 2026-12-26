@@ -43,6 +43,9 @@ pub struct Settings {
     pub proton: Option<String>,
     /// The same for single games, by title id. They go before `proton`.
     pub proton_overrides: BTreeMap<String, String>,
+    /// The latest release of GE-Proton found, such as `GE-Proton11-19`: the
+    /// default, see `openbnet_runner::proton::choose`.
+    pub latest_proton: Option<String>,
     /// What to start games with, by title id
     /// (`openbnet_runner::options::Options`).
     pub launch_options: BTreeMap<String, String>,
@@ -519,10 +522,14 @@ pub struct ProtonChoice {
 
 /// The default, named after what it stands for now, then every Proton that
 /// is installed. A `choice` that is gone counts as the default, as it does
-/// when a game starts.
-pub fn proton_choices(installed: &[Proton], choice: Option<&str>) -> Vec<ProtonChoice> {
+/// when a game starts. `latest` is the latest release of GE-Proton known.
+pub fn proton_choices(
+    installed: &[Proton],
+    choice: Option<&str>,
+    latest: Option<&str>,
+) -> Vec<ProtonChoice> {
     let present = choice.filter(|choice| installed.iter().any(|proton| proton.name == *choice));
-    let label = match proton::choose(installed, None) {
+    let label = match proton::choose(installed, None, latest) {
         Some(default) => t!("Default ({name})", name = short_name(&default.name)),
         None => t!("GE-Proton (latest, downloaded on first launch)").to_owned(),
     };
@@ -545,9 +552,10 @@ pub fn override_choices(
     installed: &[Proton],
     global: Option<&str>,
     choice: Option<&str>,
+    latest: Option<&str>,
 ) -> Vec<ProtonChoice> {
-    let mut choices = proton_choices(installed, choice);
-    choices[0].label = match proton::choose(installed, global) {
+    let mut choices = proton_choices(installed, choice, latest);
+    choices[0].label = match proton::choose(installed, global, latest) {
         Some(global) => t!("Global ({name})", name = short_name(&global.name)),
         None => t!("Global (latest GE-Proton)").to_owned(),
     };
@@ -579,7 +587,7 @@ mod tests {
     }
 
     fn listed(names: &[&str], choice: Option<&str>) -> Vec<String> {
-        proton_choices(&protons(names), choice)
+        proton_choices(&protons(names), choice, Some("GE-Proton11-19"))
             .into_iter()
             .map(|entry| {
                 let mark = if entry.selected { "* " } else { "" };
@@ -641,6 +649,9 @@ mod tests {
         );
         // Gone: the default is what a game would get.
         assert_eq!(listed(&names, Some("GE-Proton9-1"))[0], default);
+        // No release known yet: the newest installed.
+        let unknown = proton_choices(&protons(&names), None, None);
+        assert_eq!(unknown[0].label, "Default (GE-Proton11-25)");
         assert_eq!(missing_proton(&protons(&names), Some("GE-Proton9-1")), Some("GE-Proton9-1"));
         assert_eq!(missing_proton(&protons(&names), Some("Proton 10.0")), None);
         assert_eq!(missing_proton(&protons(&names), None), None);
@@ -654,17 +665,18 @@ mod tests {
     #[test]
     fn a_game_can_have_a_proton_of_its_own() {
         let installed = protons(&["GE-Proton11-19-x86_64", "GE-Proton11-17-x86_64", "Proton 10.0"]);
-        let entries = override_choices(&installed, Some("Proton 10.0"), None);
+        let latest = Some("GE-Proton11-19");
+        let entries = override_choices(&installed, Some("Proton 10.0"), None, latest);
         assert_eq!((entries[0].label.as_str(), entries.len()), ("Global (Proton 10.0)", 4));
         assert!(entries[0].selected);
         let chosen = Some("GE-Proton11-17-x86_64");
-        let entries = override_choices(&installed, None, chosen);
+        let entries = override_choices(&installed, None, chosen, latest);
         assert_eq!(entries[0].label, "Global (GE-Proton11-19)");
         let selected: Vec<_> = entries.iter().filter(|entry| entry.selected).collect();
         assert_eq!((selected.len(), selected[0].value.as_deref()), (1, chosen));
         // Gone: the global one is used.
-        assert!(override_choices(&installed, None, Some("GE-Proton9-1"))[0].selected);
-        assert_eq!(override_choices(&[], None, None)[0].label, "Global (latest GE-Proton)");
+        assert!(override_choices(&installed, None, Some("GE-Proton9-1"), latest)[0].selected);
+        assert_eq!(override_choices(&[], None, None, latest)[0].label, "Global (latest GE-Proton)");
     }
 
     /// A file as written before there were favorites.

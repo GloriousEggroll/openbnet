@@ -632,8 +632,16 @@ The bundled zipapp is pinned by version and SHA-256 under
 [`crates/openbnet-runner/vendor/umu`](crates/openbnet-runner/vendor/umu) and
 is updated with `scripts/update-umu.sh <version>`.
 
-By default games run with GE-Proton11-19, without it with the newest installed
-GE-Proton, or with one that umu downloads if there is none. The settings offer every installed Proton.
+By default games run with the latest release of GE-Proton. At each start,
+unless a Proton is chosen for all games, openbnet looks the release up on
+GitHub. If it isn't installed, openbnet downloads the build for this
+computer's processor, such as `GE-Proton11-19-x86_64`, checks it against the
+release's SHA-512 checksum and unpacks it with `tar` among Steam's Protons
+(`~/.local/share/Steam/compatibilitytools.d`), or umu's where there is no
+Steam. Until the release is known, or when it can't be downloaded, the
+newest installed GE-Proton is used. A game started with no Proton at all
+downloads it first, and says so if that fails. The settings offer every
+installed Proton.
 
 ## Layout
 
