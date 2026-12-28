@@ -35,12 +35,18 @@ echo "$WPEWEBKIT_SHA256  $tarball" | sha256sum -c -
 source=$work/wpewebkit-$WPEWEBKIT_VERSION
 [ -d "$source" ] || tar xJf "$tarball" -C "$work"
 
+# WebKit keeps the paths of the sandbox's helpers as it found them. Fedora's
+# build images reach them by /usr/sbin, which is /usr/bin there but not on
+# every computer (Nobara, for one): /usr/bin is where all three put them.
+
 cmake -S "$source" -B "$work/build" -G Ninja \
     -DPORT=WPE \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$prefix" \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_INSTALL_RPATH="$prefix/lib" \
+    -DBWRAP_EXECUTABLE=/usr/bin/bwrap \
+    -DDBUS_PROXY_EXECUTABLE=/usr/bin/xdg-dbus-proxy \
     -DENABLE_WPE_PLATFORM=ON \
     -DENABLE_WPE_PLATFORM_DRM=OFF \
     -DENABLE_WPE_PLATFORM_HEADLESS=OFF \
