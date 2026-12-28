@@ -484,6 +484,7 @@ pub(crate) mod tests {
                 secure: true,
                 http_only: true,
                 expires: None,
+                same_site: None,
             },
             Cookie {
                 name: "bnet.extra".to_owned(),
@@ -493,6 +494,7 @@ pub(crate) mod tests {
                 secure: true,
                 http_only: true,
                 expires: None,
+                same_site: None,
             },
             Cookie {
                 name: "BA-tassadar".to_owned(),
@@ -502,6 +504,7 @@ pub(crate) mod tests {
                 secure: true,
                 http_only: true,
                 expires: None,
+                same_site: None,
             },
         ];
         open_site(&FakeSite, &GameToken::new("token-App".to_owned()), &mut cookies).unwrap();

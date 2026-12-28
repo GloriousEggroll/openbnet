@@ -99,7 +99,14 @@ pub fn redact(url: &str) -> String {
 
 /// libsoup's getters take `&mut`, hence the mutable borrow.
 pub fn cookie(c: &mut webkit6::soup::Cookie) -> Cookie {
+    use webkit6::soup::SameSitePolicy;
     let text = |s: Option<glib::GString>| s.map(String::from).unwrap_or_default();
+    let same_site = match c.same_site_policy() {
+        SameSitePolicy::None => Some("none".to_owned()),
+        SameSitePolicy::Lax => Some("lax".to_owned()),
+        SameSitePolicy::Strict => Some("strict".to_owned()),
+        _ => None,
+    };
     Cookie {
         name: text(c.name()),
         value: text(c.value()),
@@ -108,6 +115,7 @@ pub fn cookie(c: &mut webkit6::soup::Cookie) -> Cookie {
         secure: c.is_secure(),
         http_only: c.is_http_only(),
         expires: c.expires().map(|t| t.to_unix()),
+        same_site,
     }
 }
 
@@ -212,9 +220,11 @@ mod tests {
         let mut lasting = webkit6::soup::Cookie::new("p", "v2", ".a.example", "/x", 3600);
         lasting.set_http_only(true);
         lasting.set_secure(true);
+        lasting.set_same_site_policy(webkit6::soup::SameSitePolicy::None);
         let c = cookie(&mut lasting);
         let now = glib::DateTime::now_utc().unwrap().to_unix();
         assert!((c.expires.unwrap() - (now + 3600)).abs() <= 5);
         assert!(c.http_only && c.secure);
+        assert_eq!(c.same_site.as_deref(), Some("none"));
     }
 }

@@ -175,7 +175,7 @@ pub(crate) fn arguments(options: &OpenOptions) -> Vec<String> {
     if let Some(title) = &options.title {
         args.extend(["--title".to_owned(), title.clone()]);
     }
-    if !options.cookies.is_empty() {
+    if !options.cookies.is_empty() || options.device_id.is_some() {
         args.push("--wait".to_owned());
     }
     args
@@ -255,6 +255,8 @@ struct HelperCookie {
     http_only: bool,
     #[serde(default)]
     expires: Option<f64>,
+    #[serde(default)]
+    same_site: Option<String>,
 }
 
 /// Whether a `cookies` reply says that the sign-in is to be remembered.
@@ -277,6 +279,7 @@ pub(crate) fn cookies(mut reply: Value) -> Result<Vec<Cookie>, String> {
             secure: cookie.secure,
             http_only: cookie.http_only,
             expires: cookie.expires.map(|seconds| seconds.floor() as i64),
+            same_site: cookie.same_site,
         })
         .collect())
 }
@@ -644,10 +647,17 @@ mod tests {
             headless: false,
             title: None,
             cookies: Vec::new(),
+            device_id: None,
         };
         assert_eq!(arguments(&options), ["--url", "https://example.test/login?x=1"]);
         options.headless = true;
         assert_eq!(arguments(&options), ["--url", "https://example.test/login?x=1", "--hidden"]);
+        options.device_id = Some("00000000-0000-4000-8000-000000000001".into());
+        assert_eq!(
+            arguments(&options),
+            ["--url", "https://example.test/login?x=1", "--hidden", "--wait"]
+        );
+        options.device_id = None;
         options.cookies.push(Cookie {
             name: "n".into(),
             value: "v".into(),
@@ -656,6 +666,7 @@ mod tests {
             secure: true,
             http_only: true,
             expires: None,
+            same_site: None,
         });
         assert_eq!(
             arguments(&options),
@@ -730,6 +741,7 @@ mod tests {
                 secure: false,
                 http_only: true,
                 expires: Some(1797000000),
+                same_site: Some("lax".into()),
             },
             Cookie {
                 name: "sess".into(),
@@ -739,6 +751,7 @@ mod tests {
                 secure: true,
                 http_only: false,
                 expires: None,
+                same_site: None,
             },
             Cookie {
                 name: "frac".into(),
@@ -748,6 +761,7 @@ mod tests {
                 secure: false,
                 http_only: false,
                 expires: Some(1797000000),
+                same_site: None,
             },
         ]);
         assert!(cookies(json!({"id": 2})).is_err());

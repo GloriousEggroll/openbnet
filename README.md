@@ -146,6 +146,11 @@ with a newer one (`scor`) cannot be installed. Games with encrypted plain files 
 
   click the arrow, finish the format walkthrough, and then remove the setting
   again. The shop does not work while it is there.
+- **Battle.net can ask for the password again on another monitor.** Its
+  sign-in page recognises a device by its screen too. When the window opens on
+  a monitor of another resolution, and most likely after a change of scaling,
+  you have to sign in once more. Start openbnet on the same monitor to avoid
+  it.
 
 ## Packages
 

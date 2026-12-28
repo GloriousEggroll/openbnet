@@ -151,7 +151,7 @@ fn lasting_cookies(cookies: &[Cookie], now: i64) -> String {
 }
 
 /// A span of seconds as the hours or days it is, roughly.
-fn duration(seconds: i64) -> String {
+pub(crate) fn duration(seconds: i64) -> String {
     match seconds {
         ..0 => "gone".to_owned(),
         0..7_200 => format!("{}m", seconds / 60),
@@ -403,6 +403,7 @@ fn read_jar(agent: &ureq::Agent, before: &[Cookie], visited: &[Uri], now: i64) -
             secure: true,
             http_only,
             expires: attributes.expires,
+            same_site: None,
         });
     }
     cookies::keep(out, now)
@@ -429,6 +430,7 @@ mod tests {
             secure: true,
             http_only: false,
             expires: Some(unix_now() + 3_600),
+            same_site: None,
         }
     }
 

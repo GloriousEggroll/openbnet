@@ -193,6 +193,7 @@ pub(crate) fn cookies(result: Value) -> Result<Vec<Cookie>, String> {
             path: cookie.path,
             secure: cookie.secure,
             http_only: cookie.http_only,
+            same_site: None,
         })
         .collect())
 }
@@ -345,6 +346,7 @@ mod tests {
                 secure: false,
                 http_only: true,
                 expires: Some(1797000000),
+                same_site: None,
             },
             Cookie {
                 name: "sess".into(),
@@ -354,6 +356,7 @@ mod tests {
                 secure: true,
                 http_only: false,
                 expires: None,
+                same_site: None,
             },
         ]);
     }
@@ -374,6 +377,7 @@ mod tests {
             headless: true,
             title: None,
             cookies: Vec::new(),
+            device_id: None,
         };
         let args = arguments(&options);
         assert_eq!(args[0], "--user-data-dir=/tmp/profile");

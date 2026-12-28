@@ -1,6 +1,6 @@
 # OpenBattlenet privacy policy
 
-Last updated: December 19, 2026.
+Last updated: December 25, 2026.
 
 OpenBattlenet is an independent, open-source program. It is not made,
 approved or endorsed by Blizzard Entertainment. It has no servers of its own:
@@ -11,6 +11,7 @@ tracking.
 ## What it uses and why
 
 - Your sign-in: you type your password on Blizzard's own sign-in page. OpenBattlenet does not read or store it. It keeps the session that results, to keep you signed in. If you turn on Battle.net's social and login services, it also keeps a login token, to connect to them and to sign you in to games.
+- A random device id, made anew at each sign-in and kept with the login: Blizzard's sign-in pages would otherwise make up another one each time, and Blizzard would ask for your password again and again. OpenBattlenet hands it only to those pages. Their script works out a checksum from it and from your screen size and scaling, time zone, languages and number of touch points, and sends Blizzard that checksum when it checks your login again. As the screen is part of it, Blizzard may ask for your password again when the sign-in window opens on a monitor of another size or scaling.
 - Your account: your BattleTag, region, games, licenses and prices, to show your library and start the right game.
 - Your friends and chats, only if you turn on Battle.net's social and login services: names, notes, status, messages, groups and block list, to show the friends list and chats. Messages you send, and reports you make about players, go to Blizzard. Your friends then see when you are online and the status you chose.
 - Your microphone: for the microphone test in the Voice Chat settings, where the sound is not saved or sent anywhere; and, only if you turn on voice chat and join one, to send your voice to the people in it. OpenBattlenet does not record it.
@@ -18,7 +19,7 @@ tracking.
 
 ## What is kept on your computer
 
-- The session, and the login token if there is one, are kept in your desktop's keyring. A keyring is required: without one, OpenBattlenet does not sign you in, and these are never kept in a file.
+- The session, and the login token and device id if there are any, are kept in your desktop's keyring. A keyring is required: without one, OpenBattlenet does not sign you in, and these are never kept in a file.
 - Your BattleTag and library are in ~/.local/share/openbnet/account.
 - Your settings are in ~/.config/openbnet/settings.json. They include your notifications, with the names of the people and groups they are about.
 - Game and sign-in logs are in ~/.local/share/openbnet/logs. Games write what they like to their log.
@@ -48,7 +49,7 @@ Games you start, web pages you open in your browser, and links in chats have the
 
 - Battle.net's social and login services are off until you turn them on under Settings, App. OpenBattlenet first shows what that means: Blizzard's license agreement does not allow other programs to connect to them. You can turn them off again at any time; the login token stays in the keyring, unused, until you sign out.
 - Voice chat is off until you turn it on under Settings, Voice Chat. Turning it off again deletes the Vivox library.
-- Signing out deletes the session, login token, BattleTag and library from your computer. Settings, notifications, logs and the cache stay.
+- Signing out deletes the session, login token, device id, BattleTag and library from your computer. Settings, notifications, logs and the cache stay.
 - To remove everything, sign out, then delete the openbnet folders in ~/.local/share, ~/.config and ~/.cache.
 - To see or delete what Blizzard has about you, ask Blizzard.
 

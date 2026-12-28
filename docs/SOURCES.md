@@ -2,7 +2,7 @@
 
 This document says where openbnet's knowledge of Battle.net comes from, what
 openbnet contains and shows, and what was deliberately not done. It is a
-record, not legal advice. State of 16 December 2026.
+record, not legal advice. State of 25 December 2026.
 
 ## In short
 
@@ -58,6 +58,7 @@ with or endorsed by them.
 | Updates the official client has not finished | The `.product.db` record and the indexes it leaves in a game's folder, and its logs | Own files, own log files |
 | The `.product.db` record openbnet leaves in a game's folder, so that the official client can take the game over | Records the official client wrote; that error 2800 comes from a missing one, from the notes of the open-source project Lightforge (facts only, no code), <https://github.com/LightforgeProject/lightforge>; installation names from the public catalog | Own files, open-source project, public servers |
 | Sign-in | Blizzard's own sign-in page, shown in a window | Web pages |
+| Recognising the device at checkpoints (the `BDP.global` id) | The script `device-proof` that Blizzard's public sign-in page loads, and what the login server did with openbnet's own sign-ins; see [Web pages](#web-pages) | Web pages, public servers |
 | Library of owned games, prices | The requests the account and shop sites make themselves | Web pages |
 | Signing a game in | What the official client leaves for a game when it starts one | Watching the client |
 | One sign-in for the client and the games | Blizzard's login server. The messages as published by the open-source projects TrinityCore and Experimental-BGS-Emulator (names and numbers only, no code); its address and the order of steps from the official client's logs; the address that opens the account site from a text search | Public projects, own log files, text search |
@@ -113,6 +114,22 @@ Blizzard's pages and the scripts they load were read, to learn which requests
 they make and how they decide what to show. These interfaces are public in
 the sense that every browser receives them. Blizzard does not document them
 for other programs and may change them at any time.
+
+The sign-in pages' script `device-proof` makes a SHA-256 checksum of a random
+id, which it keeps in the page's local storage as `BDP.global`, and of the
+screen's size and pixel ratio, the time zone, the languages and the number of
+touch points. A checkpoint page sends that checksum. What the login server does
+with it was seen only from outside, with openbnet's own sign-ins: with the same
+id, four checkpoints in a row after one sign-in passed without the password;
+with another id, the next one asked for it, and the login was not accepted
+afterwards. That the server remembers the checksum of the first checkpoint is
+concluded from this. openbnet therefore keeps one random id of its own per
+sign-in. It copies none from the official client.
+
+The screen is part of the checksum. With the same id, a checkpoint on a
+monitor of another resolution asked for the password too; another scaling
+should do the same, but was not tried. openbnet leaves it at that: the page
+is told the screen it is really on.
 
 ### Searching the official files
 
