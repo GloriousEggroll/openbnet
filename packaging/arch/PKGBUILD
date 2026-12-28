@@ -8,7 +8,7 @@
 # for openbnet-webpane alone.
 
 pkgname=openbattlenet
-pkgver=${PKG_VERSION:-0.1.0}
+pkgver=${PKG_VERSION:-0.1.1}
 _source=${SOURCE_VERSION:-$pkgver}
 pkgrel=1
 pkgdesc='Unofficial launcher for Battle.net games'
