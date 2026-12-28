@@ -4,7 +4,9 @@
 #   rpmbuild -bb --define "pkg_version 0.1.1" --define "source_version 0.1.1" \
 #       --define "wpewebkit wpewebkit-fedora44" packaging/fedora/openbattlenet.spec
 # with the source tarball, openbnet-gamelogin.exe and <wpewebkit>.tar.gz in
-# %%{_sourcedir}. pkg_version is source_version, the tag's, with a "-" made
+# %%{_sourcedir}. Without the defines, as in a rebuild of the source package
+# (mock, Copr), wpewebkit is wpewebkit-fedora<release> of the system it is
+# built for. pkg_version is source_version, the tag's, with a "-" made
 # "~": a release candidate sorts before its release.
 #
 # The shop's pages need WPE WebKit 2.54, which Fedora does not ship: the
@@ -14,6 +16,7 @@
 # Cargo strips the programs (profile.release.strip).
 %global debug_package %{nil}
 %global wpe_prefix /usr/lib/openbattlenet/wpewebkit
+%{!?wpewebkit:%global wpewebkit wpewebkit-fedora%{?fedora}}
 # Its WPE WebKit is for openbnet-webpane: not offered to other packages.
 %global __provides_exclude_from ^%{wpe_prefix}/.*$
 %global __requires_exclude ^libWPEWebKit-2\\.0\\.so.*$
