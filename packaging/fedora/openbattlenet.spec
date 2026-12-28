@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Built by .github/workflows/release.yml:
-#   rpmbuild -bb --define "pkg_version 0.1.0" --define "source_version 0.1.0" \
+#   rpmbuild -bb --define "pkg_version 0.1.1" --define "source_version 0.1.1" \
 #       --define "wpewebkit wpewebkit-fedora44" packaging/fedora/openbattlenet.spec
 # with the source tarball, openbnet-gamelogin.exe and <wpewebkit>.tar.gz in
 # %%{_sourcedir}. pkg_version is source_version, the tag's, with a "-" made
@@ -19,7 +19,7 @@
 %global __requires_exclude ^libWPEWebKit-2\\.0\\.so.*$
 
 Name:           openbattlenet
-Version:        %{?pkg_version}%{!?pkg_version:0.1.0}
+Version:        %{?pkg_version}%{!?pkg_version:0.1.1}
 %{!?source_version:%global source_version %{version}}
 Release:        1%{?dist}
 Summary:        Unofficial launcher for Battle.net games

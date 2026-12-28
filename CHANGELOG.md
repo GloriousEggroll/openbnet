@@ -3,6 +3,27 @@
 All notable changes to OpenBattlenet. Each release's section is also its
 release notes on GitHub.
 
+## 0.1.1 — 2026-12-28
+
+### Fixes
+
+- Web pages, the shop among them, load on Fedora and Arch systems where
+  `/usr/sbin` is still a folder of its own. WebKit looked for its sandbox
+  helpers there; it now uses `/usr/bin`, where their packages put them.
+- Battle.net's checkpoints no longer ask for the password every time
+  OpenBattlenet has been closed for a while. It keeps one device id for each
+  sign-in, in the keyring, and deletes it at sign-out. Sign out and in once
+  for it to take effect. A checkpoint can still ask once when the sign-in
+  window opens on a monitor of another resolution or scaling. Thanks to
+  @VikingOwl91 (#57).
+- Shop pages no longer hang until "no answer within 30 s" when WebKit does
+  not report the end of a page. Thanks to @VikingOwl91 (#58).
+
+### Packaging
+
+- The release checks the installed packages with their documentation, and
+  that WebKit runs its sandbox helpers from `/usr/bin`.
+
 ## 0.1.0 — 2026-12-25
 
 The first release. OpenBattlenet is early software: much of it has had little

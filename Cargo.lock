@@ -3146,7 +3146,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openbnet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "flate2",
@@ -3184,7 +3184,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-account"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "openbnet-core",
@@ -3201,7 +3201,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-content"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "md-5",
@@ -3214,7 +3214,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "md-5",
@@ -3227,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-gamelogin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3236,7 +3236,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-install"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "openbnet-core",
@@ -3251,7 +3251,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-pane"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iced",
  "libc",
@@ -3266,7 +3266,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-runner"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "rustix 1.1.6",
@@ -3278,14 +3278,14 @@ dependencies = [
 
 [[package]]
 name = "openbnet-social"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "openbnet-account",
 ]
 
 [[package]]
 name = "openbnet-tact"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "hex",
@@ -3298,7 +3298,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-voice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "libc",
@@ -3313,7 +3313,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-weblogin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -3326,7 +3326,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-webpane"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gio",
  "glib",
@@ -3339,7 +3339,7 @@ dependencies = [
 
 [[package]]
 name = "openbnet-webview"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-channel",
  "gtk4",
