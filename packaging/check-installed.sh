@@ -27,6 +27,18 @@ for file in bin/openbattlenet libexec/openbnet/openbnet-webview \
 done
 [ -d "$prefix/lib/openbattlenet/wpewebkit" ] || fail "missing $prefix/lib/openbattlenet/wpewebkit"
 
+# The sandbox's helpers, by the paths WebKit was built with: they are where
+# their packages put them, and not by a way that only the build image has.
+webkit=$prefix/lib/openbattlenet/wpewebkit/lib/libWPEWebKit-2.0.so
+for helper in bwrap xdg-dbus-proxy; do
+    [ -f "$webkit" ] || break
+    path=$(grep -a -o -E "/[a-z/]+/$helper" "$webkit" | head -n1 || true)
+    case $path in
+        /usr/bin/"$helper") [ -x "$path" ] || fail "$path is not installed" ;;
+        *) fail "WebKit runs $helper as ${path:-?}, not /usr/bin/$helper" ;;
+    esac
+done
+
 # Every ELF file: the programs, and WPE WebKit's libraries and processes.
 places=
 for place in bin/openbattlenet libexec/openbnet lib/openbattlenet; do
