@@ -6,7 +6,7 @@ use super::settings::{explain, grey, pick, section};
 use super::{bold, caption};
 use crate::app::{App, ClientOption, Message, SettingList};
 use crate::model::MenuEntry;
-use crate::settings::{OnClose, OnLaunch, StartPage};
+use crate::settings::{OnClose, OnLaunch, SIZES, StartPage};
 use crate::look::{Layout, Shade};
 use crate::theme;
 
@@ -93,6 +93,11 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
         .into_iter()
         .map(|one| entry(one.name(), one == client.layout, ClientOption::Layout(one)))
         .collect();
+    let size = |percent: u16| t!("{percent}%", percent = percent);
+    let sizes = SIZES
+        .into_iter()
+        .map(|one| entry(&size(one), one == client.size(), ClientOption::Size(one)))
+        .collect();
     let launch = OnLaunch::ALL
         .into_iter()
         .map(|one| entry(one.name(), one == client.on_launch, ClientOption::OnLaunch(one)))
@@ -117,6 +122,7 @@ pub(super) fn page(app: &App) -> Element<'_, Message> {
     let general = column![
         section(t!("General")),
         choose(app, t!("LAYOUT"), SettingList::Layout, client.layout.name(), layouts),
+        choose(app, t!("INTERFACE SIZE"), SettingList::Size, &size(client.size()), sizes),
         choose(app, t!("APP LANGUAGE"), SettingList::Language, language.name, languages),
         choose(
             app,

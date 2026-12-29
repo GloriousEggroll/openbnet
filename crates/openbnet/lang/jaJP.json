@@ -1040,5 +1040,7 @@
   "Downloading pre-release content": "リリース前のコンテンツをダウンロード中",
   "The download stopped": "ダウンロードが停止しました",
   "Cancel the download": "ダウンロードをキャンセル",
-  "Waits until {time}": "{time}まで待機します"
+  "Waits until {time}": "{time}まで待機します",
+  "INTERFACE SIZE": "インターフェースのサイズ",
+  "{percent}%": "{percent}%"
 }

@@ -1,7 +1,7 @@
 # Vendored crates
 
 `iced_winit` is version 0.14.1 from crates.io (MIT, (c) the authors of
-[iced](https://github.com/iced-rs/iced)) with two changes, marked with
+[iced](https://github.com/iced-rs/iced)) with three changes, marked with
 `openbnet:`.
 
 The first is an addition to `src/lib.rs`: `on_created`, which shows a new window to the
@@ -16,6 +16,12 @@ arrives just then is dropped by libwayland together with its object id, and the
 next one ends the program: "not a valid new object id, message data_offer". It
 happened when the window of the first start closed.
 
-On an update of iced, copy the new version and make both changes again. If iced
-can set the parent of a window by itself by then, or keeps its clipboard, leave
-out that one.
+The third, in `src/conversion.rs`, is that a new window's smallest and largest
+size, and the size it is centred by, are multiplied by the program's scale
+factor, as its size is. The original takes them as they are, so with openbnet's
+interface size above 100 % a window could be made smaller than its view and
+opened off centre.
+
+On an update of iced, copy the new version and make the changes again. If iced
+can set the parent of a window by itself by then, keeps its clipboard, or
+scales those sizes, leave out that one.

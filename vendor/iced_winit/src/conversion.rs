@@ -55,23 +55,27 @@ pub fn window_attributes(
         .with_window_level(window_level(settings.level))
         .with_visible(settings.visible);
 
-    if let Some(position) =
-        position(primary_monitor.as_ref(), settings.size, settings.position)
-    {
+    // openbnet: the sizes below are in the program's own units too, as the
+    // size above; they were taken for the desktop's.
+    if let Some(position) = position(
+        primary_monitor.as_ref(),
+        settings.size * scale_factor,
+        settings.position,
+    ) {
         attributes = attributes.with_position(position);
     }
 
     if let Some(min_size) = settings.min_size {
         attributes = attributes.with_min_inner_size(winit::dpi::LogicalSize {
-            width: min_size.width,
-            height: min_size.height,
+            width: min_size.width * scale_factor,
+            height: min_size.height * scale_factor,
         });
     }
 
     if let Some(max_size) = settings.max_size {
         attributes = attributes.with_max_inner_size(winit::dpi::LogicalSize {
-            width: max_size.width,
-            height: max_size.height,
+            width: max_size.width * scale_factor,
+            height: max_size.height * scale_factor,
         });
     }
 

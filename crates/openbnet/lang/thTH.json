@@ -1040,5 +1040,7 @@
   "Downloading pre-release content": "กำลังดาวน์โหลดเนื้อหาก่อนเปิดตัว",
   "The download stopped": "การดาวน์โหลดหยุดลง",
   "Cancel the download": "ยกเลิกการดาวน์โหลด",
-  "Waits until {time}": "รอจนถึง {time}"
+  "Waits until {time}": "รอจนถึง {time}",
+  "INTERFACE SIZE": "ขนาดอินเทอร์เฟซ",
+  "{percent}%": "{percent}%"
 }

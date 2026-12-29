@@ -340,6 +340,7 @@ pub enum SettingsPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingList {
     Layout,
+    Size,
     Language,
     OnLaunch,
     OnClose,
@@ -362,6 +363,8 @@ pub enum ClientOption {
     AutostartHidden(bool),
     StartPage(StartPage),
     SeveralInstances(bool),
+    /// "INTERFACE SIZE", in percent.
+    Size(u16),
     /// Switching it on asks first, see [`Message::ConfirmServices`].
     OnlineServices(bool),
 }
@@ -1315,7 +1318,7 @@ pub enum Message {
     ReloadNotes,
     NotesInBrowser,
     /// A window has another size, so it may be maximised or no longer.
-    Resized(window::Id),
+    Resized(window::Id, Size),
     Maximized(window::Id, bool),
     /// One of openbnet's windows has the keyboard again.
     Focused,
@@ -1354,6 +1357,8 @@ pub fn unix_now() -> u64 {
 
 pub struct App {
     pub settings: Settings,
+    /// openbnet's windows, as they were opened and are now.
+    shapes: HashMap<window::Id, Shape>,
     pub paths: Paths,
     pub(crate) transport: HttpTransport,
     /// For pictures, news and pages.
@@ -1631,6 +1636,14 @@ fn refused_request(code: Option<u32>, target: &str) -> String {
     }
 }
 
+/// A window's size now, and its smallest, in the units its view is made in:
+/// those of an interface size of 100 %.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shape {
+    size: Size,
+    min: Option<Size>,
+}
+
 fn own_window(size: Size, min_size: Size, resizable: bool) -> window::Settings {
     let icon = notify::rasterize(crate::ICON, 64)
         .and_then(|(width, height, rgba)| window::icon::from_rgba(rgba, width, height).ok());
@@ -1679,6 +1692,7 @@ impl App {
         let downloads = Downloads::restore(&settings.downloads);
         App {
             settings,
+            shapes: HashMap::new(),
             paths,
             transport,
             web_transport,
@@ -1883,7 +1897,7 @@ impl App {
         self.setup = Some(crate::setup::Setup::new(&self.settings));
         self.look_for_network();
         let size = crate::view::SETUP_SIZE;
-        let (id, open) = window::open(own_window(size, size, false));
+        let (id, open) = self.open_window(own_window(size, size, false));
         self.setup_window = Some(id);
         open.discard()
     }
@@ -1925,7 +1939,7 @@ impl App {
             window::close_events().map(Message::WindowClosed),
             window::close_requests().map(Message::CloseRequested),
             tray_events(),
-            window::resize_events().map(|(id, _)| Message::Resized(id)),
+            window::resize_events().map(|(id, size)| Message::Resized(id, size)),
             iced::event::listen_with(|event, status, _| match (event, status) {
                 (Input::Window(window::Event::Focused), _) => Some(Message::Focused),
                 (
@@ -3068,7 +3082,7 @@ impl App {
     /// is about to bring a new session.
     /// The client's own window, with nothing loaded in it yet.
     fn open_client_window(&mut self) -> Task<Message> {
-        let (id, open) = window::open(window::Settings {
+        let (id, open) = self.open_window(window::Settings {
             // Its X may mean the system tray.
             exit_on_close_request: false,
             ..own_window(Size::new(1280.0, 800.0), Size::new(1024.0, 640.0), true)
@@ -3250,6 +3264,10 @@ impl App {
                 return self.save_autostart();
             }
             ClientOption::StartPage(choice) => client.start_page = choice,
+            ClientOption::Size(size) => {
+                client.size = (size != 100).then_some(size);
+                return Task::batch([self.saved_changes(), self.keep_window_sizes()]);
+            }
             ClientOption::SeveralInstances(on) => client.several_instances = on,
             // Only once the user has read what it means.
             ClientOption::OnlineServices(true) => {
@@ -3287,7 +3305,12 @@ impl App {
         self.settings.client = crate::settings::ClientSettings { language, ..Default::default() };
         look::set(self.settings.client.layout);
         // The services are off again too, as at first.
-        Task::batch([self.apply_services(), self.save_autostart(), self.load_pictures()])
+        Task::batch([
+            self.apply_services(),
+            self.save_autostart(),
+            self.load_pictures(),
+            self.keep_window_sizes(),
+        ])
     }
 
     fn save_autostart(&mut self) -> Task<Message> {
@@ -3783,7 +3806,7 @@ impl App {
                     return Task::none();
                 }
                 let size = crate::view::AVATAR_PICKER_SIZE;
-                let (id, open) = window::open(own_window(size, size, false));
+                let (id, open) = self.open_window(own_window(size, size, false));
                 self.avatar_picker =
                     Some(AvatarPicker { window: id, game: None, games: Vec::new() });
                 self.refresh_avatar_picker();
@@ -3847,7 +3870,7 @@ impl App {
                     return window::gain_focus(add.window);
                 }
                 let size = crate::view::ADD_FRIEND_SIZE;
-                let (id, open) = window::open(own_window(size, size, false));
+                let (id, open) = self.open_window(own_window(size, size, false));
                 self.add_friend = Some(AddFriend {
                     window: id,
                     target: String::new(),
@@ -5159,7 +5182,7 @@ impl App {
                     return window::gain_focus(window.window);
                 }
                 let size = crate::view::SENT_REQUESTS_SIZE;
-                let (id, open) = window::open(own_window(size, Size::new(320.0, 240.0), true));
+                let (id, open) = self.open_window(own_window(size, Size::new(320.0, 240.0), true));
                 self.sent_requests = Some(SentRequests { window: id, items });
                 open.discard()
             }
@@ -7081,6 +7104,7 @@ impl App {
             }
             Message::WindowClosed(id) => {
                 parent::closing(id);
+                self.shapes.remove(&id);
                 // openbnet forgets a window before closing it itself, so only
                 // windows the user closed are still known here.
                 let which = if self.client_window == Some(id) {
@@ -7177,7 +7201,10 @@ impl App {
                 Some(notes) => open_in_browser(notes.url.clone()),
                 None => Task::none(),
             },
-            Message::Resized(id) => {
+            Message::Resized(id, size) => {
+                if let Some(shape) = self.shapes.get_mut(&id) {
+                    shape.size = size;
+                }
                 window::is_maximized(id).map(move |maximized| Message::Maximized(id, maximized))
             }
             Message::Maximized(id, maximized) => {
@@ -7229,6 +7256,37 @@ impl App {
                 Task::batch(tasks)
             }
         }
+    }
+
+    /// How much larger than the desktop gives it openbnet draws, by
+    /// "INTERFACE SIZE"; for every window.
+    pub fn scale_factor(&self, _: window::Id) -> f32 {
+        f32::from(self.settings.client.size()) / 100.0
+    }
+
+    /// Opens a window, and keeps what it is opened with.
+    fn open_window(&mut self, settings: window::Settings) -> (window::Id, Task<window::Id>) {
+        let shape = Shape { size: settings.size, min: settings.min_size };
+        let (id, open) = window::open(settings);
+        self.shapes.insert(id, shape);
+        (id, open)
+    }
+
+    /// After a change of the interface size: the windows keep their size in
+    /// the units their views are made in, and so grow or shrink on screen.
+    /// iced takes the new size for these.
+    fn keep_window_sizes(&self) -> Task<Message> {
+        Task::batch(self.shapes.iter().flat_map(|(&id, shape)| {
+            let resize = (!self.is_maximized(id)).then(|| window::resize(id, shape.size));
+            [Some(window::set_min_size(id, shape.min)), resize].into_iter().flatten()
+        }))
+    }
+
+    fn is_maximized(&self, id: window::Id) -> bool {
+        (self.client_window == Some(id) && self.maximized)
+            || self.notes.as_ref().is_some_and(|notes| notes.window == id && notes.maximized)
+            || (self.chats.window == Some(id) && self.chats.maximized)
+            || self.chats.popouts.iter().any(|popout| popout.window == id && popout.maximized)
     }
 
     fn window(&self, which: Window) -> Option<window::Id> {
@@ -7399,7 +7457,7 @@ impl App {
             }
             Action::OpenLogin => {
                 let size = crate::view::LOGIN_SIZE;
-                let (id, open) = window::open(own_window(size, size, false));
+                let (id, open) = self.open_window(own_window(size, size, false));
                 self.login_window = Some(id);
                 open.discard()
             }
@@ -7558,7 +7616,7 @@ impl App {
         if let Some(id) = self.chats.window {
             return window::gain_focus(id);
         }
-        let (id, open) = window::open(own_window(
+        let (id, open) = self.open_window(own_window(
             crate::view::CHATS_SIZE,
             Size::new(520.0, 340.0),
             true,
@@ -7573,7 +7631,7 @@ impl App {
         if let Some(popout) = self.chats.popout(peer) {
             return window::gain_focus(popout.window);
         }
-        let (id, open) = window::open(own_window(
+        let (id, open) = self.open_window(own_window(
             crate::view::POPOUT_SIZE,
             Size::new(280.0, 300.0),
             true,
@@ -7961,7 +8019,7 @@ impl App {
             return window::gain_focus(profile.window);
         }
         let size = crate::view::PROFILE_SIZE;
-        let (id, open) = window::open(own_window(size, size, false));
+        let (id, open) = self.open_window(own_window(size, size, false));
         self.profile = Some(ProfileWindow::new(id, friend));
         open.discard()
     }
@@ -7977,7 +8035,7 @@ impl App {
             true,
         );
         settings.position = window::Position::Default;
-        let (id, open) = window::open(settings);
+        let (id, open) = self.open_window(settings);
         self.friends_window = Some(id);
         open.discard()
     }
@@ -8001,7 +8059,7 @@ impl App {
             return window::gain_focus(of.window);
         }
         let size = crate::view::FRIENDS_OF_SIZE;
-        let (id, open) = window::open(own_window(size, size, false));
+        let (id, open) = self.open_window(own_window(size, size, false));
         self.friends_of = Some(fresh(id));
         Task::batch([
             open.discard(),
@@ -8432,7 +8490,7 @@ impl App {
     fn open_notes(&mut self, name: String, url: String) -> Task<Message> {
         let earlier = self.close_notes().map_or_else(Task::none, close_window);
         let (id, open) =
-            window::open(own_window(crate::view::NOTES_SIZE, Size::new(420.0, 260.0), true));
+            self.open_window(own_window(crate::view::NOTES_SIZE, Size::new(420.0, 260.0), true));
         let mut web = Web::default();
         let number = web.restart(WebPage::Home);
         self.notes = Some(Notes {
@@ -14019,6 +14077,29 @@ mod notify_tests {
         assert!(app.setup.is_none() && !app.store.uses_services());
         let kept = Settings::load(&app.paths.settings);
         assert!(kept.set_up && !kept.client.online_services && !kept.voice.enabled);
+    }
+
+    #[test]
+    fn the_interface_size_is_kept_and_the_windows_keep_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        assert_eq!(app.scale_factor(window::Id::unique()), 1.0);
+        let (id, _) = app.open_window(own_window(
+            Size::new(1280.0, 800.0),
+            Size::new(1024.0, 640.0),
+            true,
+        ));
+        send(&mut app, Message::Resized(id, Size::new(1300.0, 820.0)));
+        send(&mut app, Message::ClientOption(ClientOption::Size(150)));
+        assert_eq!(app.scale_factor(id), 1.5);
+        assert_eq!(Settings::load(&app.paths.settings).client.size, Some(150));
+        // In the units of the views: iced makes them larger on screen.
+        let shape = Shape { size: Size::new(1300.0, 820.0), min: Some(Size::new(1024.0, 640.0)) };
+        assert_eq!(app.shapes.get(&id), Some(&shape));
+        send(&mut app, Message::ClientOption(ClientOption::Size(100)));
+        assert_eq!(app.settings.client.size, None);
+        send(&mut app, Message::WindowClosed(id));
+        assert!(!app.shapes.contains_key(&id));
     }
 
     #[test]

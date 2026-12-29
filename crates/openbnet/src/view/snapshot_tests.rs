@@ -3460,6 +3460,8 @@ fn app_page(app: &mut App) {
     render(app, "app-settings-languages");
     app.menu = Some(Menu::Setting(SettingList::OnLaunch));
     render(app, "app-settings-launch");
+    app.menu = Some(Menu::Setting(SettingList::Size));
+    render(app, "app-settings-sizes");
     app.menu = None;
     app.settings.client.language = Some("deDE".to_owned());
     app.settings.client.on_launch = OnLaunch::Exit;

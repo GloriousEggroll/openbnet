@@ -81,6 +81,7 @@ fn main() -> iced::Result {
     let ended = iced::daemon(app::App::boot, app::App::update, app::App::view)
         .title(app::App::title)
         .subscription(app::App::subscription)
+        .scale_factor(app::App::scale_factor)
         .theme(|_: &app::App, _| theme::theme())
         // The windows draw their own background, with round corners.
         .style(|_, _| theme::window())

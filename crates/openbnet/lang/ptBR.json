@@ -1052,5 +1052,7 @@
   "Downloading pre-release content": "Baixando conteúdo de pré-lançamento",
   "The download stopped": "O download parou",
   "Cancel the download": "Cancelar o download",
-  "Waits until {time}": "Aguarda até {time}"
+  "Waits until {time}": "Aguarda até {time}",
+  "INTERFACE SIZE": "TAMANHO DA INTERFACE",
+  "{percent}%": "{percent}%"
 }

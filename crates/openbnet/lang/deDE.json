@@ -1052,5 +1052,7 @@
   "Downloading pre-release content": "Vorabinhalte werden heruntergeladen",
   "The download stopped": "Der Download wurde unterbrochen",
   "Cancel the download": "Download abbrechen",
-  "Waits until {time}": "Wartet bis {time}"
+  "Waits until {time}": "Wartet bis {time}",
+  "INTERFACE SIZE": "GRÖSSE DER OBERFLÄCHE",
+  "{percent}%": "{percent} %"
 }
