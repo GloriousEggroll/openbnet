@@ -1064,5 +1064,7 @@
   "Downloading pre-release content": "Pobieranie zawartości przedpremierowej",
   "The download stopped": "Pobieranie zostało przerwane",
   "Cancel the download": "Anuluj pobieranie",
-  "Waits until {time}": "Czeka do {time}"
+  "Waits until {time}": "Czeka do {time}",
+  "INTERFACE SIZE": "ROZMIAR INTERFEJSU",
+  "{percent}%": "{percent}%"
 }

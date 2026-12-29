@@ -1064,5 +1064,7 @@
   "Downloading pre-release content": "Загрузка предварительных материалов",
   "The download stopped": "Загрузка остановлена",
   "Cancel the download": "Отменить загрузку",
-  "Waits until {time}": "Ждёт до {time}"
+  "Waits until {time}": "Ждёт до {time}",
+  "INTERFACE SIZE": "РАЗМЕР ИНТЕРФЕЙСА",
+  "{percent}%": "{percent}%"
 }

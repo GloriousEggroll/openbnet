@@ -1040,5 +1040,7 @@
   "Downloading pre-release content": "출시 전 콘텐츠 다운로드 중",
   "The download stopped": "다운로드가 중단되었습니다",
   "Cancel the download": "다운로드 취소",
-  "Waits until {time}": "{time}까지 대기"
+  "Waits until {time}": "{time}까지 대기",
+  "INTERFACE SIZE": "인터페이스 크기",
+  "{percent}%": "{percent}%"
 }

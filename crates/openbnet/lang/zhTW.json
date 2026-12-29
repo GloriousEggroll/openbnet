@@ -1040,5 +1040,7 @@
   "Downloading pre-release content": "正在下載預先釋出內容",
   "The download stopped": "下載已停止",
   "Cancel the download": "取消下載",
-  "Waits until {time}": "等待至 {time}"
+  "Waits until {time}": "等待至 {time}",
+  "INTERFACE SIZE": "介面大小",
+  "{percent}%": "{percent}%"
 }

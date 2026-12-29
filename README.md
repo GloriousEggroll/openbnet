@@ -415,6 +415,12 @@ Settings → App → LAYOUT chooses how the client looks, at once:
 The button at the bottom of the left bar folds it to its icons, as the one under
 the friends does with them.
 
+Settings → App → INTERFACE SIZE makes everything larger than the desktop's
+scale gives it, from 100 % to 250 %, in both looks and in all of openbnet's
+windows, the shop's pages included. Use it where the desktop is at 100 % on a
+large screen. The windows keep their size in the client's own units, so they
+grow with it.
+
 The friends list is at the right in both, and the chats window is arranged
 alike. `src/look.rs` has the choice and the
 colours: those of the second are written down, and the first has the same ones

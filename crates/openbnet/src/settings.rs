@@ -135,12 +135,18 @@ pub struct Installer {
     pub expansion: bool,
 }
 
+/// The interface sizes to choose from, in percent.
+pub const SIZES: [u16; 7] = [100, 110, 125, 150, 175, 200, 250];
+
 /// Settings › App, as in the official client.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClientSettings {
     /// openbnet's own look, or one after the official client.
     pub layout: Layout,
+    /// "INTERFACE SIZE", in percent of the size the desktop gives; `None`
+    /// is 100. Not in the official client, which takes the desktop's.
+    pub size: Option<u16>,
     /// Such as `enUS`, which it is when not chosen.
     pub language: Option<String>,
     pub on_launch: OnLaunch,
@@ -164,6 +170,13 @@ pub struct ClientSettings {
 impl ClientSettings {
     pub fn language(&self) -> &str {
         self.language.as_deref().unwrap_or("enUS")
+    }
+
+    /// The interface size to offer: one of [`SIZES`], as a saved one that
+    /// is not is taken for the nearest.
+    pub fn size(&self) -> u16 {
+        let wanted = self.size.unwrap_or(100);
+        SIZES.into_iter().min_by_key(|size| size.abs_diff(wanted)).unwrap_or(100)
     }
 }
 
@@ -575,6 +588,21 @@ pub fn short_name(name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_interface_size_is_one_to_choose() {
+        let mut client = ClientSettings::default();
+        assert_eq!(client.size(), 100);
+        client.size = Some(125);
+        assert_eq!(client.size(), 125);
+        // Written by hand, or offered no more.
+        client.size = Some(130);
+        assert_eq!(client.size(), 125);
+        client.size = Some(900);
+        assert_eq!(client.size(), 250);
+        client.size = Some(0);
+        assert_eq!(client.size(), 100);
+    }
 
     fn protons(names: &[&str]) -> Vec<Proton> {
         names
