@@ -377,7 +377,12 @@ fn typing() {
     f.title("=aにé");
     f.pane.commit_text("日本");
     f.title("=a日本é");
-    assert!(f.log.iter().any(|event| matches!(event, Event::TextInput(Some(_)))));
+    // Where the text goes, for an input method; WebKit tells it in its own
+    // time, which can be after the title.
+    let placed = |event: &Event| matches!(event, Event::TextInput(Some(_)));
+    if !f.log.iter().any(placed) {
+        f.wait("the place of the text", |event| placed(event).then_some(()));
+    }
 }
 
 #[test]
