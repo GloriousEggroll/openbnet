@@ -309,6 +309,67 @@ jobs:
           path: out/*.pkg.tar.zst
           if-no-files-found: error
 
+  flatpak:
+    name: Flatpak
+    needs: [source, gamelogin]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+      - uses: actions/download-artifact@v8
+        with:
+          name: gamelogin
+      - name: Tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream \
+            python3-pip
+          flatpak remote-add --user --if-not-exists flathub \
+            https://flathub.org/repo/flathub.flatpakrepo
+          python3 -m pip install --user tomlkit aiohttp
+          curl -fsSL \
+            https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py \
+            -o "$RUNNER_TEMP/flatpak-cargo-generator.py"
+      - name: Build
+        run: |
+          tar xf openbattlenet-*.tar.gz
+          cd openbattlenet-${{ needs.source.outputs.version }}
+          cp "$GITHUB_WORKSPACE/openbnet-gamelogin.exe" .
+          python3 "$RUNNER_TEMP/flatpak-cargo-generator.py" Cargo.lock \
+            -o packaging/flatpak/cargo-sources.json
+          flatpak-builder --force-clean --user --install-deps-from=flathub \
+            --disable-rofiles-fuse --repo="$GITHUB_WORKSPACE/flatpak-repo" \
+            "$GITHUB_WORKSPACE/build-dir" \
+            packaging/flatpak/io.github.gloriouseggroll.OpenBattlenet.yml
+          mkdir "$GITHUB_WORKSPACE/out"
+          flatpak build-bundle "$GITHUB_WORKSPACE/flatpak-repo" \
+            "$GITHUB_WORKSPACE/out/openbattlenet-${{ needs.source.outputs.version }}-x86_64.flatpak" \
+            io.github.gloriouseggroll.OpenBattlenet
+      - name: Check
+        run: |
+          flatpak install --user --reinstall --no-deps "$GITHUB_WORKSPACE/flatpak-repo" \
+            io.github.gloriouseggroll.OpenBattlenet
+          flatpak run --command=sh io.github.gloriouseggroll.OpenBattlenet -c '
+            for file in /app/bin/openbattlenet /app/libexec/openbnet/openbnet-webview \
+              /app/libexec/openbnet/openbnet-voice /app/libexec/openbnet/openbnet-gamelogin.exe; do
+              test -f "$file" || { echo "missing $file"; exit 1; }
+            done
+            for file in /app/bin/openbattlenet /app/libexec/openbnet/openbnet-webview \
+              /app/libexec/openbnet/openbnet-voice; do
+              if ldd "$file" | grep -q "not found"; then
+                ldd "$file" | grep "not found"
+                exit 1
+              fi
+            done
+          '
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: out/*.flatpak
+          if-no-files-found: error
+
   check:
     name: Installed on ${{ matrix.id }}
     needs: [source, fedora, ubuntu, arch]
@@ -388,7 +449,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [source, check, nix]
+    needs: [source, check, nix, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -414,6 +475,10 @@ jobs:
         with:
           path: packages
           name: arch
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          name: flatpak
       - uses: actions/download-artifact@v8
         with:
           path: packages

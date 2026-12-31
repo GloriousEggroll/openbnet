@@ -162,10 +162,15 @@ Each release on GitHub has packages for x86_64, built by
 | Fedora 44, 45 | `openbattlenet-<version>-1.fc<release>.x86_64.rpm` |
 | Ubuntu 26.04, 26.10 | `openbattlenet_<version>-1~ubuntu<release>_amd64.deb` |
 | Arch Linux | `openbattlenet-<version>-1-x86_64.pkg.tar.zst` |
+| Linux (Flatpak) | `openbattlenet-<version>-x86_64.flatpak` |
+
+The Flatpak, `io.github.gloriouseggroll.OpenBattlenet`, uses the GNOME
+runtime's python3, GTK 4 and WebKitGTK 6.0, and the desktop keyring. It does
+not bring WPE WebKit yet: the shop's pages open in the browser.
 
 The shop's pages need WPE WebKit 2.54, which Fedora and Ubuntu do not ship:
-every package brings its own, built for that release, in
-`/usr/lib/openbattlenet/wpewebkit`, for `openbnet-webpane` alone.
+the Fedora, Ubuntu and Arch packages bring their own, built for that release,
+in `/usr/lib/openbattlenet/wpewebkit`, for `openbnet-webpane` alone.
 
 The programs go to `/usr/bin` and `/usr/libexec/openbnet`. The packaging is
 in `packaging/`; `packaging/wpewebkit/` builds the WPE WebKit release it names,
