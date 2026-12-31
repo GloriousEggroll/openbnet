@@ -162,6 +162,12 @@ Each release on GitHub has packages for x86_64, built by
 | Fedora 44, 45 | `openbattlenet-<version>-1.fc<release>.x86_64.rpm` |
 | Ubuntu 26.04, 26.10 | `openbattlenet_<version>-1~ubuntu<release>_amd64.deb` |
 | Arch Linux | `openbattlenet-<version>-1-x86_64.pkg.tar.zst` |
+| Other Linux (AppImage) | `openbattlenet-<version>-x86_64.AppImage` |
+
+The AppImage does not bring WPE WebKit: the shop's pages open in the browser.
+It uses the computer's python3, keyring, and GTK 4 and WebKitGTK 6.0 for the
+sign-in window, or the browser fallback. Run it with
+`--appimage-extract-and-run` where FUSE is not installed.
 
 The shop's pages need WPE WebKit 2.54, which Fedora and Ubuntu do not ship:
 every package brings its own, built for that release, in
