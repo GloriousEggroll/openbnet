@@ -38,12 +38,20 @@ impl Engine {
     ) {
         let physical_bounds = quad.bounds * transformation;
 
-        if !clip_bounds.intersects(&physical_bounds) {
+        // openbnet: the shadow is painted beyond the quad, so it counts here.
+        let visible_bounds = if quad.shadow.color.a > 0.0 {
+            physical_bounds.expand(
+                (quad.shadow.offset.x.abs().max(quad.shadow.offset.y.abs())
+                    + quad.shadow.blur_radius)
+                    * transformation.scale_factor(),
+            )
+        } else {
+            physical_bounds
+        };
+
+        if !clip_bounds.intersects(&visible_bounds) {
             return;
         }
-
-        let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-            .then_some(clip_mask as &_);
 
         let transform = into_transform(transformation);
 
@@ -139,10 +147,15 @@ impl Engine {
                     pixmap.as_ref(),
                     &tiny_skia::PixmapPaint::default(),
                     tiny_skia::Transform::default(),
-                    None,
+                    // openbnet: only where the frame is drawn anew. Without
+                    // it, the shadow adds up with every partial redraw.
+                    Some(clip_mask),
                 );
             }
         }
+
+        let clip_mask = (!physical_bounds.is_within(&clip_bounds))
+            .then_some(clip_mask as &_);
 
         pixels.fill_path(
             &path,

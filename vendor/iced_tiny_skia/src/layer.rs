@@ -218,11 +218,25 @@ impl Layer {
             &previous.quads,
             &current.quads,
             |(quad, _)| {
-                quad.bounds
-                    .expand(1.0)
-                    .intersection(&current.bounds)
-                    .into_iter()
-                    .collect()
+                let Some(bounds) =
+                    quad.bounds.expand(1.0).intersection(&current.bounds)
+                else {
+                    return vec![];
+                };
+
+                // openbnet: a quad's shadow changes along with it.
+                vec![if quad.shadow.color.a > 0.0 {
+                    bounds.expand(
+                        quad.shadow
+                            .offset
+                            .x
+                            .abs()
+                            .max(quad.shadow.offset.y.abs())
+                            + quad.shadow.blur_radius,
+                    )
+                } else {
+                    bounds
+                }]
             },
             |(quad_a, background_a), (quad_b, background_b)| {
                 quad_a == quad_b && background_a == background_b
