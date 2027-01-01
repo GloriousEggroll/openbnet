@@ -10,7 +10,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::{Error, Launch};
 
@@ -64,13 +64,17 @@ pub fn install_helper(data_dir: &Path) -> Option<PathBuf> {
     Some(target)
 }
 
+/// How far the clock that files are stamped by may be behind [`SystemTime::now`]:
+/// a tick of the kernel, 10 ms at most.
+const FILE_CLOCK_LAG: Duration = Duration::from_millis(10);
+
 /// Whether World of Warcraft (`exe`), started at `since`, wrote that the
 /// server did not accept its token and wanted a web sign-in instead.
 pub fn wow_refused_login(exe: &Path, since: SystemTime) -> bool {
     let log = exe.with_file_name("Logs").join("Connection.log");
     let fresh = fs::metadata(&log)
         .and_then(|meta| meta.modified())
-        .is_ok_and(|modified| modified >= since);
+        .is_ok_and(|modified| modified + FILE_CLOCK_LAG >= since);
     fresh
         && fs::read(&log).is_ok_and(|bytes| {
             String::from_utf8_lossy(&bytes).contains("external challenge received")
@@ -233,7 +237,7 @@ pub fn diablo4_refused_login(exe: &Path, since: SystemTime) -> bool {
     let log = exe.with_file_name("FenrisDebug.txt");
     let fresh = fs::metadata(&log)
         .and_then(|meta| meta.modified())
-        .is_ok_and(|modified| modified >= since);
+        .is_ok_and(|modified| modified + FILE_CLOCK_LAG >= since);
     fresh
         && fs::read(&log).is_ok_and(|bytes| {
             let text = String::from_utf8_lossy(&bytes);
