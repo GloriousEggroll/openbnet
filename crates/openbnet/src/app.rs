@@ -1015,6 +1015,10 @@ pub enum Message {
         event: LaunchEvent,
     },
     UmuResolved(Result<String, String>),
+    /// What the window draws on; see [`crate::display`].
+    DisplayProbed(Result<crate::display::DisplayInfo, String>),
+    /// Which renderer iced has settled on, among other things.
+    RendererKnown(iced::system::Information),
     Notified(Outcome),
     CloseToast(u64),
     OpenLog(PathBuf),
@@ -1416,6 +1420,12 @@ pub struct App {
     next_toast: u64,
     /// `None` until resolved.
     pub umu: Option<Result<String, String>>,
+    /// `None` until probed; see [`crate::display`].
+    pub display: Option<crate::display::DisplayInfo>,
+    /// The renderer in use and what it draws with, as iced reports them, such
+    /// as `Vulkan` and the GPU's name, or `tiny-skia` and `CPU`. `None` until
+    /// the About page has asked.
+    pub renderer: Option<(String, String)>,
     /// A folder dialog is open.
     pub locating: bool,
     /// What the login server said when asked for the login of a game the
@@ -1725,6 +1735,8 @@ impl App {
             remove: None,
             next_toast: 0,
             umu: None,
+            display: None,
+            renderer: None,
             locating: false,
             game_pass: BTreeMap::new(),
             flow: Flow::default(),
@@ -1851,6 +1863,11 @@ impl App {
             Message::UmuResolved,
         );
 
+        let display = Task::perform(
+            backend::blocking(|| Ok(crate::display::probe())),
+            Message::DisplayProbed,
+        );
+
         let store = app.store.clone();
         let account = Task::perform(
             backend::blocking(move || Ok(backend::saved_account(&store))),
@@ -1888,7 +1905,7 @@ impl App {
             helper
         };
         let setup = if app.settings.set_up { Task::none() } else { app.ask_setup() };
-        (app, Task::batch([check, umu, account, protons, helper, setup]))
+        (app, Task::batch([check, umu, display, account, protons, helper, setup]))
     }
 
     /// Asks the questions of the first start. Nobody signs in before they
@@ -4976,6 +4993,14 @@ impl App {
                 self.umu = Some(result);
                 failed.map_or_else(Task::none, |notice| self.notify(notice))
             }
+            Message::DisplayProbed(result) => {
+                self.display = result.ok();
+                Task::none()
+            }
+            Message::RendererKnown(information) => {
+                self.renderer = Some((information.graphics_backend, information.graphics_adapter));
+                Task::none()
+            }
             Message::Notified(Outcome::OpenLog(log)) | Message::OpenLog(log) => {
                 // From the menu beside Play.
                 self.menu = self.menu.filter(|menu| *menu != Menu::Options);
@@ -5002,6 +5027,10 @@ impl App {
             Message::ShowSettingsPage(page) => {
                 self.voice.leave();
                 self.settings_page = page;
+                // Not at the start: iced has no renderer until a window is open.
+                if page == SettingsPage::About && self.renderer.is_none() {
+                    return iced::system::information().map(Message::RendererKnown);
+                }
                 Task::none()
             }
             Message::SocialOption(option, on) => {

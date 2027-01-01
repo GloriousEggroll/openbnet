@@ -14,6 +14,7 @@ mod chat;
 mod clock;
 mod cues;
 mod desktop_icon;
+mod display;
 mod downloads;
 mod elastic;
 mod emoji;
