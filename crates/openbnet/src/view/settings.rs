@@ -596,10 +596,51 @@ fn about(app: &App) -> Element<'_, Message> {
     column![
         caption(t!("ABOUT")),
         row![icons::own(44), words].spacing(14).align_y(Alignment::Center),
+        system(app),
         sources(),
     ]
     .spacing(14)
     .into()
+}
+
+/// What the window draws on, for reporting a rendering problem: the
+/// session, the renderer iced uses, and the GPU and its outputs. HDR and
+/// VRR state are not reported by the compositor, so they are left out.
+fn system(app: &App) -> Element<'_, Message> {
+    let mut lines: Vec<String> = Vec::new();
+    match &app.display {
+        None => lines.push(t!("Display: probing…").to_owned()),
+        Some(display) => {
+            let session = match &display.desktop {
+                Some(desktop) => t!("Session: {session} ({desktop})", session = display.session, desktop = desktop),
+                None => t!("Session: {session}", session = display.session),
+            };
+            lines.push(session);
+            lines.push(match &app.renderer {
+                Some((backend, adapter)) => {
+                    t!("Renderer: {backend} ({adapter})", backend = backend, adapter = adapter)
+                }
+                None => t!("Renderer: probing…").to_owned(),
+            });
+            lines.push(match &display.gpu {
+                Some(gpu) => t!("GPU: {gpu}", gpu = gpu),
+                None => t!("GPU: not reported").to_owned(),
+            });
+            if display.outputs.is_empty() {
+                lines.push(t!("Output: not reported").to_owned());
+            }
+            for output in &display.outputs {
+                lines.push(match &output.mode {
+                    Some(mode) => t!("Output: {name}, {mode}", name = output.name, mode = mode),
+                    None => t!("Output: {name}", name = output.name),
+                });
+            }
+        }
+    }
+    lines.push(t!("Scale: {percent}%", percent = app.settings.client.size()));
+    column![caption(t!("SYSTEM")), column(lines.into_iter().map(|line| note(line))).spacing(4)]
+        .spacing(8)
+        .into()
 }
 
 /// The privacy policy, the same text as in `docs`.

@@ -31,6 +31,8 @@ iced = { version = "0.14", features = [
     "image-without-codecs",
     "markdown",
     "svg",
+    # Which renderer and adapter are in use, for Settings › About.
+    "sysinfo",
     "tokio",
 ] }
 iced_winit = "0.14"
