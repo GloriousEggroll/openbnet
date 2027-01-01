@@ -25,3 +25,18 @@ opened off centre.
 On an update of iced, copy the new version and make the changes again. If iced
 can set the parent of a window by itself by then, keeps its clipboard, or
 scales those sizes, leave out that one.
+
+`iced_tiny_skia` is version 0.14.1 from crates.io (MIT, (c) the authors of
+iced), the renderer iced falls back to when there is no usable GPU driver. It
+has three fixes for shadows, marked with `openbnet:`:
+
+- A shadow is drawn only where the window is drawn anew. In the original all
+  of it is drawn again over what is there, so a dialog darkened every time
+  something in it was hovered. iced's commit `05535598`.
+- A quad that changes has the place of its shadow drawn anew too. iced's
+  commits `669ab2bf` and `c2646f67`.
+- A shadow is drawn when only it, and not its quad, is in the part drawn anew.
+  Otherwise it is wiped there. iced's pull request #3359, open as of 2026-12.
+
+iced's `master` has replaced this renderer with `iced_vello_cpu`. Leave this
+crate out once openbnet is on a version with that one.

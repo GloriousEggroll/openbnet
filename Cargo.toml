@@ -72,6 +72,8 @@ ureq = "3"
 xkbcommon-sys = { path = "crates/openbnet-webpane/xkbcommon-sys" }
 # With one addition; see `vendor/README.md`.
 iced_winit = { path = "vendor/iced_winit" }
+# With fixes for shadows; see there too.
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 
 [profile.release]
 lto = "thin"

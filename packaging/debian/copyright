@@ -7,7 +7,7 @@ Files: *
 Copyright: 2026 The openbnet contributors
 License: GPL-3+
 
-Files: vendor/iced_winit/*
+Files: vendor/iced_winit/* vendor/iced_tiny_skia/*
 Copyright: 2019 Héctor Ramón, Iced contributors
 License: MIT
 
