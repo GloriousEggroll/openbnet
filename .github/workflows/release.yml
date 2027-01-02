@@ -325,7 +325,7 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config \
-            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev zsync
           rustup toolchain install stable --profile minimal
           rustup default stable
       - name: Build
@@ -346,7 +346,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: appimage
-          path: out/*.AppImage
+          path: |
+            out/*.AppImage
+            out/*.AppImage.zsync
           if-no-files-found: error
 
   check:

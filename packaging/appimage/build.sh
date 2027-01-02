@@ -84,15 +84,17 @@ is_appimage() {
 
 mkdir -p "$out"
 image=$out/openbattlenet-$version-x86_64.AppImage
-rm -f "$image"
+rm -f "$image" "${image}.zsync"
+update_info=${APPIMAGE_UPDATE_INFO:-gh-releases-zsync|GloriousEggroll|openbnet|latest|openbattlenet-*-x86_64.AppImage.zsync}
 # The AppImage runtime of appimagetool itself needs FUSE to mount; extracting
 # first avoids that, as on machines and runners without it.
 if is_appimage "$tool"; then
     ARCH=x86_64 VERSION="$version" APPIMAGE_EXTRACT_AND_RUN=1 \
-        "$tool" --appimage-extract-and-run --no-appstream "$appdir" "$image"
+        "$tool" --appimage-extract-and-run --no-appstream -u "$update_info" "$appdir" "$image"
 else
     ARCH=x86_64 VERSION="$version" \
-        "$tool" --no-appstream "$appdir" "$image"
+        "$tool" --no-appstream -u "$update_info" "$appdir" "$image"
 fi
 chmod 0755 "$image"
+[ -f "${image}.zsync" ] && echo "==> ${image}.zsync"
 echo "==> $image"
