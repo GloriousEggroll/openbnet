@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 const FILE: &str = "openbattlenet.desktop";
 
 /// The desktop entry that starts `program`.
-pub fn entry(program: &Path, minimized: bool) -> String {
-    let program = argument(&program.to_string_lossy());
+pub fn entry(program: &[String], minimized: bool) -> String {
+    let program = program.iter().map(|part| argument(part)).collect::<Vec<_>>().join(" ");
     let minimized = if minimized { " --minimized" } else { "" };
     format!(
         "[Desktop Entry]\n\
@@ -50,7 +50,7 @@ pub fn argument(text: &str) -> String {
 /// it starts `minimized`.
 pub fn set(enabled: bool, minimized: bool) -> io::Result<()> {
     let config = config().ok_or_else(|| io::Error::other("there is no home folder"))?;
-    let program = if enabled { Some(program()?) } else { None };
+    let program = if enabled { Some(command()?) } else { None };
     set_in(&config, program.as_deref(), minimized)
 }
 
@@ -59,15 +59,39 @@ pub fn is_enabled() -> bool {
     config().is_some_and(|config| is_enabled_in(&config))
 }
 
-/// `$XDG_CONFIG_HOME`, or `~/.config`.
+/// `$XDG_CONFIG_HOME`, or `~/.config`. A Flatpak keeps its entries where the
+/// desktop that starts it reads them, with the rest of the home folder.
 fn config() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|dirs| dirs.config_dir().to_owned())
+    let dirs = directories::BaseDirs::new()?;
+    if is_flatpak() {
+        return Some(dirs.home_dir().join(".config"));
+    }
+    Some(dirs.config_dir().to_owned())
 }
 
 /// What a package said at build time to start the program as, for systems
 /// where its own path changes with every update, such as Nix's store: a
 /// name on `PATH`, usually.
 const PACKAGED_PROGRAM: Option<&str> = option_env!("OPENBNET_PROGRAM");
+
+/// The app id of a Flatpak build, which its desktop entries start with
+/// `flatpak run`; set with `OPENBNET_FLATPAK_ID` at build time.
+const FLATPAK_ID: Option<&str> = option_env!("OPENBNET_FLATPAK_ID");
+
+/// Whether this is the Flatpak build.
+pub(crate) fn is_flatpak() -> bool {
+    FLATPAK_ID.is_some_and(|id| !id.is_empty())
+}
+
+/// What desktop entries start: `flatpak run <app-id>` in a Flatpak, else the
+/// file of `program`.
+pub fn command() -> io::Result<Vec<String>> {
+    if let Some(id) = FLATPAK_ID.filter(|id| !id.is_empty()) {
+        return Ok(vec!["flatpak".to_owned(), "run".to_owned(), id.to_owned()]);
+    }
+    let program = program()?;
+    program_text(&program).map(|text| vec![text])
+}
 
 /// The file to start: of an AppImage, the image itself, as what runs from it
 /// is only there for as long as it runs.
@@ -81,6 +105,13 @@ pub fn program() -> io::Result<PathBuf> {
     }
 }
 
+fn program_text(program: &Path) -> io::Result<String> {
+    program.to_str().map(str::to_owned).ok_or_else(|| {
+        let text = format!("{} cannot be named in a desktop entry", program.display());
+        io::Error::new(io::ErrorKind::InvalidInput, text)
+    })
+}
+
 /// Linux marks the path of a program whose file was replaced since it
 /// started, as by an update.
 fn still_there(program: PathBuf) -> PathBuf {
@@ -91,7 +122,7 @@ fn still_there(program: PathBuf) -> PathBuf {
 }
 
 /// Without a `program`, nothing is started.
-fn set_in(config: &Path, program: Option<&Path>, minimized: bool) -> io::Result<()> {
+fn set_in(config: &Path, program: Option<&[String]>, minimized: bool) -> io::Result<()> {
     let folder = config.join("autostart");
     let file = folder.join(FILE);
     let Some(program) = program else {
@@ -100,10 +131,6 @@ fn set_in(config: &Path, program: Option<&Path>, minimized: bool) -> io::Result<
             _ => Ok(()),
         };
     };
-    if program.to_str().is_none() {
-        let text = format!("{} cannot be named in a desktop entry", program.display());
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, text));
-    }
     std::fs::create_dir_all(&folder)?;
     // Not called `.desktop`, so that no desktop ever starts it.
     let draft = folder.join(format!(".{FILE}.{}", std::process::id()));
@@ -140,7 +167,11 @@ mod tests {
     use super::*;
 
     fn exec(program: &str, minimized: bool) -> String {
-        let entry = entry(Path::new(program), minimized);
+        exec_of(&[program.to_owned()], minimized)
+    }
+
+    fn exec_of(program: &[String], minimized: bool) -> String {
+        let entry = entry(program, minimized);
         let line = entry.lines().find_map(|line| line.strip_prefix("Exec="));
         line.unwrap().to_owned()
     }
@@ -149,7 +180,7 @@ mod tests {
     fn a_simple_path_stays_as_it_is() {
         assert_eq!(exec("/usr/bin/openbattlenet", false), "/usr/bin/openbattlenet");
         assert_eq!(exec("/usr/bin/openbattlenet", true), "/usr/bin/openbattlenet --minimized");
-        let entry = entry(Path::new("/usr/bin/openbattlenet"), false);
+        let entry = entry(&["/usr/bin/openbattlenet".to_owned()], false);
         assert!(entry.starts_with("[Desktop Entry]\nType=Application\nName=OpenBattlenet\n"));
         for line in ["Icon=openbattlenet", "Terminal=false", "StartupWMClass=openbattlenet"] {
             assert!(entry.lines().any(|other| other == line), "{line}");
@@ -170,19 +201,26 @@ mod tests {
     }
 
     #[test]
+    fn a_command_keeps_its_arguments() {
+        let flatpak = ["flatpak".to_owned(), "run".to_owned(), "io.example.App".to_owned()];
+        assert_eq!(exec_of(&flatpak, false), "flatpak run io.example.App");
+        assert_eq!(exec_of(&flatpak, true), "flatpak run io.example.App --minimized");
+    }
+
+    #[test]
     fn it_is_turned_on_and_off() {
         let config = tempfile::tempdir().unwrap();
         // The folder may not be there yet.
         let config = config.path().join("config");
-        let program = Path::new("/opt/openbattlenet");
+        let program = ["/opt/openbattlenet".to_owned()];
         assert!(!is_enabled_in(&config));
         set_in(&config, None, false).unwrap();
 
-        set_in(&config, Some(program), false).unwrap();
+        set_in(&config, Some(&program), false).unwrap();
         assert!(is_enabled_in(&config));
-        set_in(&config, Some(program), true).unwrap();
+        set_in(&config, Some(&program), true).unwrap();
         let folder = config.join("autostart");
-        assert_eq!(std::fs::read_to_string(folder.join(FILE)).unwrap(), entry(program, true));
+        assert_eq!(std::fs::read_to_string(folder.join(FILE)).unwrap(), entry(&program, true));
         // Nothing else is left there.
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
 
@@ -197,7 +235,7 @@ mod tests {
         let folder = config.path().join("autostart");
         std::fs::create_dir(&folder).unwrap();
         let enabled = |more: &str| {
-            let entry = entry(Path::new("/opt/openbattlenet"), false) + more;
+            let entry = entry(&["/opt/openbattlenet".to_owned()], false) + more;
             std::fs::write(folder.join(FILE), entry).unwrap();
             is_enabled_in(config.path())
         };
@@ -218,10 +256,8 @@ mod tests {
     #[test]
     fn a_path_that_is_no_text_is_refused() {
         use std::os::unix::ffi::OsStrExt;
-        let config = tempfile::tempdir().unwrap();
         let program = Path::new(std::ffi::OsStr::from_bytes(b"/a\xff"));
-        let error = set_in(config.path(), Some(program), false).unwrap_err();
+        let error = program_text(program).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-        assert!(!is_enabled_in(config.path()));
     }
 }

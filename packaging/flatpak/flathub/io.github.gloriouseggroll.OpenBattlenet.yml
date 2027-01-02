@@ -1,0 +1,82 @@
+# Flathub manifest for OpenBattlenet.
+#
+# This is the flathub-ready variant of packaging/flatpak/io.github.gloriouseggroll.OpenBattlenet.yml.
+# Differences from the local/release manifest:
+# - source is the upstream release tag (not a local dir)
+# - x-checker-data lets flathub's external-data-checker open version bump PRs
+# - cargo-sources.json must be regenerated for each release (see README.flathub.md)
+#
+# Submit this to https://github.com/flathub/flathub as a new app PR.
+# See packaging/flatpak/README.flathub.md for the full flow.
+
+app-id: io.github.gloriouseggroll.OpenBattlenet
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: openbattlenet
+
+finish-args:
+  # Blizzard, GIPHY, Unity's Vivox library and game downloads.
+  - --share=network
+  # The launcher's games live in the home folder, on other drives, and among
+  # Steam's and umu's Protons, so the host filesystem is shared as well.
+  - --filesystem=host
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --share=ipc
+  # Drawing, and game controllers in the games it starts.
+  - --device=all
+  # Sign-in credentials in the desktop keyring.
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Notifications
+  # The tray icon.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.kde.*
+  # The shortcuts portal, and the host registry it asks for a name.
+  - --talk-name=org.freedesktop.host.portal.Registry
+
+modules:
+  - name: openbattlenet
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/openbattlenet/cargo
+        CARGO_NET_OFFLINE: 'true'
+        OPENBNET_FLATPAK_ID: io.github.gloriouseggroll.OpenBattlenet
+    build-commands:
+      - cargo build --release --offline --locked -p openbnet -p openbnet-webview -p openbnet-voice
+      - install -Dm755 target/release/openbattlenet /app/bin/openbattlenet
+      - install -Dm755 target/release/openbnet-webview /app/libexec/openbnet/openbnet-webview
+      - install -Dm755 target/release/openbnet-voice /app/libexec/openbnet/openbnet-voice
+      - if [ -f openbnet-gamelogin.exe ]; then install -Dm644 openbnet-gamelogin.exe /app/libexec/openbnet/openbnet-gamelogin.exe; fi
+      - install -Dm644 packaging/flatpak/io.github.gloriouseggroll.OpenBattlenet.desktop /app/share/applications/io.github.gloriouseggroll.OpenBattlenet.desktop
+      - install -Dm644 crates/openbnet/assets/openbattlenet.svg /app/share/icons/hicolor/scalable/apps/io.github.gloriouseggroll.OpenBattlenet.svg
+      - install -Dm644 packaging/flatpak/io.github.gloriouseggroll.OpenBattlenet.metainfo.xml /app/share/metainfo/io.github.gloriouseggroll.OpenBattlenet.metainfo.xml
+      - install -Dm644 COPYING /app/share/licenses/io.github.gloriouseggroll.OpenBattlenet/COPYING
+      - install -Dm644 NOTICE /app/share/doc/openbattlenet/NOTICE
+      - install -Dm644 README.md /app/share/doc/openbattlenet/README.md
+    sources:
+      - cargo-sources.json
+      - type: git
+        url: https://github.com/GloriousEggroll/openbnet.git
+        tag: v0.1.1
+        commit: 65c311f3693e97bcec3c3a1796a32c408a246c7b
+        x-checker-data:
+          type: git
+          tag-pattern: ^v([\d.]+)$
+      # openbnet-gamelogin.exe is a Windows binary built from the same tag.
+      # For flathub, pin the release asset with its sha256 instead of relying
+      # on a local file. Update the sha256 on each release bump.
+      - type: file
+        url: https://github.com/GloriousEggroll/openbnet/releases/download/v0.1.1/openbnet-gamelogin.exe
+        sha256: REPLACE_WITH_RELEASE_ASSET_SHA256
+        dest-filename: openbnet-gamelogin.exe
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/GloriousEggroll/openbnet/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name=="openbnet-gamelogin.exe") | .browser_download_url

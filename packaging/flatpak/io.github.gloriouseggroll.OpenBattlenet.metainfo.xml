@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<component type="desktop-application">
+  <id>io.github.gloriouseggroll.OpenBattlenet</id>
+
+  <name>OpenBattlenet</name>
+  <summary>Unofficial launcher for Battle.net games</summary>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <description>
+    <p>
+      OpenBattlenet is an unofficial, open-source launcher for Battle.net games
+      on Linux. It installs and updates games and runs them through umu and
+      Proton, without the official desktop app.
+    </p>
+    <p>
+      It talks to the public content-delivery protocols directly, shows the
+      library of owned games, and signs in on the publisher's own sign-in page.
+      It is an independent project, not affiliated with or endorsed by Blizzard
+      Entertainment.
+    </p>
+    <ul>
+      <li>Library, game pages and news for Battle.net titles</li>
+      <li>Installing, updating and adopting existing installations</li>
+      <li>Launching games through umu and Proton</li>
+      <li>Sign-in in its own window, with credentials kept in the desktop keyring</li>
+      <li>Voice chat, friends and chats when the optional services are switched on</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.gloriouseggroll.OpenBattlenet.desktop</launchable>
+
+  <url type="homepage">https://github.com/GloriousEggroll/openbnet</url>
+  <url type="bugtracker">https://github.com/GloriousEggroll/openbnet/issues</url>
+
+  <developer id="io.github.gloriouseggroll">
+    <name>The openbnet contributors</name>
+  </developer>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.1" date="2026-12-28">
+      <description>
+        <p>Fixes and packaging improvements.</p>
+        <ul>
+          <li>Web pages load where /usr/sbin is a folder of its own</li>
+          <li>Keep one device id for sign-in checkpoints</li>
+          <li>Shop pages no longer hang when WebKit does not report the end of a page</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-25">
+      <description>
+        <p>The first release of OpenBattlenet.</p>
+      </description>
+    </release>
+  </releases>
+</component>

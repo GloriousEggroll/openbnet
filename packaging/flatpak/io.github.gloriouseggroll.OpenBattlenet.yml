@@ -1,0 +1,96 @@
+# Flatpak manifest for OpenBattlenet.
+#
+# Build from the repository root (flatpak-builder and flatpak are required):
+#
+#   # 1. Vendor the crates listed in Cargo.lock (no network is available
+#   #    inside the Flatpak build sandbox). Get the generator from
+#   #    https://github.com/flatpak/flatpak-builder-tools/tree/master/cargo
+#   #    (it needs python3 with tomlkit and aiohttp):
+#   python3 flatpak-cargo-generator.py Cargo.lock \
+#       -o packaging/flatpak/cargo-sources.json
+#
+#   # 2. Build. Use a clean checkout (or remove target/ first): the `dir`
+#   #    source below copies the whole repository tree. Put
+#   #    openbnet-gamelogin.exe at the repository root first if you have it.
+#   flatpak-builder --force-clean --user --repo=dist/flatpak-repo build-dir \
+#       packaging/flatpak/io.github.gloriouseggroll.OpenBattlenet.yml
+#
+#   # 3. Install and run:
+#   flatpak install --user --reinstall dist/flatpak-repo io.github.gloriouseggroll.OpenBattlenet
+#   flatpak run io.github.gloriouseggroll.OpenBattlenet
+#
+# cargo-sources.json is a generated file (a long list of crate archives that
+# unpack into cargo/vendor/ plus a cargo/config that makes Cargo use them), so
+# it is not committed here. Regenerate it whenever Cargo.lock changes.
+#
+# The runtime provides GTK 4, WebKitGTK 6.0 for the sign-in window, python3
+# for the bundled umu-run, and tar for GE-Proton. The shop's web pane needs
+# WPE WebKit, which the runtime does not ship: without it the home page falls
+# back to openbnet's own and the shop opens in the browser, as the AppImage
+# does for now. A WPE WebKit build module can follow separately.
+#
+# RUNTIME VERSION: keep runtime-version in sync with the current stable
+# org.gnome.Platform branch on Flathub and bump the SDK with it. GNOME 51 is
+# based on freedesktop 26.08, whose rust-stable extension flatpak-builder
+# resolves automatically. If the SDK does not ship cargo, install the
+# extension for your runtime first, e.g.
+#   flatpak install flathub org.freedesktop.Sdk.Extension.rust-stable//26.08
+
+app-id: io.github.gloriouseggroll.OpenBattlenet
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: openbattlenet
+
+finish-args:
+  # Blizzard, GIPHY, Unity's Vivox library and game downloads.
+  - --share=network
+  # The launcher's games live in the home folder, on other drives, and among
+  # Steam's and umu's Protons, so the host filesystem is shared as well.
+  - --filesystem=host
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --share=ipc
+  # Drawing, and game controllers in the games it starts.
+  - --device=all
+  # Sign-in credentials in the desktop keyring.
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Notifications
+  # The tray icon.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.kde.*
+  # The shortcuts portal, and the host registry it asks for a name.
+  - --talk-name=org.freedesktop.host.portal.Registry
+
+modules:
+  - name: openbattlenet
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        # Cargo reads the generated cargo/config from $CARGO_HOME and finds
+        # the vendored crates in cargo/vendor inside the build directory.
+        CARGO_HOME: /run/build/openbattlenet/cargo
+        CARGO_NET_OFFLINE: 'true'
+        # The desktop entries that openbnet writes start the Flatpak again,
+        # and are put where the desktop reads them.
+        OPENBNET_FLATPAK_ID: io.github.gloriouseggroll.OpenBattlenet
+    build-commands:
+      - cargo build --release --offline --locked -p openbnet -p openbnet-webview -p openbnet-voice
+      - install -Dm755 target/release/openbattlenet /app/bin/openbattlenet
+      - install -Dm755 target/release/openbnet-webview /app/libexec/openbnet/openbnet-webview
+      - install -Dm755 target/release/openbnet-voice /app/libexec/openbnet/openbnet-voice
+      - if [ -f openbnet-gamelogin.exe ]; then install -Dm644 openbnet-gamelogin.exe /app/libexec/openbnet/openbnet-gamelogin.exe; fi
+      - install -Dm644 packaging/flatpak/io.github.gloriouseggroll.OpenBattlenet.desktop /app/share/applications/io.github.gloriouseggroll.OpenBattlenet.desktop
+      - install -Dm644 crates/openbnet/assets/openbattlenet.svg /app/share/icons/hicolor/scalable/apps/io.github.gloriouseggroll.OpenBattlenet.svg
+      - install -Dm644 packaging/flatpak/io.github.gloriouseggroll.OpenBattlenet.metainfo.xml /app/share/metainfo/io.github.gloriouseggroll.OpenBattlenet.metainfo.xml
+      - install -Dm644 COPYING /app/share/licenses/io.github.gloriouseggroll.OpenBattlenet/COPYING
+      - install -Dm644 NOTICE /app/share/doc/openbattlenet/NOTICE
+      - install -Dm644 README.md /app/share/doc/openbattlenet/README.md
+    sources:
+      - cargo-sources.json
+      - type: dir
+        path: ../..

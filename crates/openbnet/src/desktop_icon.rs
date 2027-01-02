@@ -7,7 +7,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::autostart::{argument, program};
+use crate::autostart::{argument, command, is_flatpak};
 
 /// The folders that such entries go in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,12 +20,34 @@ impl Places {
     /// As the user's desktop has them.
     pub fn discover() -> Places {
         let user = directories::UserDirs::new();
+        let base = directories::BaseDirs::new();
         // Where there is no such folder, it is the home folder.
-        let desktop = user.as_ref().and_then(|dirs| {
-            dirs.desktop_dir().filter(|desktop| *desktop != dirs.home_dir() && desktop.is_dir())
+        let desktop = user
+            .as_ref()
+            .and_then(|dirs| {
+                dirs.desktop_dir()
+                    .filter(|desktop| *desktop != dirs.home_dir() && desktop.is_dir())
+                    .map(Path::to_owned)
+            })
+            .or_else(|| {
+                // A Flatpak has its own configuration folder, without the
+                // desktop's `user-dirs.dirs`; the desktop is the usual one.
+                if is_flatpak() {
+                    base.as_ref()
+                        .map(|dirs| dirs.home_dir().join("Desktop"))
+                        .filter(|desktop| desktop.is_dir())
+                } else {
+                    None
+                }
+            });
+        let menu = base.map(|dirs| {
+            if is_flatpak() {
+                dirs.home_dir().join(".local/share/applications")
+            } else {
+                dirs.data_dir().join("applications")
+            }
         });
-        let menu = directories::BaseDirs::new().map(|dirs| dirs.data_dir().join("applications"));
-        Places { desktop: desktop.map(Path::to_owned), menu }
+        Places { desktop, menu }
     }
 
     fn files(&self, product: &str) -> impl Iterator<Item = PathBuf> {
@@ -34,8 +56,8 @@ impl Places {
     }
 }
 
-fn entry(program: &Path, product: &str, name: &str, icon: Option<&Path>) -> String {
-    let program = argument(&program.to_string_lossy());
+fn entry(program: &[String], product: &str, name: &str, icon: Option<&Path>) -> String {
+    let program = program.iter().map(|part| argument(part)).collect::<Vec<_>>().join(" ");
     let line = |text: &str| text.replace('\\', r"\\").replace(['\n', '\r'], " ");
     let icon = icon.and_then(Path::to_str).map_or("openbattlenet".to_owned(), line);
     format!(
@@ -52,11 +74,11 @@ fn entry(program: &Path, product: &str, name: &str, icon: Option<&Path>) -> Stri
 
 /// Makes the icons of a game in `places`.
 pub fn make(places: &Places, product: &str, name: &str, icon: Option<&Path>) -> io::Result<()> {
-    make_for(&program()?, places, product, name, icon)
+    make_for(&command()?, places, product, name, icon)
 }
 
 fn make_for(
-    program: &Path,
+    program: &[String],
     places: &Places,
     product: &str,
     name: &str,
@@ -107,8 +129,8 @@ mod tests {
         };
         let picture = keep_picture(&dir.path().join("icons"), "diablo4", (1, 1, vec![9; 4])).unwrap();
         assert!(picture.is_file());
-        let program = Path::new("/opt/open bnet");
-        make_for(program, &places, "fenris", "Diablo IV\nHidden=true", Some(&picture)).unwrap();
+        let program = ["/opt/open bnet".to_owned()];
+        make_for(&program, &places, "fenris", "Diablo IV\nHidden=true", Some(&picture)).unwrap();
         let files: Vec<PathBuf> = places.files("fenris").collect();
         assert_eq!(files.len(), 2);
         for file in &files {
@@ -123,5 +145,12 @@ mod tests {
         remove(&places, "fenris");
         assert!(files.iter().all(|file| !file.exists()));
         assert!(places.desktop.unwrap().join("mine.desktop").exists());
+    }
+
+    #[test]
+    fn a_command_keeps_its_arguments() {
+        let program = ["flatpak".to_owned(), "run".to_owned(), "io.example.App".to_owned()];
+        let entry = entry(&program, "fenris", "Diablo IV", None);
+        assert!(entry.lines().any(|line| line == "Exec=flatpak run io.example.App --play fenris"));
     }
 }

@@ -7,3 +7,5 @@ GIPHY.key
 /packaging/arch/*.pkg.tar.*
 /packaging/arch/pkg/
 /packaging/arch/src/
+# Generated Flatpak crate sources; see packaging/flatpak/.
+/packaging/flatpak/cargo-sources.json
