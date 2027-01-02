@@ -309,6 +309,48 @@ jobs:
           path: out/*.pkg.tar.zst
           if-no-files-found: error
 
+  appimage:
+    name: AppImage
+    needs: [source, gamelogin]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+      - uses: actions/download-artifact@v8
+        with:
+          name: gamelogin
+      - name: Tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev libxkbcommon-dev zsync
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build
+        run: |
+          tar xf openbattlenet-*.tar.gz
+          cd openbattlenet-${{ needs.source.outputs.version }}
+          cargo build --release --locked -p openbnet -p openbnet-webview -p openbnet-voice
+          sh packaging/appimage/build.sh ${{ needs.source.outputs.version }} \
+            "$GITHUB_WORKSPACE/openbnet-gamelogin.exe" "$GITHUB_WORKSPACE/out"
+      - name: Check
+        run: |
+          out/*.AppImage --appimage-extract >/dev/null
+          for file in AppRun openbattlenet.desktop openbattlenet.svg \
+            usr/bin/openbattlenet usr/libexec/openbnet/openbnet-webview \
+            usr/libexec/openbnet/openbnet-voice usr/libexec/openbnet/openbnet-gamelogin.exe; do
+            test -f "squashfs-root/$file" || { echo "missing $file"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: |
+            out/*.AppImage
+            out/*.AppImage.zsync
+          if-no-files-found: error
+
   check:
     name: Installed on ${{ matrix.id }}
     needs: [source, fedora, ubuntu, arch]
@@ -388,7 +430,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [source, check, nix]
+    needs: [source, check, nix, appimage]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -414,6 +456,10 @@ jobs:
         with:
           path: packages
           name: arch
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          name: appimage
       - uses: actions/download-artifact@v8
         with:
           path: packages
